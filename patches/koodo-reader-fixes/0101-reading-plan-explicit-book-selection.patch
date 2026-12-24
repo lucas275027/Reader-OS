@@ -1,0 +1,556 @@
+From ba7c7db0a0f5073e54d742cb70a1919408cc34dd Mon Sep 17 00:00:00 2001
+From: lucas275027 <lucas.yelei@icloud.com>
+Date: Sun, 25 Oct 2026 23:42:40 +0800
+Subject: [PATCH] Add full-page reading plans with explicit book selection and
+ shelf priority
+
+---
+ src/pages/manager/component.tsx               | 18 +++---
+ src/reader-ui/library/LibrarySidebar.tsx      |  8 +--
+ .../library/LibraryWorkspace.module.css       |  3 +
+ .../library/LibraryWorkspace.test.tsx         |  4 ++
+ src/reader-ui/library/LibraryWorkspace.tsx    | 10 +++-
+ .../planning/PlanBookPicker.module.css        | 13 ++++
+ .../planning/PlanBookPicker.test.tsx          |  8 +++
+ src/reader-ui/planning/PlanBookPicker.tsx     | 11 ++++
+ src/reader-ui/planning/PlanCalendar.tsx       |  2 +-
+ .../planning/ReadingPlanDialog.test.tsx       | 26 --------
+ src/reader-ui/planning/ReadingPlanDialog.tsx  | 53 -----------------
+ ....module.css => ReadingPlanPage.module.css} | 14 +++++
+ .../planning/ReadingPlanPage.test.tsx         | 38 ++++++++++++
+ src/reader-ui/planning/ReadingPlanPage.tsx    | 59 +++++++++++++++++++
+ src/reader-ui/planning/readingPlan.test.ts    |  9 ++-
+ src/reader-ui/planning/readingPlan.ts         |  8 ++-
+ 16 files changed, 186 insertions(+), 98 deletions(-)
+ create mode 100644 src/reader-ui/planning/PlanBookPicker.module.css
+ create mode 100644 src/reader-ui/planning/PlanBookPicker.test.tsx
+ create mode 100644 src/reader-ui/planning/PlanBookPicker.tsx
+ delete mode 100644 src/reader-ui/planning/ReadingPlanDialog.test.tsx
+ delete mode 100644 src/reader-ui/planning/ReadingPlanDialog.tsx
+ rename src/reader-ui/planning/{ReadingPlanDialog.module.css => ReadingPlanPage.module.css} (78%)
+ create mode 100644 src/reader-ui/planning/ReadingPlanPage.test.tsx
+ create mode 100644 src/reader-ui/planning/ReadingPlanPage.tsx
+
+diff --git a/src/pages/manager/component.tsx b/src/pages/manager/component.tsx
+index 0f3c718..b8ffc4c 100644
+--- a/src/pages/manager/component.tsx
++++ b/src/pages/manager/component.tsx
+@@ -1,3 +1,4 @@
++import {ReadingPlanPage} from '../../reader-ui/planning/ReadingPlanPage';
+ import libraryCss from '../../reader-ui/library/LibraryWorkspace.module.css';
+ import {Button as UiButton,Message as UiMessage} from '../../reader-ui/primitives/Controls';
+ import knowledgeCss from '../../reader-ui/knowledge/KnowledgeWorkspace.module.css';
+@@ -156,7 +157,7 @@ class Manager extends React.Component<ManagerProps, ManagerState> {
+     document.addEventListener("dragenter", this.handleExternalDragEnter, true);
+     // Auto switch to configured startup shelf
+     const startupShelf = ConfigService.getReaderConfig("startupShelf");
+-    if (startupShelf) {
++    if (startupShelf && ["/manager", "/manager/home", "/manager/"].includes(this.props.location.pathname)) {
+       const shelfList = ConfigService.getAllMapConfig("shelfList") || {};
+       if (shelfList.hasOwnProperty(startupShelf)) {
+         this.props.handleShelf(startupShelf);
+@@ -214,7 +215,7 @@ class Manager extends React.Component<ManagerProps, ManagerState> {
+     this.setState({ isShelfSurfaceOpen: false, isMoreOpen: false });
+   };
+   handleKnowledgeCenter = () => {
+-    if (["note", "highlight"].includes(this.props.mode)) return;
++    if (["note", "highlight"].includes(this.props.mode) && this.props.location.pathname !== "/manager/plan") return;
+     this.handleKnowledgeSubview("excerpt");
+   };
+   handleKnowledgeSubview = (knowledgeSubview: ReaderKnowledgeSubview) => {
+@@ -433,6 +434,7 @@ class Manager extends React.Component<ManagerProps, ManagerState> {
+     };
+     const readerUiTheme = getReaderAppearance();
+     const isLibraryDark = readerUiTheme === "dark";
++    const isReadingPlan = this.props.location.pathname === "/manager/plan";
+     const isKnowledgeCenter = ["note", "highlight"].includes(this.props.mode);
+     const isBookshelfV42 = ["home", "shelf", "favorite", "trash"].includes(this.props.mode);
+     const managerRoutes =
+@@ -866,11 +868,11 @@ class Manager extends React.Component<ManagerProps, ManagerState> {
+             </div>
+           )}
+         </div>
+-        <NativeSidebar section={isKnowledgeCenter ? "knowledge" : this.props.mode === "trash" ? "trash" : this.props.mode === "favorite" ? "favorite" : this.props.mode === "shelf" ? `shelf:${this.props.shelfTitle}` : this.state.nativeSection}
+-          onSelect={(section) => { if(section === "knowledge") this.handleKnowledgeCenter(); else if(section.startsWith("shelf:")){this.props.handleShelf(section.slice(6));this.props.handleMode("shelf");this.props.history.push("/manager/shelf");} else { this.setState({nativeSection: section === "recent" ? "recent" : "library"}); this.props.handleShelf("");this.props.handleMode(section === "favorite" ? "favorite" : "home");this.props.history.push(section === "favorite" ? "/manager/favorite" : "/manager/home"); } }}
++        <NativeSidebar section={isReadingPlan ? "plan" : isKnowledgeCenter ? "knowledge" : this.props.mode === "trash" ? "trash" : this.props.mode === "favorite" ? "favorite" : this.props.mode === "shelf" ? `shelf:${this.props.shelfTitle}` : this.state.nativeSection}
++          onSelect={(section) => { if(section === "plan"){this.props.handleMode("home");this.props.history.push("/manager/plan");} else if(section === "knowledge") this.handleKnowledgeCenter(); else if(section.startsWith("shelf:")){this.props.handleShelf(section.slice(6));this.props.handleMode("shelf");this.props.history.push("/manager/shelf");} else { this.setState({nativeSection: section === "recent" ? "recent" : "library"}); this.props.handleShelf("");this.props.handleMode(section === "favorite" ? "favorite" : "home");this.props.history.push(section === "favorite" ? "/manager/favorite" : "/manager/home"); } }}
+           onSettings={() => this.props.handleSetting(true)} />
+         <main className={libraryCss.mainContent}>
+-        {!isKnowledgeCenter && !isBookshelfV42 && (
++        {!isReadingPlan && !isKnowledgeCenter && !isBookshelfV42 && (
+           <LibraryV3Heading
+             title={this.props.mode === "trash" ? "回收站" : undefined}
+             viewModel={createLibraryV3ViewModel({
+@@ -895,7 +897,7 @@ class Manager extends React.Component<ManagerProps, ManagerState> {
+             })}
+           />
+         )}
+-        {!isKnowledgeCenter && !isBookshelfV42 && <div className="ros-bookshelf-tools">{libraryTools}</div>}
++        {!isReadingPlan && !isKnowledgeCenter && !isBookshelfV42 && <div className="ros-bookshelf-tools">{libraryTools}</div>}
+         <Toaster
+           toastOptions={{
+             style: {
+@@ -918,7 +920,7 @@ class Manager extends React.Component<ManagerProps, ManagerState> {
+         {this.props.isOpenSortShelfDialog && <SortShelfDialog />}
+         {this.props.isSettingOpen && <SettingDialog />}
+         {this.props.isDetailDialog && <DetailDialog />}
+-        {isKnowledgeCenter ? (
++        {isReadingPlan ? <ReadingPlanPage/> : isKnowledgeCenter ? (
+           <KnowledgeCenterShell
+             activeSubview={this.state.knowledgeSubview}
+             searchQuery={this.state.knowledgeSearch}
+@@ -945,7 +947,7 @@ class Manager extends React.Component<ManagerProps, ManagerState> {
+             <>{managerRoutes}</>
+           ) : managerRoutes
+         )}
+-        <Footer />
++        {!isReadingPlan && <Footer />}
+         </main>
+       </div>
+     );
+diff --git a/src/reader-ui/library/LibrarySidebar.tsx b/src/reader-ui/library/LibrarySidebar.tsx
+index 2857bbc..0361164 100644
+--- a/src/reader-ui/library/LibrarySidebar.tsx
++++ b/src/reader-ui/library/LibrarySidebar.tsx
+@@ -4,7 +4,6 @@ import { ConfigService } from '../../assets/lib/kookit-extra-browser.min';
+ import { useAppearance } from '../theme/AppearanceProvider';
+ import { Button } from '../primitives/Controls';
+ import { ReaderIcon } from '../primitives/ReaderIcon';
+-import {ReadingPlanDialog} from '../planning/ReadingPlanDialog';
+ import css from './LibraryWorkspace.module.css';
+ export function ReaderAppearanceSwitch() {
+   const {
+@@ -22,7 +21,6 @@ export function LibrarySidebar({
+   onSelect: (section: string) => void;
+   onSettings: () => void;
+ }) {
+-  const [planOpen,setPlanOpen]=React.useState(false);
+   const shelves = Array.from(new Set([...(ConfigService.getAllListConfig('sortedShelfList') || []), ...Object.keys(ConfigService.getAllMapConfig('shelfList') || {})]));
+   const items = [{
+     id: 'library',
+@@ -40,7 +38,7 @@ export function LibrarySidebar({
+     icon: 'heart',
+     href: '#/manager/favorite'
+   }, {
+-    id: 'plan',label:'阅读计划',icon:'spark',href:'#/manager/home'
++    id: 'plan',label:'阅读计划',icon:'spark',href:'#/manager/plan'
+   }, {
+     id: 'knowledge',
+     label: '知识中心',
+@@ -49,9 +47,9 @@ export function LibrarySidebar({
+   }];
+   return <><aside className={css.sidebar} aria-label="Reader OS 主导航"><div className={css.brandRow}><strong className={css.wordmark} aria-label="Reader OS"><span className={css.wordmarkFull}>Reader OS</span><span className={css.wordmarkCompact} aria-hidden="true">R</span></strong><ReaderAppearanceSwitch/></div><NavList.Root size="lg" variant="soft" className={css.navigation}><NavList.List>{items.map(item => <NavList.Item key={item.id}><NavList.Link aria-label={item.label} href={item.href} active={section === item.id} startIcon={<ReaderIcon name={item.icon} />} onClick={event => {
+             event.preventDefault();
+-            if(item.id==='plan')setPlanOpen(true);else onSelect(item.id);
++            onSelect(item.id);
+           }}><span className={css.navLabel}>{item.label}</span></NavList.Link></NavList.Item>)}</NavList.List>{shelves.length > 0 && <NavList.Section><NavList.SectionLabel className={css.navSectionLabel}>我的书架</NavList.SectionLabel><NavList.List>{shelves.map(name => <NavList.Item key={name}><NavList.Link href="#/manager/shelf" active={section === `shelf:${name}`} aria-label={`书架：${name}`} startIcon={<ReaderIcon name="folder" />} onClick={event => {
+               event.preventDefault();
+               onSelect('shelf:' + name);
+-            }}><span className={css.navLabel}>{name}</span></NavList.Link></NavList.Item>)}</NavList.List></NavList.Section>}</NavList.Root><div className={css.sidebarBottom}><div className={css.footerActions}><Button aria-label="设置" variant="ghost" startIcon={<ReaderIcon name="settings" />} onClick={onSettings}><span className={css.navLabel}>设置</span></Button></div></div></aside>{planOpen&&<ReadingPlanDialog open onClose={()=>setPlanOpen(false)}/>}</>;
++            }}><span className={css.navLabel}>{name}</span></NavList.Link></NavList.Item>)}</NavList.List></NavList.Section>}</NavList.Root><div className={css.sidebarBottom}><div className={css.footerActions}><Button aria-label="设置" variant="ghost" startIcon={<ReaderIcon name="settings" />} onClick={onSettings}><span className={css.navLabel}>设置</span></Button></div></div></aside></>;
+ }
+diff --git a/src/reader-ui/library/LibraryWorkspace.module.css b/src/reader-ui/library/LibraryWorkspace.module.css
+index 4a3ebfd..e3f06da 100644
+--- a/src/reader-ui/library/LibraryWorkspace.module.css
++++ b/src/reader-ui/library/LibraryWorkspace.module.css
+@@ -57,3 +57,6 @@
+ @media(max-width:759px){.categoryRow{gap:6px;margin-bottom:14px;padding-bottom:12px;}.categoryChoices :global(.brick-toggle-group-item){min-height:44px;max-width:180px;}}
+ 
+ .primaryCategory{font-size:12px;color:var(--ui-accent-text);margin-top:6px;line-height:1.6;}
++
++.planBadge{position:absolute;inset-block-start:8px;inset-inline-start:8px;z-index:2;display:inline-flex;align-items:center;gap:4px;padding:5px 8px;border-radius:6px;background:var(--ui-accent);color:var(--ui-on-accent);font-size:12px;font-weight:600;line-height:1.4;box-shadow:0 2px 8px rgb(0 0 0 / .18);pointer-events:none;}
++.planBadge svg{width:13px;height:13px;}.bookList .planBadge{inset-inline-start:0;inset-block-start:0;padding:3px 5px;font-size:10px;}.bookList .planBadge svg{display:none;}
+diff --git a/src/reader-ui/library/LibraryWorkspace.test.tsx b/src/reader-ui/library/LibraryWorkspace.test.tsx
+index ac9791c..e19646c 100644
+--- a/src/reader-ui/library/LibraryWorkspace.test.tsx
++++ b/src/reader-ui/library/LibraryWorkspace.test.tsx
+@@ -203,3 +203,7 @@ it('combines category, reading state and search while keeping untagged books dis
+  await click('全部');act(()=>Simulate.click(host.querySelector('[aria-label="按分类筛选：未分类"]')!));
+  expect(host.querySelectorAll('article')).toHaveLength(1);expect(host.querySelector('article')?.textContent).toContain('Full B');
+ });
++it('puts saved plan books first and labels their covers without bypassing filters',async()=>{
++ const p=props();localStorage.setItem('reader-os:reading-plan:v1',JSON.stringify({schema:1,goal:'目标',minutes:30,start:'2026-10-25',books:[{key:'b',reason:'r',question:'q'}],done:[],reflections:{}}));
++ try{await act(async()=>root.render(<LibraryWorkspace {...p}/>));expect(host.querySelector('article')?.textContent).toContain('Full B');expect(host.querySelectorAll('[aria-label="参与阅读计划"]')).toHaveLength(1);await click('在读');expect(host.querySelectorAll('article')).toHaveLength(1);expect(host.querySelector('article')?.textContent).toContain('Full A');}finally{localStorage.clear();}
++});
+diff --git a/src/reader-ui/library/LibraryWorkspace.tsx b/src/reader-ui/library/LibraryWorkspace.tsx
+index 4e300d8..8a59a91 100644
+--- a/src/reader-ui/library/LibraryWorkspace.tsx
++++ b/src/reader-ui/library/LibraryWorkspace.tsx
+@@ -1,3 +1,4 @@
++import {planBookKeys,prioritizePlanBooks,PLAN_CHANGED} from '../planning/readingPlan';
+ import {BookCategoryFilter} from './BookCategoryFilter';
+ import {classificationCategoryMatches} from '../adapters/bookClassification';
+ import {BookClassificationDialog} from './BookClassificationDialog';
+@@ -91,9 +92,13 @@ export function LibraryWorkspace(p: LibraryWorkspaceProps) {
+     const focus = () => refresh(old => old + 1),
+       resize = () => setCompact(window.innerWidth <= 1100);
+     window.addEventListener('focus', focus);
++    window.addEventListener(PLAN_CHANGED,focus);
++    window.addEventListener('storage',focus);
+     window.addEventListener('resize', resize);
+     return () => {
+       window.removeEventListener('focus', focus);
++      window.removeEventListener(PLAN_CHANGED,focus);
++      window.removeEventListener('storage',focus);
+       window.removeEventListener('resize', resize);
+     };
+   }, []);
+@@ -101,8 +106,9 @@ export function LibraryWorkspace(p: LibraryWorkspaceProps) {
+     recent = ConfigService.getAllListConfig('recentBooks') || [],
+     favorites = ConfigService.getAllListConfig('favoriteBooks') || [],
+     shelfKeys = p.shelfTitle ? (ConfigService.getAllMapConfig('shelfList') || {})[p.shelfTitle] || [] : null;
++  const plannedKeys=planBookKeys();
+   const baseItems = selectNativeBooks(shelfKeys ? records.filter(book => shelfKeys.includes(book.key)) : records, query, filter, p.section, locations, recent, favorites, ConfigService.getAllListConfig('topBooks') || []),
+-    items=baseItems.filter(book=>classificationCategoryMatches(book,category)),
++    items=prioritizePlanBooks(baseItems.filter(book=>classificationCategoryMatches(book,category)),plannedKeys),
+     selected = items.find(book => book.key === selectedKey) || items[0];
+   const selectedNotes = selected ? (p.notes || []).filter(note => note.bookKey === selected.key).sort((a, b) => b.key.localeCompare(a.key)) : [];
+   const read = (book: Book) => {
+@@ -151,7 +157,7 @@ export function LibraryWorkspace(p: LibraryWorkspaceProps) {
+                     }
+                   }} onDoubleClick={() => {
+                     if (!p.isSelectBook) read(book);
+-                  }}><div className={css.bookCover} data-reader-book-cover="" data-reader-book-key={book.key}><BookTilt enabled={view === 'grid' && !p.isSelectBook}><BookCover book={book} fit="cover" /></BookTilt></div><div className={css.bookCopy}><h2 title={book.name}>{book.name}</h2><p title={book.author || '未知作者'}>{book.author || '未知作者'}</p><div className={css.primaryCategory} aria-label={`主分类：${book.primaryCategory||"未分类"}`}>{book.primaryCategory||"未分类"}</div><div className={css.bookTags} aria-label={`跨领域标签：${(book.tags||[]).join('、')||'无标签'}`} title={(book.tags||[]).join(' · ')}>{(book.tags||[]).slice(0,2).map(tag=><span key={tag}>#{tag}</span>)}{(book.tags?.length||0)>2&&<span>+{book.tags!.length-2}</span>}</div><BookProgress value={locations[book.key]?.percentage} label={`${book.name} 阅读进度`} /></div></button></Button>{!p.isSelectBook && <div className={css.bookActions}><ReaderBookActionMenu book={book}><Button size="sm" variant="ghost" aria-label={`更多操作：${book.name}`}><ReaderIcon name="more" /></Button></ReaderBookActionMenu></div>}</article>;
++                  }}><div className={css.bookCover} data-reader-book-cover="" data-reader-book-key={book.key}><BookTilt enabled={view === 'grid' && !p.isSelectBook}><BookCover book={book} fit="cover" /></BookTilt>{plannedKeys.includes(book.key)&&<span className={css.planBadge} aria-label="参与阅读计划"><ReaderIcon name="spark"/>阅读计划</span>}</div><div className={css.bookCopy}><h2 title={book.name}>{book.name}</h2><p title={book.author || '未知作者'}>{book.author || '未知作者'}</p><div className={css.primaryCategory} aria-label={`主分类：${book.primaryCategory||"未分类"}`}>{book.primaryCategory||"未分类"}</div><div className={css.bookTags} aria-label={`跨领域标签：${(book.tags||[]).join('、')||'无标签'}`} title={(book.tags||[]).join(' · ')}>{(book.tags||[]).slice(0,2).map(tag=><span key={tag}>#{tag}</span>)}{(book.tags?.length||0)>2&&<span>+{book.tags!.length-2}</span>}</div><BookProgress value={locations[book.key]?.percentage} label={`${book.name} 阅读进度`} /></div></button></Button>{!p.isSelectBook && <div className={css.bookActions}><ReaderBookActionMenu book={book}><Button size="sm" variant="ghost" aria-label={`更多操作：${book.name}`}><ReaderIcon name="more" /></Button></ReaderBookActionMenu></div>}</article>;
+             })}</div>{!items.length && <div className={css.empty}><h2>{query || category ? '没有找到图书' : filter === 'finished' ? '还没有已读图书' : filter === 'reading' ? '还没有在读图书' : p.section === 'favorite' ? '收藏喜欢的图书' : p.section === 'recent' ? '从一本书开始' : '你的书库，从这里开始'}</h2><p>{category?'试试其他分类，或清除筛选。':query ? '试试其他书名或作者。' : '导入图书后，选中封面即可查看详情并开始阅读。'}</p>{query || category || filter !== 'all' ? <Button onClick={() => {
+               setQuery('');
+               setFilter('all');setCategory('');
+diff --git a/src/reader-ui/planning/PlanBookPicker.module.css b/src/reader-ui/planning/PlanBookPicker.module.css
+new file mode 100644
+index 0000000..b67ab0e
+--- /dev/null
++++ b/src/reader-ui/planning/PlanBookPicker.module.css
+@@ -0,0 +1,13 @@
++.picker{min-width:0;padding:16px;border:1px solid var(--ui-border-subtle);border-radius:12px;background:var(--ui-base);display:grid;gap:10px;}
++.picker header{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;}
++.picker header strong{font-size:15px;}
++.picker header>span{font-size:12px;color:var(--ui-accent-text);font-variant-numeric:tabular-nums;}
++.picker .hint{font-size:12px;line-height:1.65;color:var(--ui-secondary);margin:0;}
++.selected{list-style:none;margin:0;padding:0;display:grid;gap:6px;}
++.selected li{min-width:0;display:flex;align-items:center;gap:8px;padding:4px 8px 4px 12px;background:var(--ui-accent-soft);border-radius:8px;color:var(--ui-accent-text);}
++.selected li>span{min-width:0;flex:1;font-size:13px;line-height:1.5;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
++.selected button{flex-shrink:0;}
++.results{min-width:0;max-height:460px;overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable;}
++.option{padding:10px 6px;border-bottom:1px solid var(--ui-border-subtle);min-height:60px;}
++.name{display:block;overflow-wrap:anywhere;line-height:1.5;}
++@media(max-width:600px){.picker{padding:12px;}.selected li{padding-inline:8px;}.option{min-height:64px;}}
+diff --git a/src/reader-ui/planning/PlanBookPicker.test.tsx b/src/reader-ui/planning/PlanBookPicker.test.tsx
+new file mode 100644
+index 0000000..1dd8754
+--- /dev/null
++++ b/src/reader-ui/planning/PlanBookPicker.test.tsx
+@@ -0,0 +1,8 @@
++import React,{act} from 'react';import {createRoot} from 'react-dom/client';import {Simulate} from 'react-dom/test-utils';import {PlanBookPicker} from './PlanBookPicker';
++declare const it:any,expect:any,jest:any;
++jest.mock('../primitives/Controls',()=>({Button:({variant,tone,size,...p}:any)=><button {...p}/>,Input:(p:any)=><input {...p}/>}));
++jest.mock('@flowstack-ui/brick',()=>{const React=require('react');return {CheckboxGroup:{Root:({children,value,onValueChange}:any)=><div>{React.Children.map(children,(child:any)=>React.cloneElement(child,{checked:value.includes(child.props.value),onClick:()=>onValueChange(value.includes(child.props.value)?value.filter((v:string)=>v!==child.props.value):[...value,child.props.value])}))}</div>,Item:({value,checked,children,...p}:any)=><button {...p} role="checkbox" aria-checked={checked}>{children}</button>,ItemLabel:({children,...p}:any)=><span {...p}>{children}</span>,ItemDescription:({children}:any)=><span>{children}</span>}}});
++it('preserves hidden chosen books across search, supports removal and caps selection at4',async()=>{
++ (globalThis as any).IS_REACT_ACT_ENVIRONMENT=true;const host=document.body.appendChild(document.createElement('div')),root=createRoot(host);const books=Array.from({length:5},(_,i)=>({key:String(i),name:'图书'+i,author:'作者'+i,progress:.1}));let selected=['0','1','2'];const render=()=>root.render(<PlanBookPicker books={books} selected={selected} onChange={v=>{selected=v;render();}}/>);
++ try{await act(async()=>render());const search=host.querySelector('input')!;act(()=>{search.value='图书3';Simulate.change(search)});expect(host.querySelectorAll('[role="checkbox"]')).toHaveLength(1);await act(async()=>Simulate.click(host.querySelector('[role="checkbox"]')!));expect(selected).toEqual(['0','1','2','3']);act(()=>{search.value='图书4';Simulate.change(search)});expect((host.querySelector('[role="checkbox"]') as HTMLButtonElement).disabled).toBe(true);await act(async()=>Simulate.click(host.querySelector('[aria-label="移除计划书目：图书0"]')!));expect(selected).toEqual(['1','2','3']);expect((host.querySelector('[role="checkbox"]') as HTMLButtonElement).disabled).toBe(false);}finally{act(()=>root.unmount());host.remove();}
++});
+diff --git a/src/reader-ui/planning/PlanBookPicker.tsx b/src/reader-ui/planning/PlanBookPicker.tsx
+new file mode 100644
+index 0000000..2df07e7
+--- /dev/null
++++ b/src/reader-ui/planning/PlanBookPicker.tsx
+@@ -0,0 +1,11 @@
++import React from 'react';
++import {CheckboxGroup} from '@flowstack-ui/brick';
++import {Button,Input} from '../primitives/Controls';
++import css from './PlanBookPicker.module.css';
++interface Choice {key:string;name:string;author?:string;progress?:number;primaryCategory?:string;tags?:string[];}
++export function PlanBookPicker({books,selected,onChange,disabled=false,titles={}}:{books:Choice[];selected:string[];onChange:(keys:string[])=>void;disabled?:boolean;titles?:Record<string,string>}){
++ const [query,setQuery]=React.useState('');
++ const matching=books.filter(b=>`${b.name} ${b.author||''} ${b.primaryCategory||''} ${(b.tags||[]).join(' ')}`.toLowerCase().includes(query.trim().toLowerCase()));
++ const title=(key:string)=>titles[key]||books.find(b=>b.key===key)?.name||'已移除的图书';
++ return <section className={css.picker} aria-label="选择计划书目"><header><strong>这四周准备读什么？</strong><span role="status" aria-atomic="true">已选 {selected.length} / 4 本</span></header><p className={css.hint}>选择1—4本作为阅读目标。AI 会为全部已选书籍安排顺序，不会擅自删减。</p>{selected.length>0&&<ul className={css.selected} aria-label="已选计划书目">{selected.map(key=><li key={key}><span title={title(key)}>{title(key)}</span><Button variant="ghost" size="sm" disabled={disabled} aria-label={`移除计划书目：${title(key)}`} onClick={()=>onChange(selected.filter(k=>k!==key))}>移除</Button></li>)}</ul>}<Input type="search" aria-label="搜索计划书目" placeholder="搜索书名、作者或分类标签" value={query} disabled={disabled} onChange={e=>setQuery(e.currentTarget.value)}/><div className={css.results}><CheckboxGroup.Root aria-label="可选计划图书" value={selected} onValueChange={next=>{if(!disabled&&next.length<=4)onChange(next);}}>{matching.map(book=><CheckboxGroup.Item key={book.key} value={book.key} aria-label={`选择计划图书：${book.name}`} disabled={disabled||(selected.length>=4&&!selected.includes(book.key))} className={css.option}><CheckboxGroup.ItemLabel><span className={css.name}>{book.name}</span></CheckboxGroup.ItemLabel><CheckboxGroup.ItemDescription>{book.author||'未知作者'} · {book.primaryCategory||'未分类'} · 已读 {Math.round((book.progress||0)*100)}%</CheckboxGroup.ItemDescription></CheckboxGroup.Item>)}</CheckboxGroup.Root></div>{!matching.length&&<p className={css.hint}>没有找到匹配图书，试试其他关键词；已选书目仍保留。</p>}<p className={css.hint}>{selected.length>=4?'已选满4本，移除一本后可继续选择。':`可选 ${books.length} 本，已排除回收站和已读完的图书。`}</p></section>;
++}
+diff --git a/src/reader-ui/planning/PlanCalendar.tsx b/src/reader-ui/planning/PlanCalendar.tsx
+index 01fa143..cc77f74 100644
+--- a/src/reader-ui/planning/PlanCalendar.tsx
++++ b/src/reader-ui/planning/PlanCalendar.tsx
+@@ -3,7 +3,7 @@ import {Progress} from '@flowstack-ui/brick';
+ import {Button} from '../primitives/Controls';
+ import {ReadingPlan,dayTasks,localDate} from './readingPlan';
+ import {calendarDays,planProgress,dateLabel,planDate} from './calendarModel';
+-import css from './ReadingPlanDialog.module.css';
++import css from './ReadingPlanPage.module.css';
+ export function PlanCalendar({plan,day,onSelect,title}:{plan:ReadingPlan;day:number;onSelect:(day:number)=>void;title:(key:string)=>string}){
+  const today=localDate(),cells=calendarDays(plan,today),progress=planProgress(plan),todayDay=cells.find(c=>c.today&&c.day!==null)?.day;
+  const labels:Record<string,string>={done:'已完成',overdue:'待补',synthesis:'整合',reading:'阅读'};
+diff --git a/src/reader-ui/planning/ReadingPlanDialog.test.tsx b/src/reader-ui/planning/ReadingPlanDialog.test.tsx
+deleted file mode 100644
+index 7fb7977..0000000
+--- a/src/reader-ui/planning/ReadingPlanDialog.test.tsx
++++ /dev/null
+@@ -1,26 +0,0 @@
+-import React,{act} from 'react';import {createRoot} from 'react-dom/client';import {Simulate} from 'react-dom/test-utils';
+-import {ReadingPlanDialog} from './ReadingPlanDialog';
+-declare const it:any,expect:any,jest:any;
+-const mockAsk=jest.fn(async()=>'{"books":[{"key":"a","reason":"基础","question":"如何应用？"}]}');
+-jest.mock('../../assets/lib/kookit-extra-browser.min',()=>({ConfigService:{getAllMapConfig:()=>({}),getAllListConfig:()=>[]}}));
+-jest.mock('../../utils/storage/databaseService',()=>({__esModule:true,default:{getAllRecords:async()=>[{key:'a',name:'测试书',tags:['系统']}]}}));
+-jest.mock('../../utils/file/bookUtil',()=>({__esModule:true,default:{redirectBook:async()=>{}}}));
+-jest.mock('../../utils/reader/readerCenterHostBridge',()=>({requestReaderCenterAi:(q:any,o:any)=>mockAsk(q,o),openReaderCenterAiSettings:()=>{}}));
+-jest.mock('../overlays/Dialog',()=>({Dialog:({open,children,footer}:any)=>open?<section>{children}{footer}</section>:null}));
+-jest.mock('../primitives/Controls',()=>({Button:({variant,tone,size,...p}:any)=><button {...p}/>,Input:(p:any)=><input {...p}/>,Textarea:(p:any)=><textarea {...p}/>,Field:({children,label}:any)=><label>{label}{children}</label>,Select:({label,value,onChange,options}:any)=><select aria-label={label} value={value} onChange={e=>onChange(e.target.value)}>{options.map((o:any)=><option key={o.value} value={o.value}>{o.label}</option>)}</select>,Message:({children}:any)=><p role="status">{children}</p>}));
+-it('generates a bounded library plan, shows daily recall, and persists explicit completion',async()=>{
+- (globalThis as any).IS_REACT_ACT_ENVIRONMENT=true;localStorage.clear();mockAsk.mockResolvedValue('{"books":[{"key":"a","reason":"基础","question":"如何应用？"}]}');const host=document.body.appendChild(document.createElement('div')),root=createRoot(host);
+- const click=async(text:string)=>{await act(async()=>Simulate.click(Array.from(host.querySelectorAll('button')).find(b=>b.textContent===text)!));};
+- try{await act(async()=>root.render(<ReadingPlanDialog open onClose={()=>{}}/>));await click('生成 AI 计划');expect(mockAsk.mock.calls[0][0].purpose).toBe('reading-plan');expect(host.textContent).toContain('闭书回忆');expect(host.textContent).toContain('测试书');await click('标记完成');expect(host.textContent).toContain('已完成 1 / 28 天');expect(localStorage.getItem('reader-os:reading-plan:v1')).toContain('"done":[0]');}finally{act(()=>root.unmount());host.remove();}
+-});
+-it('keeps the submitted scope stable during generation and discards canceled responses',async()=>{
+- (globalThis as any).IS_REACT_ACT_ENVIRONMENT=true;localStorage.clear();let resolve:any;mockAsk.mockImplementation(()=>new Promise(r=>{resolve=r}));
+- const host=document.body.appendChild(document.createElement('div')),root=createRoot(host);const button=(s:string)=>Array.from(host.querySelectorAll('button')).find(b=>b.textContent===s)!;
+- try{await act(async()=>root.render(<ReadingPlanDialog open onClose={()=>{}}/>));await act(async()=>Simulate.click(button('生成 AI 计划')));const select=host.querySelector('select')!;act(()=>{select.value='系统';Simulate.change(select)});expect(select.value).toBe(':all');await act(async()=>Simulate.click(button('停止等待')));await act(async()=>resolve('{"books":[{"key":"a","reason":"r","question":"q"}]}'));expect(localStorage.getItem('reader-os:reading-plan:v1')).toBeNull();}finally{act(()=>root.unmount());host.remove();}
+-});
+-jest.mock('@flowstack-ui/brick',()=>({Progress:{Root:({children,value,max,...p}:any)=><div {...p} role="progressbar" aria-valuenow={value} aria-valuemax={max}>{children}</div>,Track:({children}:any)=><div>{children}</div>,Indicator:()=>null}}));
+-it('selects real calendar dates and updates progress without changing existing reflections',async()=>{
+- (globalThis as any).IS_REACT_ACT_ENVIRONMENT=true;localStorage.clear();localStorage.setItem('reader-os:reading-plan:v1',JSON.stringify({schema:1,goal:'日历计划',minutes:30,start:'2026-12-28',books:[{key:'a',reason:'r',question:'q'}],done:[0],reflections:{'0':'保留笔记'}}));
+- const host=document.body.appendChild(document.createElement('div')),root=createRoot(host);
+- try{await act(async()=>root.render(<ReadingPlanDialog open onClose={()=>{}}/>));expect(host.querySelectorAll('[data-plan-day]')).toHaveLength(28);await act(async()=>Simulate.click(host.querySelector('[data-plan-day="1"]')!));expect(host.textContent).toContain('2026年12月29日');expect(host.querySelector('[data-plan-day="1"]')?.getAttribute('aria-pressed')).toBe('true');await act(async()=>Simulate.click(Array.from(host.querySelectorAll('button')).find(b=>b.textContent==='标记完成')!));expect(host.querySelector('[aria-label="计划完成进度"]')?.getAttribute('aria-valuenow')).toBe('2');expect(JSON.parse(localStorage.getItem('reader-os:reading-plan:v1')!).reflections['0']).toBe('保留笔记');}finally{act(()=>root.unmount());host.remove();}
+-});
+diff --git a/src/reader-ui/planning/ReadingPlanDialog.tsx b/src/reader-ui/planning/ReadingPlanDialog.tsx
+deleted file mode 100644
+index e2c60c9..0000000
+--- a/src/reader-ui/planning/ReadingPlanDialog.tsx
++++ /dev/null
+@@ -1,53 +0,0 @@
+-import {PRIMARY_CATEGORIES} from '../../models/bookCategories';
+-import React from 'react';
+-import type Book from '../../models/Book';
+-import DatabaseService from '../../utils/storage/databaseService';
+-import BookUtil from '../../utils/file/bookUtil';
+-import {ConfigService} from '../../assets/lib/kookit-extra-browser.min';
+-import {requestReaderCenterAi,openReaderCenterAiSettings} from '../../utils/reader/readerCenterHostBridge';
+-import {Dialog} from '../overlays/Dialog';
+-import {Button,Field,Input,Textarea,Select,Message} from '../primitives/Controls';
+-import {ReadingPlan,planCandidates,parseRanking,createPlan,dayTasks,readPlan,savePlan,localDate} from './readingPlan';
+-import {PlanCalendar} from './PlanCalendar';
+-import {dateLabel,planDate} from './calendarModel';
+-import css from './ReadingPlanDialog.module.css';
+-export function ReadingPlanDialog({open,onClose}:{open:boolean;onClose:()=>void}){
+- const [books,setBooks]=React.useState<Book[]>([]),[loaded,setLoaded]=React.useState(false),[plan,setPlan]=React.useState<ReadingPlan|null>(null),[editing,setEditing]=React.useState(false),[goal,setGoal]=React.useState(''),[minutes,setMinutes]=React.useState('30'),[category,setCategory]=React.useState(''),[day,setDay]=React.useState(0),[error,setError]=React.useState(''),[status,setStatus]=React.useState(''),[busy,setBusy]=React.useState(false),[loadRevision,reload]=React.useState(0);
+- const controller=React.useRef<AbortController|null>(null);
+- React.useEffect(()=>{
+-  if(!open)return;let active=true;setLoaded(false);setError('');
+-  try{const saved=readPlan();setPlan(saved);setEditing(!saved);if(saved){setGoal(saved.goal);setMinutes(String(saved.minutes));setDay(Math.max(0,Math.min(27,Math.floor((Date.parse(localDate())-Date.parse(saved.start))/86400000))));}}catch(e){setError(e instanceof Error?e.message:'计划读取失败');setPlan(null);setEditing(true);}
+-  DatabaseService.getAllRecords('books').then(records=>{if(active){setBooks(records||[]);setLoaded(true);}},()=>{if(active)setError('书库读取失败，请关闭后重新打开');});
+-  return()=>{active=false;controller.current?.abort();controller.current=null;};
+- },[open,loadRevision]);
+- const deleted=ConfigService.getAllListConfig('deletedBooks')||[],locations=ConfigService.getAllMapConfig('recordLocation')||{};
+- const candidates=planCandidates(books,locations,deleted,category),tags=Array.from(new Set(books.filter(b=>!deleted.includes(b.key)).flatMap(b=>b.tags||[]))).sort();
+- const persist=(next:ReadingPlan)=>{try{savePlan(next);setPlan(next);setStatus('已保存到本机');setError('');return true;}catch{setError('本机保存失败，请检查可用空间；已有计划未被覆盖。');return false;}};
+- const cancel=()=>{controller.current?.abort();controller.current=null;setBusy(false);setStatus('已停止等待，原计划保留。');};
+- const generate=async()=>{
+-  if(busy)return;setError('');setStatus('');
+-  const budget=Number(minutes);
+-  if(!Number.isInteger(budget)||budget<15||budget>90||goal.length>500){setError('每天时间请填写15—90的整数，目标不超过500字');return;}
+-  if(!candidates.length||candidates.length>80){setError(candidates.length?'候选超过80本，请选择分类缩小范围。':'当前范围没有未读完的图书，请调整分类或导入图书。');return;}
+-  const context=JSON.stringify({goal:goal.trim()||'建立知识联系，把阅读用于实际问题',minutes:budget,books:candidates});
+-  if(context.length>38000){setError('书目资料过多，请选择分类缩小范围。');return;}
+-  const task=new AbortController();controller.current=task;setBusy(true);
+-  try{
+-   const raw=await requestReaderCenterAi({purpose:'reading-plan',bookKey:'reading-plan',bookTitle:'我的书库',chapter:'四周启动计划',question:'结合目标推荐1—4本书，返回约定JSON，不虚构章节。',selectedText:'',history:[],context},{signal:task.signal,timeoutMs:90000});
+-   if(task.signal.aborted||controller.current!==task)return;
+-   // Recheck eligibility after the request: sync may have removed a book in the meantime.
+-   const fresh=await DatabaseService.getAllRecords('books');
+-   if(task.signal.aborted||controller.current!==task)return;
+-   const eligible=planCandidates(fresh,ConfigService.getAllMapConfig('recordLocation')||{},ConfigService.getAllListConfig('deletedBooks')||[],category);
+-   const ranking=parseRanking(raw,candidates);if(ranking.some(r=>!eligible.some(b=>b.key===r.key)))throw Error('书库已变化，请重新生成计划');
+-   const next=createPlan({goal,minutes:budget},ranking);if(persist(next)){setBooks(fresh);setEditing(false);setDay(0);setStatus('计划已生成并保存到本机。');}
+-  }catch(e){if(!task.signal.aborted)setError(e instanceof Error?e.message:'生成失败，请重试');}finally{if(controller.current===task){controller.current=null;setBusy(false);}}
+- };
+- const current=plan?dayTasks(plan,day):null,byKey=new Map(books.map(b=>[b.key,b]));
+- const openBook=async(key:string)=>{try{const fresh=await DatabaseService.getRecord(key,'books');if(!fresh||(ConfigService.getAllListConfig('deletedBooks')||[]).includes(key))throw Error('这本书已不在书库中，请重新安排计划');await BookUtil.redirectBook(fresh);onClose();}catch(e){setError(e instanceof Error?e.message:'无法打开图书');}};
+- const title=(key:string)=>byKey.get(key)?.name||'图书已移除';
+- return <Dialog open={open} contentStyle={{'--brick-dialog-max-inline-size':editing?'44rem':'70rem'} as React.CSSProperties} label="AI 阅读计划" description={!editing&&plan?plan.goal:"围绕目标阅读，让知识留下来。"} onClose={()=>{cancel();onClose();}} footer={editing?<><Button disabled={busy||!plan} onClick={()=>setEditing(false)}>返回原计划</Button>{busy?<Button onClick={cancel}>停止等待</Button>:<Button variant="solid" tone="accent" disabled={!loaded||!candidates.length} onClick={()=>void generate()}>生成 AI 计划</Button>}</>:<><Button onClick={()=>{setEditing(true);setStatus('');setError('');}}>重新安排</Button><Button onClick={onClose}>关闭</Button></>}>
+- <div className={css.workspace}>{error&&<Message error>{error}</Message>}{status&&<Message>{status}</Message>}{!loaded&&<Message>正在读取书库…</Message>}
+- {editing?<><div className={css.intro}><span className={css.eyebrow}>四周启动计划</span><h3>从读过，到理解和运用</h3><p>从书库中挑选最多4本相关图书。先建立基础，再带着问题深入；不要求四周内读完。</p></div><Field label="阅读目标（可选）"><Textarea aria-label="阅读目标" maxLength={500} value={goal} disabled={busy} placeholder="例如：建立系统思考框架，用于工作中的决策" onChange={e=>setGoal(e.currentTarget.value)}/></Field><div className={css.settings}><Field label="每天可用时间（分钟）"><Input aria-label="每天可用时间" inputMode="numeric" value={minutes} disabled={busy} onChange={e=>setMinutes(e.currentTarget.value)}/></Field><Select label="书目范围" value={category||':all'} onChange={v=>{if(!busy)setCategory(v===':all'?'':v);}} options={[{value:':all',label:'全部未读完图书'},...[...PRIMARY_CATEGORIES,'未分类'].map(c=>({value:':primary:'+c,label:'主分类 · '+c})),...tags.map(t=>({value:t,label:t}))]}/></div><p className={css.muted}>当前候选 {candidates.length} 本 · 自动排除回收站和已读完图书</p><div className={css.method}><strong>阅读 → 闭书回忆 → 间隔复习 → 每周整合</strong><p>AI 请求会发送当前范围的书名、作者、分类、简介片段、阅读进度，以及你填写的目标和时间。使用“AI 问书”中配置的服务；不发送正文、笔记、封面或文件路径。</p><Button disabled={busy} onClick={()=>openReaderCenterAiSettings()}>AI 服务设置</Button></div>{busy&&<Message>正在分析书目与阅读顺序，通常需要几十秒…</Message>}</>:plan&&current&&<div className={css.planLayout}><div className={css.planPrimary}><PlanCalendar plan={plan} day={day} onSelect={setDay} title={title}/><details className={css.order}><summary>阅读路线 · {plan.books.length} 本书</summary>{plan.books.map((b,i)=><div className={css.book} key={b.key}><strong>{String(i+1).padStart(2,'0')} · {title(b.key)}</strong><p>{b.reason}</p><p className={css.muted}>书籍阅读进度：{Math.round(Math.min(1,Math.max(0,Number(locations[b.key]?.percentage)||0))*100)}% · 与计划任务完成率分开统计</p><p className={css.muted}>带着问题读：{b.question}</p></div>)}</details></div><div className={css.planDetail}><div className={css.selectedHeading}><div><span className={css.eyebrow}>所选日期 · 第 {day+1} 天</span><h4>{dateLabel(planDate(plan.start,day))}</h4></div><div><Button size="sm" disabled={day===0} onClick={()=>setDay(day-1)}>前一天</Button><Button size="sm" disabled={day===27} onClick={()=>setDay(day+1)}>后一天</Button></div></div><article className={css.today}><span className={css.eyebrow}>第 {Math.floor(day/7)+1} 周 · {current.synthesis?'整合日':'阅读日'}</span><h3>{title(current.book.key)}</h3><p className={css.question}>{current.book.question}</p>{current.read>0&&<div className={css.task}><strong>{current.read} 分钟</strong><div><h4>带着问题阅读</h4><p>从当前进度继续。先扫读标题与结构，再精读与问题有关的段落；不必为赶进度读完。</p><Button disabled={!byKey.has(current.book.key)||deleted.includes(current.book.key)} onClick={()=>void openBook(current.book.key)}>继续阅读</Button></div></div>}<div className={css.task}><strong>{current.recall} 分钟</strong><div><h4>{current.synthesis?'每周整合':'闭书回忆'}</h4><p>{current.synthesis?'比较本周与之前读过的内容：哪些观点相同，哪些条件不同？写一个可以尝试的实际行动。':'合上书，用自己的话说出3个要点和1个例子。想不起来再回看，检查遗漏或误解。'}</p></div></div>{current.review>0&&<div className={css.task}><strong>{current.review} 分钟</strong><div><h4>间隔复习</h4><p>先回忆再核对：第 {current.reviewDays.map(d=>d+1).join('、')} 天的要点。未完成的任务可调整安排，不必补做全部。</p><p className={css.muted}>{current.reviewDays.map(d=>plan.done.includes(d)?`第${d+1}天：${plan.reflections[String(d)]||'未写回顾'}`:`第${d+1}天：尚未标记完成`).join('；')}</p></div></div>}<Field label="今天留下的一点收获（可选）"><Textarea aria-label="今日收获" maxLength={1000} placeholder="用自己的话写一个观点、疑问或行动。" value={plan.reflections[String(day)]||''} onChange={e=>persist({...plan,reflections:{...plan.reflections,[String(day)]:e.currentTarget.value}})}/></Field><Button variant={plan.done.includes(day)?'outline':'solid'} tone="accent" aria-pressed={plan.done.includes(day)} onClick={()=>persist({...plan,done:plan.done.includes(day)?plan.done.filter(d=>d!==day):[...plan.done,day].sort((a,b)=>a-b)})}>{plan.done.includes(day)?'已完成 · 撤销':'标记完成'}</Button></article></div></div>}
+- <details className={css.sources}><summary>计划采用什么方法？</summary><p>计划与收获记录保存在本机。完成由你确认，书籍进度不会自动算作任务完成。</p><p>目标导向、主动回忆、间隔复习和跨书比较。复习默认参考前1、3、7天；这只是可调整的安排，不是适合所有人的最佳间隔。时间分配用于控制负担，不代表已精确估算书籍难度。</p><p><a href="https://doi.org/10.1038/s44159-022-00089-1" target="_blank" rel="noreferrer">间隔与回忆练习研究综述</a> · <a href="https://www.cmu.edu/teaching/principles/learning.html" target="_blank" rel="noreferrer">目标导向学习原则</a></p></details></div></Dialog>;
+-}
+diff --git a/src/reader-ui/planning/ReadingPlanDialog.module.css b/src/reader-ui/planning/ReadingPlanPage.module.css
+similarity index 78%
+rename from src/reader-ui/planning/ReadingPlanDialog.module.css
+rename to src/reader-ui/planning/ReadingPlanPage.module.css
+index 0b5488b..0ffccd4 100644
+--- a/src/reader-ui/planning/ReadingPlanDialog.module.css
++++ b/src/reader-ui/planning/ReadingPlanPage.module.css
+@@ -60,3 +60,17 @@
+ 
+ .cellContent{display:grid;gap:2px;min-width:0;width:100%;}.weekContent{display:flex;justify-content:space-between;align-items:center;gap:8px;width:100%;}
+ .calendarDay :global(.brick-button-label),.weekProgress :global(.brick-button-label){width:100%;min-width:0;}
++
++.page{height:100%;min-width:0;overflow:auto;background:var(--ui-canvas);color:var(--ui-text);padding:28px clamp(20px,3vw,48px) 40px;box-sizing:border-box;scrollbar-gutter:stable;}
++.pageHeader{display:flex;align-items:center;justify-content:space-between;gap:24px;margin:0 auto 28px;max-width:1440px;}
++.pageHeader h1{margin:0;font-size:32px;line-height:1.25;letter-spacing:-.03em;outline:none;}
++.pageHeader p{font-size:14px;color:var(--ui-secondary);margin:8px 0 0;line-height:1.7;overflow-wrap:anywhere;}
++.pageActions{display:flex;align-items:center;gap:10px;flex-wrap:wrap;flex-shrink:0;}
++.page .workspace{max-width:1440px;margin:0 auto;gap:24px;}
++.setupLayout{display:grid;grid-template-columns:minmax(280px,.85fr) minmax(0,1.35fr);gap:32px;align-items:start;}
++.setupPreferences,.setupBooks{min-width:0;display:grid;gap:20px;}
++.setupPreferences{padding:24px;border:1px solid var(--ui-border-subtle);border-radius:16px;background:var(--ui-base);}
++.page .planPrimary{padding:24px;border:1px solid var(--ui-border-subtle);border-radius:16px;background:var(--ui-base);}
++.page .sources{border-top:1px solid var(--ui-border-subtle);padding-top:12px;}
++@media(max-width:1100px){.setupLayout{grid-template-columns:1fr;gap:24px;}.setupPreferences{padding:20px;}}
++@media(max-width:650px){.page{padding:20px 16px 32px;}.pageHeader{align-items:start;flex-direction:column;gap:16px;margin-bottom:24px;}.pageHeader h1{font-size:28px;}.pageActions{width:100%;}.setupPreferences,.page .planPrimary{padding:16px;}.setupLayout{gap:20px;}}
+diff --git a/src/reader-ui/planning/ReadingPlanPage.test.tsx b/src/reader-ui/planning/ReadingPlanPage.test.tsx
+new file mode 100644
+index 0000000..3c18eef
+--- /dev/null
++++ b/src/reader-ui/planning/ReadingPlanPage.test.tsx
+@@ -0,0 +1,38 @@
++import React,{act} from 'react';import {createRoot} from 'react-dom/client';import {Simulate} from 'react-dom/test-utils';
++import {ReadingPlanPage} from './ReadingPlanPage';
++declare const it:any,expect:any,jest:any;
++let mockBooks:any[]=[{key:'a',name:'测试书',tags:['系统']}];
++const mockRedirect=jest.fn(async()=>{});
++const mockAsk=jest.fn(async()=>'{"books":[{"key":"a","reason":"基础","question":"如何应用？"}]}');
++jest.mock('../../assets/lib/kookit-extra-browser.min',()=>({ConfigService:{getAllMapConfig:()=>({}),getAllListConfig:()=>[]}}));
++jest.mock('../../utils/storage/databaseService',()=>({__esModule:true,default:{getAllRecords:async()=>mockBooks,getRecord:async(key:string)=>mockBooks.find(b=>b.key===key)}}));
++jest.mock('../../utils/file/bookUtil',()=>({__esModule:true,default:{redirectBook:(b:any)=>mockRedirect(b)}}));
++jest.mock('../../utils/reader/readerCenterHostBridge',()=>({requestReaderCenterAi:(q:any,o:any)=>mockAsk(q,o),openReaderCenterAiSettings:()=>{}}));
++jest.mock('../overlays/Dialog',()=>({Dialog:({open,children,footer}:any)=>open?<section>{children}{footer}</section>:null}));
++jest.mock('../primitives/Controls',()=>({Button:({variant,tone,size,...p}:any)=><button {...p}/>,Input:(p:any)=><input {...p}/>,Textarea:(p:any)=><textarea {...p}/>,Field:({children,label}:any)=><label>{label}{children}</label>,Select:({label,value,onChange,options}:any)=><select aria-label={label} value={value} onChange={e=>onChange(e.target.value)}>{options.map((o:any)=><option key={o.value} value={o.value}>{o.label}</option>)}</select>,Message:({children}:any)=><p role="status">{children}</p>}));
++it('generates a bounded library plan, shows daily recall, and persists explicit completion',async()=>{
++ (globalThis as any).IS_REACT_ACT_ENVIRONMENT=true;localStorage.clear();mockAsk.mockResolvedValue('{"books":[{"key":"a","reason":"基础","question":"如何应用？"}]}');const host=document.body.appendChild(document.createElement('div')),root=createRoot(host);
++ const click=async(text:string)=>{await act(async()=>Simulate.click(Array.from(host.querySelectorAll('button')).find(b=>b.textContent===text)!));};
++ try{await act(async()=>root.render(<ReadingPlanPage/>));await act(async()=>Simulate.click(host.querySelector('[aria-label="选择计划图书：测试书"]')!));await click('生成 AI 计划');expect(mockAsk.mock.calls[0][0].purpose).toBe('reading-plan');expect(host.textContent).toContain('闭书回忆');expect(host.textContent).toContain('测试书');await click('标记完成');expect(host.textContent).toContain('已完成 1 / 28 天');expect(localStorage.getItem('reader-os:reading-plan:v1')).toContain('"done":[0]');}finally{act(()=>root.unmount());host.remove();}
++});
++it('keeps the submitted scope stable during generation and discards canceled responses',async()=>{
++ (globalThis as any).IS_REACT_ACT_ENVIRONMENT=true;localStorage.clear();let resolve:any;mockAsk.mockImplementation(()=>new Promise(r=>{resolve=r}));
++ const host=document.body.appendChild(document.createElement('div')),root=createRoot(host);const button=(s:string)=>Array.from(host.querySelectorAll('button')).find(b=>b.textContent===s)!;
++ try{await act(async()=>root.render(<ReadingPlanPage/>));await act(async()=>Simulate.click(host.querySelector('[aria-label="选择计划图书：测试书"]')!));await act(async()=>Simulate.click(button('生成 AI 计划')));const select=host.querySelector('select')!;act(()=>{select.value='auto';Simulate.change(select)});expect(select.value).toBe('manual');await act(async()=>Simulate.click(button('停止等待')));await act(async()=>resolve('{"books":[{"key":"a","reason":"r","question":"q"}]}'));expect(localStorage.getItem('reader-os:reading-plan:v1')).toBeNull();}finally{act(()=>root.unmount());host.remove();}
++});
++jest.mock('@flowstack-ui/brick',()=>{const React=require('react');return {CheckboxGroup:{Root:({children,value,onValueChange}:any)=><div>{React.Children.map(children,(child:any)=>React.cloneElement(child,{onClick:()=>onValueChange(value.includes(child.props.value)?value.filter((v:string)=>v!==child.props.value):[...value,child.props.value])}))}</div>,Item:({value,children,...p}:any)=><button {...p}>{children}</button>,ItemLabel:({children}:any)=><span>{children}</span>,ItemDescription:({children}:any)=><span>{children}</span>},Progress:{Root:({children,value,max,...p}:any)=><div {...p} role="progressbar" aria-valuenow={value} aria-valuemax={max}>{children}</div>,Track:({children}:any)=><div>{children}</div>,Indicator:()=>null}};});
++it('selects real calendar dates and updates progress without changing existing reflections',async()=>{
++ (globalThis as any).IS_REACT_ACT_ENVIRONMENT=true;localStorage.clear();localStorage.setItem('reader-os:reading-plan:v1',JSON.stringify({schema:1,goal:'日历计划',minutes:30,start:'2026-12-28',books:[{key:'a',reason:'r',question:'q'}],done:[0],reflections:{'0':'保留笔记'}}));
++ const host=document.body.appendChild(document.createElement('div')),root=createRoot(host);
++ try{await act(async()=>root.render(<ReadingPlanPage/>));expect(host.querySelector('[aria-label="阅读计划页面"]')).not.toBeNull();expect(host.querySelector('[role="dialog"]')).toBeNull();expect(host.querySelectorAll('[data-plan-day]')).toHaveLength(28);await act(async()=>Simulate.click(host.querySelector('[data-plan-day="1"]')!));expect(host.textContent).toContain('2026年12月29日');expect(host.querySelector('[data-plan-day="1"]')?.getAttribute('aria-pressed')).toBe('true');await act(async()=>Simulate.click(Array.from(host.querySelectorAll('button')).find(b=>b.textContent==='标记完成')!));expect(host.querySelector('[aria-label="计划完成进度"]')?.getAttribute('aria-valuenow')).toBe('2');expect(JSON.parse(localStorage.getItem('reader-os:reading-plan:v1')!).reflections['0']).toBe('保留笔记');}finally{act(()=>root.unmount());host.remove();}
++});
++it('sends only manual choices and keeps the old plan if AI omits a chosen book',async()=>{
++ (globalThis as any).IS_REACT_ACT_ENVIRONMENT=true;localStorage.clear();const original={schema:1,goal:'原计划',minutes:30,start:'2026-10-25',books:[{key:'a',reason:'r',question:'q'}],done:[0],reflections:{'0':'原始收获'}};localStorage.setItem('reader-os:reading-plan:v1',JSON.stringify(original));mockBooks=[{key:'a',name:'测试书',tags:[]},{key:'b',name:'第二本',tags:[]},{key:'c',name:'不选的书',tags:[]}];mockAsk.mockReset();mockAsk.mockResolvedValue('{"books":[{"key":"a","reason":"r","question":"q"}]}');
++ const host=document.body.appendChild(document.createElement('div')),root=createRoot(host),button=(text:string)=>Array.from(host.querySelectorAll('button')).find(b=>b.textContent===text)!;
++ try{await act(async()=>root.render(<ReadingPlanPage/>));await act(async()=>Simulate.click(button('重新安排')));await act(async()=>Simulate.click(host.querySelector('[aria-label="选择计划图书：第二本"]')!));await act(async()=>Simulate.click(button('生成 AI 计划')));const context=JSON.parse(mockAsk.mock.calls[0][0].context);expect(context.selectionMode).toBe('manual');expect(context.books.map((b:any)=>b.key)).toEqual(['a','b']);expect(host.textContent).toContain('全部已选图书');expect(JSON.parse(localStorage.getItem('reader-os:reading-plan:v1')!)).toEqual(original);}finally{act(()=>root.unmount());host.remove();mockBooks=[{key:'a',name:'测试书',tags:['系统']}];}
++});
++
++it('continues reading without navigating back over the reader route',async()=>{
++ (globalThis as any).IS_REACT_ACT_ENVIRONMENT=true;localStorage.clear();localStorage.setItem('reader-os:reading-plan:v1',JSON.stringify({schema:1,goal:'目标',minutes:30,start:'2026-10-25',books:[{key:'a',reason:'r',question:'q'}],done:[],reflections:{}}));const host=document.body.appendChild(document.createElement('div')),root=createRoot(host);mockRedirect.mockClear();mockRedirect.mockImplementation(async()=>{window.location.hash="#/epub/a";});
++ try{await act(async()=>root.render(<ReadingPlanPage/>));await act(async()=>Simulate.click(Array.from(host.querySelectorAll('button')).find(b=>b.textContent==='继续阅读')!));expect(mockRedirect).toHaveBeenCalled();expect(window.location.hash).toBe('#/epub/a');}finally{act(()=>root.unmount());host.remove();localStorage.clear();}
++});
+diff --git a/src/reader-ui/planning/ReadingPlanPage.tsx b/src/reader-ui/planning/ReadingPlanPage.tsx
+new file mode 100644
+index 0000000..618b144
+--- /dev/null
++++ b/src/reader-ui/planning/ReadingPlanPage.tsx
+@@ -0,0 +1,59 @@
++import {PRIMARY_CATEGORIES} from '../../models/bookCategories';
++import React from 'react';
++import type Book from '../../models/Book';
++import DatabaseService from '../../utils/storage/databaseService';
++import BookUtil from '../../utils/file/bookUtil';
++import {ConfigService} from '../../assets/lib/kookit-extra-browser.min';
++import {requestReaderCenterAi,openReaderCenterAiSettings} from '../../utils/reader/readerCenterHostBridge';
++import {Button,Field,Input,Textarea,Select,Message} from '../primitives/Controls';
++import {ReadingPlan,planCandidates,parseRanking,createPlan,dayTasks,readPlan,savePlan,localDate} from './readingPlan';
++import {PlanBookPicker} from './PlanBookPicker';
++import {PlanCalendar} from './PlanCalendar';
++import {dateLabel,planDate} from './calendarModel';
++import css from './ReadingPlanPage.module.css';
++export function ReadingPlanPage(){
++ const [books,setBooks]=React.useState<Book[]>([]),[loaded,setLoaded]=React.useState(false),[plan,setPlan]=React.useState<ReadingPlan|null>(null),[editing,setEditing]=React.useState(false),[goal,setGoal]=React.useState(''),[minutes,setMinutes]=React.useState('30'),[category,setCategory]=React.useState(''),[day,setDay]=React.useState(0),[error,setError]=React.useState(''),[status,setStatus]=React.useState(''),[busy,setBusy]=React.useState(false),[loadRevision,reload]=React.useState(0);
++ const [selectionMode,setSelectionMode]=React.useState<'manual'|'auto'>('manual'),[chosenKeys,setChosenKeys]=React.useState<string[]>([]);
++ const headingRef=React.useRef<HTMLHeadingElement|null>(null);
++ React.useEffect(()=>{headingRef.current?.focus();},[]);
++ const controller=React.useRef<AbortController|null>(null);
++ React.useEffect(()=>{
++  let active=true;setLoaded(false);setError('');
++  try{const saved=readPlan();setPlan(saved);setEditing(!saved);setSelectionMode('manual');setChosenKeys(saved?.books.map(b=>b.key)||[]);if(saved){setGoal(saved.goal);setMinutes(String(saved.minutes));setDay(Math.max(0,Math.min(27,Math.floor((Date.parse(localDate())-Date.parse(saved.start))/86400000))));}}catch(e){setError(e instanceof Error?e.message:'计划读取失败');setPlan(null);setEditing(true);setChosenKeys([]);}
++  DatabaseService.getAllRecords('books').then(records=>{if(active){setBooks(records||[]);setLoaded(true);}},()=>{if(active)setError('书库读取失败，请关闭后重新打开');});
++  return()=>{active=false;controller.current?.abort();controller.current=null;};
++ },[loadRevision]);
++ const deleted=ConfigService.getAllListConfig('deletedBooks')||[],locations=ConfigService.getAllMapConfig('recordLocation')||{};
++ const available=planCandidates(books,locations,deleted);
++ const candidates=planCandidates(books,locations,deleted,category),tags=Array.from(new Set(books.filter(b=>!deleted.includes(b.key)).flatMap(b=>b.tags||[]))).sort();
++ const persist=(next:ReadingPlan)=>{try{savePlan(next);setPlan(next);setStatus('已保存到本机');setError('');return true;}catch{setError('本机保存失败，请检查可用空间；已有计划未被覆盖。');return false;}};
++ const cancel=()=>{controller.current?.abort();controller.current=null;setBusy(false);setStatus('已停止等待，原计划保留。');};
++ const generate=async()=>{
++  if(busy)return;setError('');setStatus('');
++  const budget=Number(minutes);
++  if(!Number.isInteger(budget)||budget<15||budget>90||goal.length>500){setError('每天时间请填写15—90的整数，目标不超过500字');return;}
++  const manual=selectionMode==='manual',source=manual?available.filter(b=>chosenKeys.includes(b.key)):candidates;
++  if(manual&&(chosenKeys.length<1||chosenKeys.length>4||source.length!==chosenKeys.length)){setError('请选1—4本可阅读的图书；已移除或已读完的书请从已选列表移除。');return;}
++  if(!source.length||source.length>80){setError(source.length?'候选超过80本，请选择分类缩小范围。':'当前范围没有未读完的图书，请调整分类或导入图书。');return;}
++  const context=JSON.stringify({goal:goal.trim()||'建立知识联系，把阅读用于实际问题',minutes:budget,selectionMode,books:source});
++  if(context.length>38000){setError('书目资料过多，请选择分类缩小范围。');return;}
++  const task=new AbortController();controller.current=task;setBusy(true);
++  try{
++   const raw=await requestReaderCenterAi({purpose:'reading-plan',bookKey:'reading-plan',bookTitle:'我的书库',chapter:'四周启动计划',question:manual?'为全部已选书目安排阅读顺序，每本都要保留；返回约定JSON，不虚构章节。':'结合目标推荐1—4本书，返回约定JSON，不虚构章节。',selectedText:'',history:[],context},{signal:task.signal,timeoutMs:90000});
++   if(task.signal.aborted||controller.current!==task)return;
++   // Recheck eligibility after the request: sync may have removed a book in the meantime.
++   const fresh=await DatabaseService.getAllRecords('books');
++   if(task.signal.aborted||controller.current!==task)return;
++   const eligible=planCandidates(fresh,ConfigService.getAllMapConfig('recordLocation')||{},ConfigService.getAllListConfig('deletedBooks')||[],manual?'':category);
++   const ranking=parseRanking(raw,source,{requireAll:manual});if(ranking.some(r=>!eligible.some(b=>b.key===r.key)))throw Error('书库已变化，请重新生成计划');
++   const next=createPlan({goal,minutes:budget},ranking);if(persist(next)){setBooks(fresh);setEditing(false);setDay(0);setStatus('计划已生成并保存到本机。');}
++  }catch(e){if(!task.signal.aborted)setError(e instanceof Error?e.message:'生成失败，请重试');}finally{if(controller.current===task){controller.current=null;setBusy(false);}}
++ };
++ const current=plan?dayTasks(plan,day):null,byKey=new Map(books.map(b=>[b.key,b]));
++ const openBook=async(key:string)=>{try{const fresh=await DatabaseService.getRecord(key,'books');if(!fresh||(ConfigService.getAllListConfig('deletedBooks')||[]).includes(key))throw Error('这本书已不在书库中，请重新安排计划');await BookUtil.redirectBook(fresh);}catch(e){setError(e instanceof Error?e.message:'无法打开图书');}};
++ const title=(key:string)=>byKey.get(key)?.name||'图书已移除';
++ return <section className={css.page} aria-label="阅读计划页面"><header className={css.pageHeader}><div><h1 tabIndex={-1} ref={headingRef}>阅读计划</h1><p>{!editing&&plan?plan.goal:'围绕目标阅读，让知识留下来。'}</p></div><div className={css.pageActions}>{editing?<><Button disabled={busy||!plan} onClick={()=>setEditing(false)}>返回原计划</Button>{busy?<Button onClick={cancel}>停止等待</Button>:<Button variant="solid" tone="accent" disabled={!loaded||(selectionMode==='manual'?!chosenKeys.length:!candidates.length)} onClick={()=>void generate()}>生成 AI 计划</Button>}</>:<Button onClick={()=>{setEditing(true);setStatus('');setError('');}}>重新安排</Button>}</div></header>
++ <div className={css.workspace}>{error&&<Message error>{error}</Message>}{status&&<Message>{status}</Message>}{!loaded&&<Message>正在读取书库…</Message>}
++ {editing?<div className={css.setupLayout}><div className={css.setupPreferences}><div className={css.intro}><span className={css.eyebrow}>四周启动计划</span><h3>从读过，到理解和运用</h3><p>先决定这四周要读哪些书，再根据每天可用时间安排阅读、回忆与复习；不要求赶进度读完。</p></div><Field label="阅读目标（可选）"><Textarea aria-label="阅读目标" maxLength={500} value={goal} disabled={busy} placeholder="例如：建立系统思考框架，用于工作中的决策" onChange={e=>setGoal(e.currentTarget.value)}/></Field><div className={css.settings}><Field label="每天可用时间（分钟）"><Input aria-label="每天可用时间" inputMode="numeric" value={minutes} disabled={busy} onChange={e=>setMinutes(e.currentTarget.value)}/></Field><Select label="选书方式" value={selectionMode} onChange={v=>{if(!busy)setSelectionMode(v as 'manual'|'auto');}} options={[{value:'manual',label:'自己选择图书'},{value:'auto',label:'AI 帮我选书'}]}/></div></div><div className={css.setupBooks}>{selectionMode==='manual'?<PlanBookPicker books={available} selected={chosenKeys} onChange={setChosenKeys} disabled={busy} titles={Object.fromEntries(books.map(b=>[b.key,b.name]))}/>:<><Select label="书目范围" value={category||':all'} onChange={v=>{if(!busy)setCategory(v===':all'?'':v);}} options={[{value:':all',label:'全部未读完图书'},...[...PRIMARY_CATEGORIES,'未分类'].map(c=>({value:':primary:'+c,label:'主分类 · '+c})),...tags.map(t=>({value:t,label:t}))]}/><p className={css.muted}>当前候选 {candidates.length} 本 · 自动排除回收站和已读完图书</p></>}<div className={css.method}><strong>阅读 → 闭书回忆 → 间隔复习 → 每周整合</strong><p>AI 请求只会发送所选书目（自动模式为当前候选范围）的书名、作者、分类、简介片段、阅读进度，以及你填写的目标和时间。使用“AI 问书”中配置的服务；不发送正文、笔记、封面或文件路径。</p><Button disabled={busy} onClick={()=>openReaderCenterAiSettings()}>AI 服务设置</Button></div>{busy&&<Message>正在分析书目与阅读顺序，通常需要几十秒…</Message>}</div></div>:plan&&current&&<div className={css.planLayout}><div className={css.planPrimary}><PlanCalendar plan={plan} day={day} onSelect={setDay} title={title}/><details className={css.order}><summary>阅读路线 · {plan.books.length} 本书</summary>{plan.books.map((b,i)=><div className={css.book} key={b.key}><strong>{String(i+1).padStart(2,'0')} · {title(b.key)}</strong><p>{b.reason}</p><p className={css.muted}>书籍阅读进度：{Math.round(Math.min(1,Math.max(0,Number(locations[b.key]?.percentage)||0))*100)}% · 与计划任务完成率分开统计</p><p className={css.muted}>带着问题读：{b.question}</p></div>)}</details></div><div className={css.planDetail}><div className={css.selectedHeading}><div><span className={css.eyebrow}>所选日期 · 第 {day+1} 天</span><h4>{dateLabel(planDate(plan.start,day))}</h4></div><div><Button size="sm" disabled={day===0} onClick={()=>setDay(day-1)}>前一天</Button><Button size="sm" disabled={day===27} onClick={()=>setDay(day+1)}>后一天</Button></div></div><article className={css.today}><span className={css.eyebrow}>第 {Math.floor(day/7)+1} 周 · {current.synthesis?'整合日':'阅读日'}</span><h3>{title(current.book.key)}</h3><p className={css.question}>{current.book.question}</p>{current.read>0&&<div className={css.task}><strong>{current.read} 分钟</strong><div><h4>带着问题阅读</h4><p>从当前进度继续。先扫读标题与结构，再精读与问题有关的段落；不必为赶进度读完。</p><Button disabled={!byKey.has(current.book.key)||deleted.includes(current.book.key)} onClick={()=>void openBook(current.book.key)}>继续阅读</Button></div></div>}<div className={css.task}><strong>{current.recall} 分钟</strong><div><h4>{current.synthesis?'每周整合':'闭书回忆'}</h4><p>{current.synthesis?'比较本周与之前读过的内容：哪些观点相同，哪些条件不同？写一个可以尝试的实际行动。':'合上书，用自己的话说出3个要点和1个例子。想不起来再回看，检查遗漏或误解。'}</p></div></div>{current.review>0&&<div className={css.task}><strong>{current.review} 分钟</strong><div><h4>间隔复习</h4><p>先回忆再核对：第 {current.reviewDays.map(d=>d+1).join('、')} 天的要点。未完成的任务可调整安排，不必补做全部。</p><p className={css.muted}>{current.reviewDays.map(d=>plan.done.includes(d)?`第${d+1}天：${plan.reflections[String(d)]||'未写回顾'}`:`第${d+1}天：尚未标记完成`).join('；')}</p></div></div>}<Field label="今天留下的一点收获（可选）"><Textarea aria-label="今日收获" maxLength={1000} placeholder="用自己的话写一个观点、疑问或行动。" value={plan.reflections[String(day)]||''} onChange={e=>persist({...plan,reflections:{...plan.reflections,[String(day)]:e.currentTarget.value}})}/></Field><Button variant={plan.done.includes(day)?'outline':'solid'} tone="accent" aria-pressed={plan.done.includes(day)} onClick={()=>persist({...plan,done:plan.done.includes(day)?plan.done.filter(d=>d!==day):[...plan.done,day].sort((a,b)=>a-b)})}>{plan.done.includes(day)?'已完成 · 撤销':'标记完成'}</Button></article></div></div>}
++ <details className={css.sources}><summary>计划采用什么方法？</summary><p>计划与收获记录保存在本机。完成由你确认，书籍进度不会自动算作任务完成。</p><p>目标导向、主动回忆、间隔复习和跨书比较。复习默认参考前1、3、7天；这只是可调整的安排，不是适合所有人的最佳间隔。时间分配用于控制负担，不代表已精确估算书籍难度。</p><p><a href="https://doi.org/10.1038/s44159-022-00089-1" target="_blank" rel="noreferrer">间隔与回忆练习研究综述</a> · <a href="https://www.cmu.edu/teaching/principles/learning.html" target="_blank" rel="noreferrer">目标导向学习原则</a></p></details></div></section>;
++}
+diff --git a/src/reader-ui/planning/readingPlan.test.ts b/src/reader-ui/planning/readingPlan.test.ts
+index f03b9e6..8e1f460 100644
+--- a/src/reader-ui/planning/readingPlan.test.ts
++++ b/src/reader-ui/planning/readingPlan.test.ts
+@@ -1,4 +1,4 @@
+-import {planCandidates,parseRanking,createPlan,dayTasks,readPlan,savePlan} from './readingPlan';
++import {planCandidates,parseRanking,createPlan,dayTasks,readPlan,savePlan,prioritizePlanBooks,planBookKeys} from './readingPlan';
+ declare const it:any,expect:any,jest:any;
+ const books:any=[{key:'a',name:'A',author:'Author',description:'x'.repeat(900),tags:['系统'],path:'/private',cover:'secret'},{key:'b',name:'B',tags:[]}];
+ it('bounds metadata context and excludes deleted or completed books without exposing files',()=>{
+@@ -17,3 +17,10 @@ it('validates persisted state and surfaces disk failure without overwriting sile
+  const p=createPlan({goal:'test',minutes:30},[{key:'a',reason:'r',question:'q'}],'2026-10-25');
+  const storage:any={getItem:()=>JSON.stringify(p),setItem:jest.fn()};expect(readPlan(storage)?.goal).toBe('test');savePlan(p,storage);expect(storage.setItem).toHaveBeenCalled();storage.getItem=()=>'{bad';expect(()=>readPlan(storage)).toThrow();storage.setItem=()=>{throw Error('quota')};expect(()=>savePlan(p,storage)).toThrow('quota');
+ });
++it('requires every manually selected book while automatic mode may choose a subset',()=>{
++ const raw=JSON.stringify({books:[{key:'a',reason:'r',question:'q'}]});expect(parseRanking(raw,books)).toHaveLength(1);expect(()=>parseRanking(raw,books,{requireAll:true})).toThrow('全部');
++ const full=JSON.stringify({books:[{key:'b',reason:'r',question:'q'},{key:'a',reason:'r',question:'q'}]});expect(parseRanking(full,books,{requireAll:true}).map(b=>b.key)).toEqual(['b','a']);
++});
++
++it('prioritizes plan order without adding absent books or mutating the shelf',()=>{const shelf=[{key:'a'},{key:'b'},{key:'c'},{key:'d'}];expect(prioritizePlanBooks(shelf,['c','b','missing']).map(b=>b.key)).toEqual(['c','b','a','d']);expect(shelf.map(b=>b.key)).toEqual(['a','b','c','d']);});
++it('does not break the bookshelf when a local plan is malformed',()=>{localStorage.setItem('reader-os:reading-plan:v1','bad');try{expect(planBookKeys()).toEqual([]);}finally{localStorage.clear();}});
+diff --git a/src/reader-ui/planning/readingPlan.ts b/src/reader-ui/planning/readingPlan.ts
+index ee0b7b8..c37edda 100644
+--- a/src/reader-ui/planning/readingPlan.ts
++++ b/src/reader-ui/planning/readingPlan.ts
+@@ -6,11 +6,12 @@ export function planCandidates(books:any[],locations:Record<string,any>,deleted:
+  const seen=new Set<string>();
+  return books.filter(b=>b&&text(b.key,300)&&text(b.name,1000)&&!deleted.includes(b.key)&&Number(locations[b.key]?.percentage)!==1&&(!category||(category.startsWith(':primary:')?(b.primaryCategory||'未分类')===category.slice(9):(b.tags||[]).includes(category)))&&!seen.has(b.key)&&!!seen.add(b.key)).map(b=>({key:b.key,name:b.name.slice(0,120),primaryCategory:b.primaryCategory||'未分类',author:String(b.author||'').slice(0,100),description:String(b.description||'').slice(0,180),tags:(b.tags||[]).filter((v:any)=>typeof v==='string').slice(0,5).map((v:string)=>v.slice(0,60)),progress:Math.min(1,Math.max(0,Number(locations[b.key]?.percentage)||0))}));
+ }
+-export function parseRanking(raw:string,candidates:{key:string}[]):PlanBook[]{
++export function parseRanking(raw:string,candidates:{key:string}[],options:{requireAll?:boolean}={}):PlanBook[]{
+  if(raw.length>12000)throw Error('AI 返回过长，请重试');
+  let data:any;try{data=JSON.parse(raw.trim().replace(/^```(?:json)?\s*/i,'').replace(/\s*```$/,''));}catch{throw Error('AI 未返回有效计划，请重试');}
+  const list=data?.books,seen=new Set<string>();
+  if(!Array.isArray(list)||!list.length||list.length>4||list.some(b=>!b||!text(b.key,300)||!candidates.some(c=>c.key===b.key)||seen.has(b.key)||!seen.add(b.key)||!text(b.reason,400)||!text(b.question,300)))throw Error('AI 计划包含无效或重复图书，请重试');
++ if(options.requireAll&&list.length!==candidates.length)throw Error('AI 必须安排全部已选图书，请重试');
+  return list.map(b=>({key:b.key,reason:b.reason.trim(),question:b.question.trim()}));
+ }
+ export function localDate(){const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;}
+@@ -32,4 +33,7 @@ export function readPlan(storage:Pick<Storage,'getItem'>=localStorage):ReadingPl
+  const raw=storage.getItem(KEY);if(!raw)return null;if(raw.length>60000)throw Error('阅读计划数据过大');
+  let p:any;try{p=JSON.parse(raw);}catch{throw Error('本机阅读计划读取失败，请保留记录后重试');}validatePlan(p);return p;
+ }
+-export function savePlan(p:ReadingPlan,storage:Pick<Storage,'setItem'>=localStorage){validatePlan(p);storage.setItem(KEY,JSON.stringify(p));}
++export const PLAN_CHANGED='reader-os:reading-plan-changed';
++export function planBookKeys(){try{return readPlan()?.books.map(b=>b.key)||[];}catch{return [];}}
++export function prioritizePlanBooks<T extends {key:string}>(books:T[],keys:string[]):T[]{const order=new Map(keys.map((key,i)=>[key,i]));return [...books].sort((a,b)=>(order.get(a.key)??Infinity)-(order.get(b.key)??Infinity));}
++export function savePlan(p:ReadingPlan,storage:Pick<Storage,'setItem'>=localStorage){validatePlan(p);storage.setItem(KEY,JSON.stringify(p));if(typeof window!=='undefined')window.dispatchEvent(new Event(PLAN_CHANGED));}
+-- 
+2.50.1 (Apple Git-155)
+

@@ -1,0 +1,264 @@
+From ae42825d3a2aa771afa0f31e2df8529de2e7de2f Mon Sep 17 00:00:00 2001
+From: lucas275027 <lucas.yelei@icloud.com>
+Date: Sun, 18 Oct 2026 22:19:07 +0800
+Subject: [PATCH] Unify reading tools and move navigation search to the top
+
+---
+ src/reader-ui/adapters/paperThemeCommands.test.ts   | 11 +++++++++--
+ src/reader-ui/adapters/paperThemeCommands.ts        |  5 +++--
+ src/reader-ui/reader/AppearancePanel.module.css     |  8 ++++++++
+ src/reader-ui/reader/BookmarksPanel.tsx             |  5 +++--
+ src/reader-ui/reader/ContentsPanel.module.css       |  5 +++++
+ src/reader-ui/reader/ContentsPanel.tsx              |  3 ++-
+ src/reader-ui/reader/FontChoices.tsx                |  2 +-
+ src/reader-ui/reader/NavigationSearch.tsx           |  3 ++-
+ src/reader-ui/reader/NavigationSearchSlot.tsx       |  7 +++++++
+ src/reader-ui/reader/NavigationWorkspace.module.css | 11 +++++++++++
+ src/reader-ui/reader/NavigationWorkspace.tsx        |  6 ++++--
+ src/reader-ui/reader/ReaderPanel.module.css         |  9 +++++++++
+ 12 files changed, 64 insertions(+), 11 deletions(-)
+ create mode 100644 src/reader-ui/reader/NavigationSearchSlot.tsx
+
+diff --git a/src/reader-ui/adapters/paperThemeCommands.test.ts b/src/reader-ui/adapters/paperThemeCommands.test.ts
+index 36e870d..2900678 100644
+--- a/src/reader-ui/adapters/paperThemeCommands.test.ts
++++ b/src/reader-ui/adapters/paperThemeCommands.test.ts
+@@ -5,7 +5,8 @@ it('writes only paper keys and manual mode, preserves app appearance, rolls back
+     appSkin: 'night',
+     readerCenterContentThemeMode: 'follow',
+     backgroundColor: '#fff',
+-    textColor: '#000'
++    textColor: '#000',
++    isOverwriteText: 'no'
+   };
+   const store = {
+     getReaderConfig: (key: string) => values[key] || '',
+@@ -22,7 +23,8 @@ it('writes only paper keys and manual mode, preserves app appearance, rolls back
+     appSkin: 'night',
+     readerCenterContentThemeMode: 'follow',
+     backgroundColor: '#fff',
+-    textColor: '#000'
++    textColor: '#000',
++    isOverwriteText: 'no'
+   });
+   applyPaperTheme(store, {
+     backgroundColor: '#def',
+@@ -75,3 +77,8 @@ it('migrates manual colors to independent application appearance, including matc
+  expect(values.readerCenterContentThemeMode).toBe('follow');
+  expect(values.appSkin).toBe('host');
+ });
++it('makes authored heading colors follow the paper palette through the existing engine override flag',()=>{
++ const values:any={readerCenterContentThemeMode:'follow',backgroundColor:'#222',textColor:'#eee',isOverwriteText:'no'};
++ const store={getReaderConfig:(key:string)=>values[key]||'',setReaderConfig:(key:string,value:string)=>{values[key]=value;}};
++ expect(syncFollowPaperTheme(store,{mode:'follow',appearance:'dark',presets:[{key:'night',backgroundColor:'#222',textColor:'#eee'}]})).not.toBeNull();expect(values.isOverwriteText).toBe('yes');
++});
+diff --git a/src/reader-ui/adapters/paperThemeCommands.ts b/src/reader-ui/adapters/paperThemeCommands.ts
+index 3a0f373..f4ec490 100644
+--- a/src/reader-ui/adapters/paperThemeCommands.ts
++++ b/src/reader-ui/adapters/paperThemeCommands.ts
+@@ -9,7 +9,8 @@ export function applyPaperTheme(store: Parameters<typeof saveSettings>[0], color
+ }, mode: 'manual' | 'follow') {
+   saveSettings(store, {
+     readerCenterContentThemeMode: mode,
+-    ...colors
++    ...colors,
++    isOverwriteText: 'yes'
+   });
+ }
+ export function syncFollowPaperTheme(store: Parameters<typeof saveSettings>[0], {
+@@ -28,7 +29,7 @@ export function syncFollowPaperTheme(store: Parameters<typeof saveSettings>[0],
+ 
+   const preset = presets.find(item => item.key === (appearance === 'dark' ? 'night' : 'light'));
+   if (!preset) return null;
+-  if (store.getReaderConfig('readerCenterContentThemeMode') === 'follow' && store.getReaderConfig('backgroundColor') === preset.backgroundColor && store.getReaderConfig('textColor') === preset.textColor) return null;
++  if (store.getReaderConfig('readerCenterContentThemeMode') === 'follow' && store.getReaderConfig('backgroundColor') === preset.backgroundColor && store.getReaderConfig('textColor') === preset.textColor && store.getReaderConfig('isOverwriteText') === 'yes') return null;
+   const colors = {
+     backgroundColor: preset.backgroundColor,
+     textColor: preset.textColor
+diff --git a/src/reader-ui/reader/AppearancePanel.module.css b/src/reader-ui/reader/AppearancePanel.module.css
+index 105d86a..e586901 100644
+--- a/src/reader-ui/reader/AppearancePanel.module.css
++++ b/src/reader-ui/reader/AppearancePanel.module.css
+@@ -19,3 +19,11 @@
+ .advancedOptions{padding:14px;border:1px solid var(--ui-border-subtle);border-radius:12px;background:var(--ui-subtle);}
+ .advancedOptions>summary{cursor:pointer;font-size:14px;font-weight:600;}
+ .advancedOptions[open]>div{margin-top:18px;display:grid;gap:18px;}
++
++/* Match the shared reading-tool surface: calm tiles, consistent rhythm and restrained emphasis. */
++.fontGrid.fontGrid{grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;}
++.fontName.fontName{min-block-size:60px;--brick-button-radius:12px;font-size:14px;}
++.fontTools{padding:4px;background:var(--ui-subtle);border-radius:999px;}
++.fontTools>button{--brick-button-radius:999px;font-size:12px;}
++.group{padding-bottom:24px;}.fields{gap:22px;}
++@media(max-width:420px){.fontGrid.fontGrid{grid-template-columns:repeat(2,minmax(0,1fr));}}
+diff --git a/src/reader-ui/reader/BookmarksPanel.tsx b/src/reader-ui/reader/BookmarksPanel.tsx
+index c0eee02..11009b5 100644
+--- a/src/reader-ui/reader/BookmarksPanel.tsx
++++ b/src/reader-ui/reader/BookmarksPanel.tsx
+@@ -8,6 +8,7 @@ import {formatReadingPercentage} from '../../components/readerKnowledgeCenter/kn
+ import {Button,Input,Message} from '../primitives/Controls';
+ import {Dialog} from '../overlays/Dialog';
+ import css from './NavigationWorkspace.module.css';
++import {NavigationSearchField} from './NavigationSearchSlot';
+ export function BookmarksPanel(props:NavListProps) {
+  const [records,setRecords]=React.useState<any[]>([]),[loading,setLoading]=React.useState(true),[error,setError]=React.useState(''),[query,setQuery]=React.useState(''),[revision,retry]=React.useReducer(n=>n+1,0),[confirm,setConfirm]=React.useState<any>(null),[busy,setBusy]=React.useState(false),[jumping,setJumping]=React.useState(false);
+  const mounted=React.useRef(true),live=React.useRef(props),pending=React.useRef(false),deleteTrigger=React.useRef<HTMLElement>(null);live.current=props;
+@@ -42,7 +43,7 @@ export function BookmarksPanel(props:NavListProps) {
+   }catch(reason){if(mounted.current)setError(reason instanceof Error?reason.message:'删除失败，请重试');}
+   finally{pending.current=false;if(mounted.current)setBusy(false);}
+  };
+- return <div className={css.workspace}><Input aria-label={`搜索${label}`} placeholder={`搜索${label}、章节或标签`} value={query} onChange={e=>setQuery(e.target.value)}/>{loading?<Message>正在读取{label}…</Message>:!filtered.length&&<Message>{keyword?'没有匹配结果':`本书暂无${label}`}</Message>}{error&&!confirm&&<><Message error>{error}</Message><Button onClick={retry}>重新读取</Button></>}{filtered.map(item=><article className={css.mark} key={item.key}><span className={css.meta}>{item.chapter || '未标章节'} · {formatReadingPercentage(item.percentage) || '进度未知'}</span>{props.currentTab==='bookmarks'?<p>{item.label || '未命名书签'}</p>:<><blockquote className={css.quote}>{item.text}</blockquote>{item.notes&&item.notes!=='annotation'&&<p>{item.notes}</p>}<span className={css.meta}>{(item.tag || []).map((tag:string)=>`#${tag}`).join(' ')}</span></>}<div className={css.actions}><Button aria-disabled={jumping} onClick={async()=>{
++ return <div className={css.workspace}><NavigationSearchField><Input aria-label={`搜索${label}`} placeholder={`搜索${label}、章节或标签`} value={query} onChange={e=>setQuery(e.target.value)}/></NavigationSearchField>{loading?<Message>正在读取{label}…</Message>:!filtered.length&&<Message>{keyword?'没有匹配结果':`本书暂无${label}`}</Message>}{error&&!confirm&&<><Message error>{error}</Message><Button onClick={retry}>重新读取</Button></>}{filtered.map(item=><article className={css.mark} key={item.key}><span className={css.meta}>{item.chapter || '未标章节'} · {formatReadingPercentage(item.percentage) || '进度未知'}</span>{props.currentTab==='bookmarks'?<p>{item.label || '未命名书签'}</p>:<><blockquote className={css.quote}>{item.text}</blockquote>{item.notes&&item.notes!=='annotation'&&<p>{item.notes}</p>}<span className={css.meta}>{(item.tag || []).map((tag:string)=>`#${tag}`).join(' ')}</span></>}<div className={css.actions}><Button size="sm" variant="ghost" tone="neutral" aria-disabled={jumping} onClick={async()=>{
+   if(pending.current)return;pending.current=true;setJumping(true);setError('');try{await commands.jump(item);}catch(reason){if(mounted.current)setError(reason instanceof Error?reason.message:'无法返回原文');}finally{pending.current=false;if(mounted.current)setJumping(false);}
+- }}>回到原文</Button><Button onClick={e=>{(deleteTrigger as React.MutableRefObject<HTMLElement|null>).current=e.currentTarget;setError('');setConfirm(item);}}>删除{label}</Button></div></article>)}{confirm&&<Dialog open label={`删除${label}`} triggerRef={deleteTrigger} onClose={()=>{if(!busy)setConfirm(null);}} footer={<><Button disabled={busy} onClick={()=>setConfirm(null)}>取消</Button><Button disabled={busy} onClick={remove}>{busy?'正在删除…':'确认删除'}</Button></>}><p>删除后将无法从这里恢复。{props.currentTab!=='bookmarks'?'对应的原文标注也会移除。':''}</p>{error&&<Message error>{error}</Message>}</Dialog>}</div>;
++ }}>回到原文</Button><Button size="sm" variant="ghost" tone="neutral" onClick={e=>{(deleteTrigger as React.MutableRefObject<HTMLElement|null>).current=e.currentTarget;setError('');setConfirm(item);}}>删除{label}</Button></div></article>)}{confirm&&<Dialog open label={`删除${label}`} triggerRef={deleteTrigger} onClose={()=>{if(!busy)setConfirm(null);}} footer={<><Button disabled={busy} onClick={()=>setConfirm(null)}>取消</Button><Button disabled={busy} onClick={remove}>{busy?'正在删除…':'确认删除'}</Button></>}><p>删除后将无法从这里恢复。{props.currentTab!=='bookmarks'?'对应的原文标注也会移除。':''}</p>{error&&<Message error>{error}</Message>}</Dialog>}</div>;
+ }
+diff --git a/src/reader-ui/reader/ContentsPanel.module.css b/src/reader-ui/reader/ContentsPanel.module.css
+index ac01ea8..cc910a2 100644
+--- a/src/reader-ui/reader/ContentsPanel.module.css
++++ b/src/reader-ui/reader/ContentsPanel.module.css
+@@ -7,3 +7,8 @@
+ .actions{gap:8px 12px;min-block-size:32px;}
+ .expandActions{display:flex;align-items:center;gap:2px;flex-wrap:wrap;}
+ .expandActions button{font-size:12px;}
++.contents{gap:14px;}
++.contents [data-slot="tree-item-content"]{min-height:48px;border-bottom:1px solid var(--ui-border-subtle);border-radius:0;}
++.contents [aria-current="location"]>[data-slot="tree-item-content"]{color:var(--ui-accent-text);font-weight:600;}
++.contents [data-slot="tree-item-text"]{line-height:1.65;font-size:15px;}
++.actions>span{font-size:12px;color:var(--ui-muted);}
+diff --git a/src/reader-ui/reader/ContentsPanel.tsx b/src/reader-ui/reader/ContentsPanel.tsx
+index 0d1ff1b..2ceefd3 100644
+--- a/src/reader-ui/reader/ContentsPanel.tsx
++++ b/src/reader-ui/reader/ContentsPanel.tsx
+@@ -3,6 +3,7 @@ import { Tree } from '@flowstack-ui/brick';
+ import { Button, Input, Message } from '../primitives/Controls';
+ import { ContentsNode, flattenContents } from '../adapters/contentsCommands';
+ import css from './ContentsPanel.module.css';
++import {NavigationSearchField} from './NavigationSearchSlot';
+ export function ContentsPanel({nodes,current,expanded,onExpandedChange,onJump}:{nodes:ContentsNode[];current?:string;expanded:string[];onExpandedChange:(ids:string[])=>void;onJump:(node:ContentsNode)=>Promise<void>}) {
+  const [query,setQuery]=React.useState(''),[busy,setBusy]=React.useState(false),[error,setError]=React.useState('');
+  const mounted=React.useRef(true),pending=React.useRef(false);
+@@ -16,5 +17,5 @@ export function ContentsPanel({nodes,current,expanded,onExpandedChange,onJump}:{
+   finally{pending.current=false;if(mounted.current)setBusy(false);}
+  };
+  const renderNode=(node:ContentsNode):React.ReactNode=><Tree.Item key={node.id} value={node.id} label={node.label} expandable={!keyword&&!!node.children.length} aria-current={current===node.id?'location':undefined}><Tree.ItemContent><Tree.Indicator/><Tree.ItemText>{node.label}</Tree.ItemText></Tree.ItemContent>{!keyword&&!!node.children.length&&<Tree.Group>{node.children.map(renderNode)}</Tree.Group>}</Tree.Item>;
+- return <section className={css.contents} aria-label="章节浏览"><Input size="sm" type="search" aria-label="搜索章节标题" placeholder="搜索章节标题" value={query} onChange={e=>setQuery(e.target.value)}/><div className={css.actions}><span>{keyword?`找到 ${results.length} 个章节`:`共 ${flat.length} 个章节`}</span>{!keyword&&<div className={css.expandActions}><Button size="xs" variant="ghost" tone="neutral" onClick={()=>onExpandedChange(flat.filter(n=>n.children.length).map(n=>n.id))}>展开全部</Button><Button size="xs" variant="ghost" tone="neutral" onClick={()=>onExpandedChange([])}>收起全部</Button></div>}</div>{busy&&<Message>正在定位章节…</Message>}{error&&<Message error>{error}</Message>}{!results.length?<Message>{keyword?'没有匹配的章节':'本书暂无目录'}</Message>:<Tree.Root aria-label={keyword?'章节搜索结果':'章节目录'} value={current || null} onValueChange={value=>{void jump(value);}} expandedValue={keyword?[]:expanded} onExpandedValueChange={onExpandedChange} variant="plain" size="md" showGuide>{results.map(renderNode)}</Tree.Root>}</section>;
++ return <section className={css.contents} aria-label="章节浏览"><NavigationSearchField><Input size="md" type="search" aria-label="搜索章节标题" placeholder="搜索章节标题" value={query} onChange={e=>setQuery(e.target.value)}/></NavigationSearchField><div className={css.actions}><span>{keyword?`找到 ${results.length} 个章节`:`共 ${flat.length} 个章节`}</span>{!keyword&&<div className={css.expandActions}><Button size="xs" variant="ghost" tone="neutral" onClick={()=>onExpandedChange(flat.filter(n=>n.children.length).map(n=>n.id))}>展开全部</Button><Button size="xs" variant="ghost" tone="neutral" onClick={()=>onExpandedChange([])}>收起全部</Button></div>}</div>{busy&&<Message>正在定位章节…</Message>}{error&&<Message error>{error}</Message>}{!results.length?<Message>{keyword?'没有匹配的章节':'本书暂无目录'}</Message>:<Tree.Root aria-label={keyword?'章节搜索结果':'章节目录'} value={current || null} onValueChange={value=>{void jump(value);}} expandedValue={keyword?[]:expanded} onExpandedValueChange={onExpandedChange} variant="plain" size="md">{results.map(renderNode)}</Tree.Root>}</section>;
+ }
+diff --git a/src/reader-ui/reader/FontChoices.tsx b/src/reader-ui/reader/FontChoices.tsx
+index 7172d0e..013f63c 100644
+--- a/src/reader-ui/reader/FontChoices.tsx
++++ b/src/reader-ui/reader/FontChoices.tsx
+@@ -10,7 +10,7 @@ export function FontChoices({value,options,onChange,onManage,onReadSystem}:{valu
+  return <section className={css.fields} aria-label="字体选择"><div className={css.numericHeading}><h3>字体</h3><Button size="sm" variant="ghost" aria-label="导入或管理字体" onClick={onManage}>管理字体</Button></div>
+   <div className={css.fontTools}><Button size="sm" variant="ghost" tone="neutral" aria-pressed={!onlyFavorites} onClick={()=>setOnlyFavorites(false)}>全部字体</Button><Button size="sm" variant="ghost" tone="neutral" aria-pressed={onlyFavorites} onClick={()=>setOnlyFavorites(true)}>常用字体</Button>{onReadSystem&&<Button size="sm" variant="ghost" onClick={onReadSystem}>读取系统字体</Button>}</div>
+   <Input type="search" aria-label="搜索可用字体" placeholder="搜索可用字体" value={query} onChange={event=>setQuery(event.target.value)}/>
+-  <div className={css.fontGrid} role="group" aria-label="正文字体">{visible.map(font=><div className={css.fontChoice} key={font.value}><Button className={css.fontName} aria-pressed={value===font.value} onClick={()=>onChange(font.value)} style={font.value==='Built-in font'?undefined:{fontFamily:font.value}}>{font.label}</Button>{font.value!=='Built-in font'&&<Button className={css.fontFavorite} size="xs" variant="ghost" tone="neutral" aria-pressed={favorites.includes(font.value)} aria-label={`${favorites.includes(font.value)?'取消收藏':'收藏字体'}：${font.label}`} onClick={()=>toggle(font.value)}>{favorites.includes(font.value)?'★':'☆'}</Button>}</div>)}</div>
++  <div className={css.fontGrid} role="group" aria-label="正文字体">{visible.map(font=><div className={css.fontChoice} key={font.value}><Button className={css.fontName} variant="soft" tone={value===font.value?'accent':'neutral'} aria-pressed={value===font.value} onClick={()=>onChange(font.value)} style={font.value==='Built-in font'?undefined:{fontFamily:font.value}}>{font.label}</Button>{font.value!=='Built-in font'&&<Button className={css.fontFavorite} size="xs" variant="ghost" tone="neutral" aria-pressed={favorites.includes(font.value)} aria-label={`${favorites.includes(font.value)?'取消收藏':'收藏字体'}：${font.label}`} onClick={()=>toggle(font.value)}>{favorites.includes(font.value)?'★':'☆'}</Button>}</div>)}</div>
+   {!visible.length&&<p>{onlyFavorites?'还没有匹配的常用字体，点击字体旁的星标收藏。':'没有匹配的可用字体。'}</p>}
+   {options.length<=1&&<p>尚未读取到系统字体，可点击“读取系统字体”重试，或通过管理字体导入。</p>}{error&&<Message error>{error}</Message>}
+  </section>;
+diff --git a/src/reader-ui/reader/NavigationSearch.tsx b/src/reader-ui/reader/NavigationSearch.tsx
+index 52c9d07..d8613ba 100644
+--- a/src/reader-ui/reader/NavigationSearch.tsx
++++ b/src/reader-ui/reader/NavigationSearch.tsx
+@@ -1,6 +1,7 @@
+ import React from 'react';
+ import { Button,Input,Message } from '../primitives/Controls';
+ import css from './NavigationWorkspace.module.css';
++import {NavigationSearchField} from './NavigationSearchSlot';
+ export function NavigationSearch({commands,request}:{request?:{keyword:string;run:boolean;id:number}|null;commands:{search:(query:string)=>Promise<any[]>;jump:(item:any,highlight?:boolean)=>Promise<void>}}) {
+  const [query,setQuery]=React.useState(''),[results,setResults]=React.useState<any[]|null>(null),[busy,setBusy]=React.useState(false),[error,setError]=React.useState(''),[jumping,setJumping]=React.useState(false);
+  const sequence=React.useRef(0),mounted=React.useRef(true),jumpPending=React.useRef(false);
+@@ -13,7 +14,7 @@ export function NavigationSearch({commands,request}:{request?:{keyword:string;ru
+   finally{if(mounted.current&&request===sequence.current)setBusy(false);}
+  };
+  React.useEffect(()=>{input.current?.focus();if(request){setQuery(request.keyword);setResults(null);setError('');if(request.run&&request.keyword.trim())void execute(request.keyword);}},[request,commands]);
+- return <div className={css.workspace}><form className={css.search} onSubmit={e=>{e.preventDefault();void execute(query);}}><Input ref={input} aria-label="搜索本书正文" placeholder="输入正文中的文字" value={query} onChange={e=>{setQuery(e.target.value);sequence.current++;setBusy(false);setResults(null);setError('');}}/><Button type="submit" disabled={!query.trim()}>{busy?'重新搜索':'搜索'}</Button></form>{busy&&<><Message>正在搜索本书…</Message><Button onClick={()=>{sequence.current++;setBusy(false);}}>停止等待</Button></>}{error&&<Message error>{error}</Message>}{results&&<Message>{results.length?`找到 ${results.length} 处结果`:'没有找到匹配内容'}</Message>}{results?.map((item,index)=>{
++ return <div className={css.workspace}><NavigationSearchField><form className={css.search} onSubmit={e=>{e.preventDefault();void execute(query);}}><Input ref={input} aria-label="搜索本书正文" placeholder="输入正文中的文字" value={query} onChange={e=>{setQuery(e.target.value);sequence.current++;setBusy(false);setResults(null);setError('');}}/><Button type="submit" disabled={!query.trim()}>{busy?'重新搜索':'搜索'}</Button></form></NavigationSearchField>{busy&&<><Message>正在搜索本书…</Message><Button onClick={()=>{sequence.current++;setBusy(false);}}>停止等待</Button></>}{error&&<Message error>{error}</Message>}{results&&<Message>{results.length?`找到 ${results.length} 处结果`:'没有找到匹配内容'}</Message>}{results?.map((item,index)=>{
+   let chapter='';try{chapter=JSON.parse(item.cfi)?.chapterTitle || '';}catch{}
+   return <article className={css.mark} key={`${item.cfi}:${index}`}><span className={css.meta}>{chapter || '本书正文'}</span><p className={css.quote}>{String(item.excerpt || item.text || '搜索结果')}</p><Button aria-disabled={jumping} onClick={async()=>{
+    if(jumpPending.current)return;jumpPending.current=true;setJumping(true);setError('');
+diff --git a/src/reader-ui/reader/NavigationSearchSlot.tsx b/src/reader-ui/reader/NavigationSearchSlot.tsx
+new file mode 100644
+index 0000000..e728934
+--- /dev/null
++++ b/src/reader-ui/reader/NavigationSearchSlot.tsx
+@@ -0,0 +1,7 @@
++import React from 'react';
++import {createPortal} from 'react-dom';
++/** Navigation owns one top search location; each task retains its own query and commands. */
++export const NavigationSearchSlot=React.createContext<HTMLElement|null>(null);
++export function NavigationSearchField({children}:{children:React.ReactNode}){
++ const target=React.useContext(NavigationSearchSlot);return target?createPortal(children,target):<>{children}</>;
++}
+diff --git a/src/reader-ui/reader/NavigationWorkspace.module.css b/src/reader-ui/reader/NavigationWorkspace.module.css
+index 7a8c62b..b91841b 100644
+--- a/src/reader-ui/reader/NavigationWorkspace.module.css
++++ b/src/reader-ui/reader/NavigationWorkspace.module.css
+@@ -15,3 +15,14 @@
+ 
+ .tabs{margin-block-end:12px;}
+ .pinButton{margin-block-start:4px;justify-self:start;}
++/* Search is the first task in every navigation tab, shared by portal rather than duplicated state. */
++.searchSlot{min-width:0;min-height:42px;margin-bottom:4px;}
++.searchSlot input{--brick-input-background:var(--ui-subtle);--brick-input-border:transparent;--brick-input-radius:999px;--brick-input-hover-border:transparent;}
++.bookSummary{grid-template-columns:56px minmax(0,1fr);gap:18px;padding:10px 0 22px;border-bottom:0;}
++.bookSummary h3{font-size:16px;line-height:1.6;font-weight:600;}
++.bookSummary p{font-size:12px;margin-top:6px;}
++.mark{border:0;border-radius:14px;padding:18px;background:var(--ui-subtle);gap:14px;}
++.meta{font-size:12px;color:var(--ui-muted);}
++.quote{font-size:15px;line-height:1.85;}
++.tabs{margin-bottom:6px;}
++.pinButton{color:var(--ui-muted);font-size:12px;}
+diff --git a/src/reader-ui/reader/NavigationWorkspace.tsx b/src/reader-ui/reader/NavigationWorkspace.tsx
+index ddc5a8e..1036d12 100644
+--- a/src/reader-ui/reader/NavigationWorkspace.tsx
++++ b/src/reader-ui/reader/NavigationWorkspace.tsx
+@@ -9,6 +9,7 @@ import {BookCover,BookProgress} from '../library/BookInspector';
+ import {NavigationSearch} from './NavigationSearch';
+ import {Message,Button} from '../primitives/Controls';
+ import css from './NavigationWorkspace.module.css';
++import {NavigationSearchSlot} from './NavigationSearchSlot';
+ export const NAVIGATION_TABS=['contents','bookmarks','notes','highlights'] as const;
+ export function getNavigationTabForKey(tab:string,key:string):string|null {
+  const i=NAVIGATION_TABS.indexOf(tab as any);if(i<0)return null;
+@@ -16,6 +17,7 @@ export function getNavigationTabForKey(tab:string,key:string):string|null {
+  return key==='ArrowLeft'?NAVIGATION_TABS[(i+3)%4]:key==='ArrowRight'?NAVIGATION_TABS[(i+1)%4]:null;
+ }
+ export function NavigationWorkspace(props:NavigationPanelProps) {
++ const [searchSlot,setSearchSlot]=React.useState<HTMLDivElement|null>(null);
+  const [localTab,setTab]=React.useState('contents'),[error,setError]=React.useState('');
+  const tab=props.requestedTab ?? localTab;
+  const live=React.useRef(props),mounted=React.useRef(true);live.current=props;
+@@ -27,8 +29,8 @@ export function NavigationWorkspace(props:NavigationPanelProps) {
+   searchStyle:()=>new HighlightUtil(ConfigService).buildSearchHighlightStyle(props.currentBook.format==='PDF'&&!ConfigService.getAllListConfig('convertPDFBooks').includes(props.currentBook.key),ConfigService.getReaderConfig('textOrientation')==='vertical')
+  }),[props.currentBook.key,props.currentBook.format,rendition]);
+  const tabs=[['contents','目录'],['bookmarks','书签'],['notes','笔记'],['highlights','划线'],['search','搜索']];
+- return <div className={css.workspace}><div className={css.bookSummary}><div className={css.cover}><BookCover book={props.currentBook}/></div><div><h3>{props.currentBook.name}</h3><p>{props.currentBook.author || '未知作者'}</p><BookProgress value={ConfigService.getAllMapConfig('recordLocation')?.[props.currentBook.key]?.percentage} label="当前图书阅读进度"/></div></div><Tabs.Root value={tab} onValueChange={value=>{setTab(value);props.onTabChange?.(value);}}><Tabs.List className={css.tabs} aria-label="阅读导航">{tabs.map(([value,label])=><Tabs.Trigger key={value} value={value}>{label}</Tabs.Trigger>)}</Tabs.List><Tabs.Content value="contents" inset="none"><ContentList/></Tabs.Content>{['bookmarks','notes','highlights'].map(value=><Tabs.Content key={value} value={value} inset="none"><BookNavList currentTab={value}/></Tabs.Content>)}<Tabs.Content value="search" inset="none"><NavigationSearch key={props.currentBook.key} commands={commands} request={props.searchRequest}/></Tabs.Content></Tabs.Root>{error&&<Message error>{error}</Message>}<Button className={css.pinButton} size="sm" variant="ghost" tone="neutral" onClick={()=>{
++ return <NavigationSearchSlot.Provider value={searchSlot}><div className={css.workspace}><div ref={setSearchSlot} className={css.searchSlot}/><div className={css.bookSummary}><div className={css.cover}><BookCover book={props.currentBook}/></div><div><h3>{props.currentBook.name}</h3><p>{props.currentBook.author || '未知作者'}</p><BookProgress value={ConfigService.getAllMapConfig('recordLocation')?.[props.currentBook.key]?.percentage} label="当前图书阅读进度"/></div></div><Tabs.Root value={tab} onValueChange={value=>{setTab(value);props.onTabChange?.(value);}}><Tabs.List className={css.tabs} aria-label="阅读导航">{tabs.map(([value,label])=><Tabs.Trigger key={value} value={value}>{label}</Tabs.Trigger>)}</Tabs.List><Tabs.Content value="contents" inset="none"><ContentList/></Tabs.Content>{['bookmarks','notes','highlights'].map(value=><Tabs.Content key={value} value={value} inset="none"><BookNavList currentTab={value}/></Tabs.Content>)}<Tabs.Content value="search" inset="none"><NavigationSearch key={props.currentBook.key} commands={commands} request={props.searchRequest}/></Tabs.Content></Tabs.Root>{error&&<Message error>{error}</Message>}<Button className={css.pinButton} size="sm" variant="ghost" tone="neutral" onClick={()=>{
+   try {ConfigService.setReaderConfig('isNavLocked',props.isNavLocked?'no':'yes');props.handleNavLock(!props.isNavLocked);props.renderBookFunc();setError('');}
+   catch(reason){setError(reason instanceof Error?reason.message:'更新导航固定状态失败');}
+- }}>{props.isNavLocked?'取消固定导航布局':'固定导航布局'}</Button></div>;
++ }}>{props.isNavLocked?'取消固定导航布局':'固定导航布局'}</Button></div></NavigationSearchSlot.Provider>;
+ }
+diff --git a/src/reader-ui/reader/ReaderPanel.module.css b/src/reader-ui/reader/ReaderPanel.module.css
+index 0f644ea..e2f2337 100644
+--- a/src/reader-ui/reader/ReaderPanel.module.css
++++ b/src/reader-ui/reader/ReaderPanel.module.css
+@@ -18,3 +18,12 @@
+  to {opacity:1;transform:translateY(0);}
+ }
+ @media(prefers-reduced-motion:reduce){.panel.panel[data-state]{animation:none;}}
++/* A single elevated reading-tool surface, shared by contents, notes, AI, audio and typography. */
++.panel.panel{border-radius:22px;box-shadow:0 18px 64px rgba(0,0,0,.16),0 3px 12px rgba(0,0,0,.06);border:1px solid var(--ui-border-subtle);}
++.panel.panel[data-reader-ui-theme=dark]{--ui-base:#242426;--ui-subtle:#2e2e31;--ui-raised:#333336;--ui-border:#45454a;--ui-border-subtle:#303034;box-shadow:0 20px 70px rgba(0,0,0,.4),0 2px 10px rgba(0,0,0,.2);}
++.header.header{padding:22px 26px 12px;}
++.header h2{font-size:16px;font-weight:600;letter-spacing:.02em;}
++.body.body{padding:0 26px 24px;}
++.scrim.scrim{background:rgba(12,15,20,.18);}
++.panel :global(.brick-input),.panel :global(.brick-select-trigger){--brick-input-radius:12px;--brick-select-trigger-radius:12px;}
++@media(max-width:759px){.panel.panel{border-radius:18px;}.header.header{padding:18px 18px 12px;}.body.body{padding:0 18px 18px;}}
+-- 
+2.50.1 (Apple Git-155)
+

@@ -1,0 +1,2 @@
+/* Legacy CSS is lower priority than all new UI component layers. */
+@layer reader-legacy, brick.tokens, flowstack.theme, brick.foundations, brick.components, brick.utilities, brick.effects;

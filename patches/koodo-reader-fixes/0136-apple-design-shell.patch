@@ -1,0 +1,253 @@
+diff --git a/src/reader-ui/theme/tokens.module.css b/src/reader-ui/theme/tokens.module.css
+--- a/src/reader-ui/theme/tokens.module.css
++++ b/src/reader-ui/theme/tokens.module.css
+@@ -149,9 +149,63 @@
+ .scope [data-reader-scrolling]::-webkit-scrollbar-thumb,.scope *::-webkit-scrollbar-thumb:hover{background-color:var(--ui-muted);}
+ @media(forced-colors:active){.scope *{scrollbar-color:auto;}}
+ 
+-/* App-wide native palette includes portal overlays and settings, not just the shelf. */
+-.scope{--ui-canvas:#fff;--ui-base:#fff;--ui-subtle:#f0f4f8;--ui-text:#1d1d1f;--ui-secondary:#68717d;--ui-border:#d7dce3;--ui-border-subtle:#e6e9ee;--ui-accent:#007aff;--ui-accent-hover:#0069dc;--ui-accent-pressed:#0058bc;--ui-accent-soft:#dcecff;--ui-accent-soft-hover:#cee4ff;--ui-accent-soft-pressed:#bbd9ff;--ui-accent-text:#0066d6;--ui-on-accent:#fff;--brick-color-accent-solid:var(--ui-accent);--brick-color-accent-solid-hover:var(--ui-accent-hover);--brick-color-accent-solid-pressed:var(--ui-accent-pressed);--brick-color-accent-soft:var(--ui-accent-soft);--brick-color-accent-soft-hover:var(--ui-accent-soft-hover);--brick-color-accent-soft-pressed:var(--ui-accent-soft-pressed);--brick-color-accent-text:var(--ui-accent-text);--brick-color-focus-ring:var(--ui-accent-text);--brick-color-text-primary:var(--ui-text);--brick-color-text-secondary:var(--ui-secondary);--brick-color-surface-canvas:var(--ui-canvas);--brick-color-surface-subtle:var(--ui-subtle);--brick-color-border-default:var(--ui-border);--brick-color-border-subtle:var(--ui-border-subtle)}
+-.scope[data-ui-mode="dark"]{--ui-canvas:#000;--ui-base:#141414;--ui-subtle:#1c1c1c;--ui-text:#f5f5f7;--ui-secondary:#a8afb9;--ui-border:#4d535e;--ui-border-subtle:#363a42;--ui-accent:#0a84ff;--ui-accent-hover:#379bff;--ui-accent-pressed:#0071e3;--ui-accent-soft:#183c65;--ui-accent-soft-hover:#204b7a;--ui-accent-soft-pressed:#285989;--ui-accent-text:#67b0ff}
+-
+-.scope{--ui-muted:#737b86;--ui-disabled:#8b929d;--ui-inverse:#fff;--ui-border-strong:#777f8c;--ui-overlay:#fff;--ui-raised:#fff;--ui-shadow:0 18px 52px rgba(20,24,32,.2);--ui-scrim:rgba(16,20,28,.42)}
+-.scope[data-ui-mode="dark"]{--ui-muted:#9aa2af;--ui-disabled:#818995;--ui-inverse:#000;--ui-border-strong:#949caa;--ui-overlay:#242424;--ui-raised:#242424;--ui-on-accent:#fff;--ui-shadow:0 18px 52px rgba(0,0,0,.45);--ui-scrim:rgba(0,0,0,.56)}
++/* Reader OS chrome. Book paper colors belong to the reading surface. */
++.scope {
++  --ui-canvas: #fcfcfd;
++  --ui-base: #fff;
++  --ui-subtle: #f0f2f5;
++  --ui-overlay: #fff;
++  --ui-raised: #fff;
++  --ui-text: #202124;
++  --ui-secondary: #535e6c;
++  --ui-muted: #626d7b;
++  --ui-border: #818a97;
++  --ui-border-subtle: #dce0e6;
++  --ui-border-strong: #596574;
++  --ui-accent: #065fbd;
++  --ui-accent-hover: #0555aa;
++  --ui-accent-pressed: #044685;
++  --ui-accent-text: #065fbd;
++  --ui-accent-soft: #e3eeff;
++  --ui-accent-soft-hover: #d5e6fb;
++  --ui-accent-soft-pressed: #c7dcf9;
++  --ui-on-accent: #fff;
++  --reader-sidebar: #f2f3f6;
++  --reader-floating: rgb(252 252 253 / 94%);
++  --reader-page-gutter: clamp(16px, 3vw, 28px);
++  --reader-page-title: 1.375rem;
++  --reader-ui-radius: 10px;
++}
++.scope[data-ui-mode="dark"] {
++  --ui-canvas: #1e1e1e;
++  --ui-base: #26272a;
++  --ui-subtle: #2d2f34;
++  --ui-overlay: #292b30;
++  --ui-raised: #292b30;
++  --ui-text: #f2f3f6;
++  --ui-secondary: #b2bac6;
++  --ui-muted: #a1aab7;
++  --ui-border: #747f8e;
++  --ui-border-subtle: #41454d;
++  --ui-border-strong: #a1aab7;
++  --ui-accent: #1765c4;
++  --ui-accent-hover: #236dc8;
++  --ui-accent-pressed: #1454a0;
++  --ui-accent-text: #85baff;
++  --ui-accent-soft: #233e60;
++  --ui-accent-soft-hover: #294a73;
++  --ui-accent-soft-pressed: #315682;
++  --reader-sidebar: #25262a;
++  --reader-floating: rgb(41 43 48 / 94%);
++}
++.scope :is(button, a, input, select, textarea, summary):focus-visible {
++  outline: 2px solid var(--ui-accent-text);
++  outline-offset: 2px;
++}
++@media (prefers-contrast: more) {
++  .scope, .scope[data-ui-mode="dark"] {
++    --ui-secondary: var(--ui-text);
++    --ui-muted: var(--ui-text);
++    --ui-border-subtle: var(--ui-border-strong);
++  }
++}
+diff --git a/src/reader-ui/library/LibraryWorkspace.module.css b/src/reader-ui/library/LibraryWorkspace.module.css
+--- a/src/reader-ui/library/LibraryWorkspace.module.css
++++ b/src/reader-ui/library/LibraryWorkspace.module.css
+@@ -1,10 +1,9 @@
+ /* Compact bookshelf: quiet navigation, real covers, no decorative scene. */
+-.app{box-sizing:border-box;position:relative;display:grid;grid-template-columns:minmax(0,var(--brick-sidebar-panel-width)) minmax(0,1fr);inline-size:100%;block-size:100%;min-block-size:0;overflow:hidden;padding:0;gap:0;align-items:stretch;background:#fcfcfd;color:var(--ui-text);font-family:var(--brick-font-family-body);--brick-sidebar-expanded-width-md:196px;--brick-sidebar-rail-width-md:56px;--brick-sidebar-panel-radius:0;--brick-sidebar-panel-gap:0;--library-nav-surface:#f0f2f6;--library-progress:#687b91;--glass-canvas:#fcfcfd;--glass-solid:#f3f4f7;--glass-surface:#f3f4f7;--glass-edge:transparent;--glass-shadow:none}
+-:global([data-ui-mode="dark"]) .app{background:#101113;--library-nav-surface:#1b1d22;--library-progress:#a0aabd;--glass-canvas:#101113;--glass-solid:#191b20;--glass-surface:#191b20;--glass-edge:transparent;--glass-shadow:none}
++.app{box-sizing:border-box;position:relative;display:grid;grid-template-columns:minmax(0,var(--brick-sidebar-panel-width)) minmax(0,1fr);inline-size:100%;block-size:100%;min-block-size:0;overflow:hidden;padding:0;gap:0;align-items:stretch;background:var(--ui-canvas);color:var(--ui-text);font-family:var(--brick-font-family-body);--brick-sidebar-expanded-width-md:196px;--brick-sidebar-rail-width-md:56px;--brick-sidebar-panel-radius:0;--brick-sidebar-panel-gap:0;--library-nav-surface:var(--ui-subtle);--library-progress:#687b91;--glass-canvas:var(--ui-canvas);--glass-solid:#f3f4f7;--glass-surface:#f3f4f7;--glass-edge:transparent;--glass-shadow:none}
++:global([data-ui-mode="dark"]) .app{background:var(--ui-canvas);--library-nav-surface:var(--ui-subtle);--library-progress:#a0aabd;--glass-canvas:var(--ui-canvas);--glass-solid:#191b20;--glass-surface:#191b20;--glass-edge:transparent;--glass-shadow:none}
+ .mainContent{position:relative;min-inline-size:0;min-block-size:0;block-size:100%;overflow:hidden;box-sizing:border-box}
+ .app>.sidebar{grid-area:1/1}.app>.mainContent{grid-area:1/2}
+-.sidebar{box-sizing:border-box;inline-size:100%;display:flex;flex-direction:column;gap:18px;min-block-size:0;padding:14px 8px;background:#f2f3f7;border:0;border-inline-end:1px solid rgb(110 120 140 / .08);border-radius:0;box-shadow:none;overflow:hidden}
+-:global([data-ui-mode="dark"]) .sidebar{background:#17191e;border-inline-end-color:#252830}
++.sidebar{box-sizing:border-box;inline-size:100%;display:flex;flex-direction:column;gap:18px;min-block-size:0;padding:14px 8px;background:var(--reader-sidebar);border:0;border-inline-end:1px solid var(--ui-border-subtle);border-radius:0;box-shadow:none;overflow:hidden}
+ .brandRow{display:flex;align-items:center;gap:4px;min-inline-size:0}.wordmark{flex:1;font-size:14px;font-weight:600;line-height:32px;white-space:nowrap;padding-inline:4px}.brandActions{display:flex;flex-shrink:0}.collapseButton{min-inline-size:32px;min-block-size:32px;padding:6px}.themeIcon{color:var(--ui-secondary)}
+ .sidebarContent{padding:0;min-block-size:0;flex:1}.sidebarScroll,.sidebarViewport{min-block-size:0;block-size:100%}.navigation{font-size:12px;--brick-nav-list-row-radius:7px;--brick-nav-list-link-surface-current:var(--ui-accent-soft);--brick-typography-label-strong-font-weight:500}.navigation svg{inline-size:18px;block-size:18px}.navLabel{display:block;min-inline-size:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.navSectionLabel{font-size:10px;letter-spacing:.04em;color:var(--ui-secondary)}.footerActions{display:flex;align-items:center;justify-content:space-between;flex-shrink:0}.settingsButton{color:var(--ui-secondary)}
+ .sidebar[data-collapsed="true"]{padding:12px 6px;align-self:stretch;block-size:100%;max-block-size:100%;gap:14px}.sidebar[data-collapsed="true"] .brandRow,.sidebar[data-collapsed="true"] .footerActions{flex-direction:column;gap:6px}.sidebar[data-collapsed="true"] .brandActions{flex-direction:column;gap:4px}.sidebar[data-collapsed="true"] .footerActions{margin-block-start:auto}.sidebar[data-collapsed="true"] .wordmark,.sidebar[data-collapsed="true"] .navLabel{display:none}.sidebar[data-collapsed="true"] .navigation{--brick-nav-list-item-padding-inline:7px}
+@@ -55,4 +54,28 @@
+ @media(prefers-reduced-motion:reduce){.library:not([data-cover-motion="on"]) .bookCover,.library:not([data-cover-motion="on"]) .coverImage img,.bookActions{transition:none}.library:not([data-cover-motion="on"]) .bookSelect:hover .bookCover,.library:not([data-cover-motion="on"]) .bookSelect:focus-visible .bookCover,.library:not([data-cover-motion="on"]) .bookSelect:hover .coverImage img,.library:not([data-cover-motion="on"]) .bookSelect:focus-visible .coverImage img{transform:none}}
+ .library[data-cover-motion="off"] .bookCover,.library[data-cover-motion="off"] .coverImage img{transition:none!important;transform:none!important}
+ 
+-.coverSizeControl{display:flex;align-items:center;justify-content:flex-end;gap:8px;margin-block-start:8px;color:var(--ui-secondary);font-size:11px}.coverSizeControl input{inline-size:112px;block-size:24px;margin:0;accent-color:var(--ui-accent);cursor:pointer}.coverSizeControl input:focus-visible{outline:2px solid var(--ui-accent);outline-offset:3px;border-radius:4px}.coverSizeControl output{min-inline-size:3ch;text-align:end;font-variant-numeric:tabular-nums}
++/* Cover scale belongs to the view tools, without another toolbar row. */
++.viewTools{display:flex;align-items:center;gap:12px;flex-shrink:0}
++.coverSizeControl{display:flex;align-items:center;justify-content:flex-end;min-block-size:32px;flex-shrink:0}
++.coverSizeControl input{appearance:none;inline-size:84px;block-size:28px;margin:0;background:transparent;cursor:pointer;accent-color:var(--ui-accent)}
++.coverSizeControl input::-webkit-slider-runnable-track{block-size:3px;border-radius:2px;background:var(--ui-border-subtle)}
++.coverSizeControl input::-webkit-slider-thumb{appearance:none;inline-size:11px;block-size:11px;margin-block-start:-4px;border:0;border-radius:50%;background:var(--ui-secondary);transition:background 120ms ease-out}
++.coverSizeControl input::-moz-range-track{block-size:3px;border:0;border-radius:2px;background:var(--ui-border-subtle)}
++.coverSizeControl input::-moz-range-thumb{inline-size:11px;block-size:11px;border:0;border-radius:50%;background:var(--ui-secondary)}
++.coverSizeControl input:hover::-webkit-slider-thumb,.coverSizeControl input:focus-visible::-webkit-slider-thumb{background:var(--ui-accent)}
++.coverSizeControl input:focus-visible{outline:2px solid var(--ui-accent);outline-offset:3px;border-radius:4px}
++@media(max-width:650px){.browseControls>.coverSizeControl{min-block-size:28px}.coverSizeControl input{block-size:40px}}
++
++.titleGroup h1 { font-size: var(--reader-page-title); line-height: 1.3; }
++.navigation { font-size: .8125rem; }
++.bookCopy h2 { font-size: .8125rem; line-height: 1.4; }
++.bookMeta > p { font-size: .6875rem; }
++.searchSlot .search { --brick-input-background: var(--ui-subtle); }
++.filterCommands > button, .readingSwitch > button, .viewSwitch > button { font-size: .75rem; }
++@media (max-width: 760px) {
++  .topbarActions { gap: 6px; }
++  .titleGroup { flex-shrink: 1; }
++}
++@media (hover: none), (pointer: coarse) {
++  .bookActions { opacity: 1; }
++}
+diff --git a/src/reader-ui/weread/WeReadWorkspace.module.css b/src/reader-ui/weread/WeReadWorkspace.module.css
+--- a/src/reader-ui/weread/WeReadWorkspace.module.css
++++ b/src/reader-ui/weread/WeReadWorkspace.module.css
+@@ -1 +1,14 @@
+-.workspace{height:100%;box-sizing:border-box;min-width:0;grid-column:1/-1;grid-row:1/-1;display:flex;flex-direction:column;min-height:0;overflow:hidden;padding:32px;gap:24px;color:var(--ui-text);background:var(--ui-canvas)}.header{flex-shrink:0;display:flex;justify-content:space-between;gap:24px;flex-wrap:wrap;align-items:center}.header h1{font-size:30px;letter-spacing:-.025em;line-height:1.25;margin:0 0 8px;font-weight:650}.header p,.summary,.hint,.footer p,.noteMeta,.albums>p{color:var(--ui-secondary);font-size:13px;margin:0;line-height:1.6}.actions,.toolbar,.tabs,.cardActions,.notesTools,.previewBar,.footer{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.toolbar{flex-shrink:0;justify-content:space-between}.tabs{gap:4px}.search{inline-size:300px;max-inline-size:100%}.scroll{flex:1;min-height:0;overflow:auto;padding:2px 2px 24px;scrollbar-color:var(--ui-muted) transparent;scrollbar-width:thin}.summary{margin-bottom:24px}.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:32px 24px}.card{min-width:0;display:flex;flex-direction:column;gap:12px}.bookButton{border:0!important;padding:0!important;background:transparent!important;box-shadow:none!important;display:flex!important;flex-direction:column!important;align-items:stretch!important;height:auto!important;color:inherit!important;text-align:left;white-space:normal;min-width:0;cursor:pointer}.cover{aspect-ratio:2/3;border-radius:12px;overflow:hidden;background:var(--ui-subtle);display:flex;flex-direction:column;justify-content:center;align-items:center;gap:18px;padding:16px;box-sizing:border-box;color:var(--ui-secondary);width:100%}.cover img{width:100%;height:100%;object-fit:cover}.cover:has(img){padding:0}.cover span{font-size:15px;text-align:center;line-height:1.5;overflow-wrap:anywhere}.card h2{font-size:15px;line-height:1.5;font-weight:600;margin:14px 0 4px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;min-height:45px}.card .bookButton>p{font-size:13px;color:var(--ui-secondary);margin:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}.cardActions{margin-top:auto;flex-wrap:nowrap;gap:2px;justify-content:space-between;min-height:32px}.cardActions button{padding-inline:6px;min-width:0;font-size:12px}.bookButton:focus-visible{outline:2px solid var(--ui-accent)!important;outline-offset:5px}.bookButton:hover .cover{box-shadow:0 10px 24px rgba(0,0,0,.16)}.empty{display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:18px;min-height:300px;max-width:65ch;margin:auto;padding:40px 0;line-height:1.7;color:var(--ui-secondary)}.empty h2{color:var(--ui-text);font-size:24px;letter-spacing:-.02em;margin:0}.empty>p{margin:0}.empty>svg{width:28px;height:28px}.feedback{padding:12px 16px;background:var(--ui-subtle);color:var(--ui-text);border-radius:10px;margin:0;line-height:1.6;font-size:14px}.feedback[role=alert]{color:var(--ui-danger)}.albums{margin-top:48px}.albums h2{font-size:21px;margin:0 0 8px}.albums ul{list-style:none;padding:0;margin:20px 0;display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:20px}.albums li{display:flex;align-items:center;gap:14px}.albums li>svg{flex-shrink:0}.albums li p{color:var(--ui-secondary);font-size:13px;margin:4px 0}.notes{max-width:950px}.notesTools{align-items:flex-end;margin-bottom:28px}.notesTools label{display:flex;flex-direction:column;gap:8px;font-size:13px;color:var(--ui-secondary);flex:1;min-width:200px}.notesTools select{width:100%;min-height:38px;padding:8px 12px;background:var(--ui-base);color:var(--ui-text);border:1px solid var(--ui-border-subtle);border-radius:8px}.notes>h2{font-size:24px;line-height:1.4;margin:0 0 20px}.previewBar{justify-content:space-between;padding-block:0 20px;border-bottom:1px solid var(--ui-border-subtle)}.previewBar p{color:var(--ui-secondary);font-size:13px}.note{padding:24px 0;border-bottom:1px solid var(--ui-border-subtle);display:grid;gap:16px}.note blockquote{margin:0;line-height:1.85;white-space:pre-wrap;overflow-wrap:anywhere;max-width:72ch;font-size:17px}.note strong{font-size:13px}.note div p{margin:8px 0 0;white-space:pre-wrap;line-height:1.8;overflow-wrap:anywhere}.footer{flex-shrink:0;justify-content:space-between;border-top:1px solid var(--ui-border-subtle);padding-top:16px}.footer p{max-width:75ch;font-size:12px}.workspace ::selection{background:var(--ui-accent-soft);color:var(--ui-text)}.workspace button:disabled{cursor:default}.workspace button:focus-visible,.workspace select:focus-visible{outline:2px solid var(--ui-accent);outline-offset:3px}@media(max-width:750px){.workspace{padding:20px;gap:20px}.grid{grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:28px 18px}.actions{gap:6px}.header h1{font-size:26px}.toolbar{align-items:stretch}.search{width:100%}.notesTools{align-items:stretch}.previewBar{align-items:flex-start}.footer{gap:6px}}
++.workspace{height:100%;box-sizing:border-box;min-width:0;grid-column:1/-1;grid-row:1/-1;display:flex;flex-direction:column;min-height:0;overflow:hidden;padding:32px;gap:24px;color:var(--ui-text);background:var(--glass-canvas,var(--ui-canvas))}.header{flex-shrink:0;display:flex;justify-content:space-between;gap:24px;flex-wrap:wrap;align-items:center}.header h1{font-size:30px;letter-spacing:-.025em;line-height:1.25;margin:0 0 8px;font-weight:650}.header p,.summary,.hint,.footer p,.noteMeta,.albums>p{color:var(--ui-secondary);font-size:13px;margin:0;line-height:1.6}.actions,.toolbar,.tabs,.cardActions,.notesTools,.previewBar,.footer{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.toolbar{flex-shrink:0;justify-content:space-between}.tabs{gap:4px}.search{inline-size:300px;max-inline-size:100%}.scroll{flex:1;min-height:0;overflow:auto;padding:2px 2px 24px;scrollbar-color:var(--ui-muted) transparent;scrollbar-width:thin}.summary{margin-bottom:24px}.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:32px 24px}.card{min-width:0;display:flex;flex-direction:column;gap:12px}.bookButton{border:0!important;padding:0!important;background:transparent!important;box-shadow:none!important;display:flex!important;flex-direction:column!important;align-items:stretch!important;height:auto!important;color:inherit!important;text-align:left;white-space:normal;min-width:0;cursor:pointer}.cover{aspect-ratio:2/3;border-radius:12px;overflow:hidden;background:var(--ui-subtle);display:flex;flex-direction:column;justify-content:center;align-items:center;gap:18px;padding:16px;box-sizing:border-box;color:var(--ui-secondary);width:100%}.cover img{width:100%;height:100%;object-fit:cover}.cover:has(img){padding:0}.cover span{font-size:15px;text-align:center;line-height:1.5;overflow-wrap:anywhere}.card h2{font-size:15px;line-height:1.5;font-weight:600;margin:14px 0 4px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;min-height:45px}.card .bookButton>p{font-size:13px;color:var(--ui-secondary);margin:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}.cardActions{margin-top:auto;flex-wrap:nowrap;gap:2px;justify-content:space-between;min-height:32px}.cardActions button{padding-inline:6px;min-width:0;font-size:12px}.bookButton:focus-visible{outline:2px solid var(--ui-accent)!important;outline-offset:5px}.bookButton:hover .cover{box-shadow:0 10px 24px rgba(0,0,0,.16)}.empty{display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:18px;min-height:300px;max-width:65ch;margin:auto;padding:40px 0;line-height:1.7;color:var(--ui-secondary)}.empty h2{color:var(--ui-text);font-size:24px;letter-spacing:-.02em;margin:0}.empty>p{margin:0}.empty>svg{width:28px;height:28px}.feedback{padding:12px 16px;background:var(--ui-subtle);color:var(--ui-text);border-radius:10px;margin:0;line-height:1.6;font-size:14px}.feedback[role=alert]{color:var(--ui-danger)}.albums{margin-top:48px}.albums h2{font-size:21px;margin:0 0 8px}.albums ul{list-style:none;padding:0;margin:20px 0;display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:20px}.albums li{display:flex;align-items:center;gap:14px}.albums li>svg{flex-shrink:0}.albums li p{color:var(--ui-secondary);font-size:13px;margin:4px 0}.notes{max-width:950px}.notesTools{align-items:flex-end;margin-bottom:28px}.notesTools label{display:flex;flex-direction:column;gap:8px;font-size:13px;color:var(--ui-secondary);flex:1;min-width:200px}.notesTools select{width:100%;min-height:38px;padding:8px 12px;background:var(--ui-base);color:var(--ui-text);border:1px solid var(--ui-border-subtle);border-radius:8px}.notes>h2{font-size:24px;line-height:1.4;margin:0 0 20px}.previewBar{justify-content:space-between;padding-block:0 20px;border-bottom:1px solid var(--ui-border-subtle)}.previewBar p{color:var(--ui-secondary);font-size:13px}.note{padding:24px 0;border-bottom:1px solid var(--ui-border-subtle);display:grid;gap:16px}.note blockquote{margin:0;line-height:1.85;white-space:pre-wrap;overflow-wrap:anywhere;max-width:72ch;font-size:17px}.note strong{font-size:13px}.note div p{margin:8px 0 0;white-space:pre-wrap;line-height:1.8;overflow-wrap:anywhere}.footer{flex-shrink:0;justify-content:space-between;border-top:1px solid var(--ui-border-subtle);padding-top:16px}.footer p{max-width:75ch;font-size:12px}.workspace ::selection{background:var(--ui-accent-soft);color:var(--ui-text)}.workspace button:disabled{cursor:default}.workspace button:focus-visible,.workspace select:focus-visible{outline:2px solid var(--ui-accent);outline-offset:3px}@media(max-width:750px){.workspace{padding:20px;gap:20px}.grid{grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:28px 18px}.actions{gap:6px}.header h1{font-size:26px}.toolbar{align-items:stretch}.search{width:100%}.notesTools{align-items:stretch}.previewBar{align-items:flex-start}.footer{gap:6px}}
++
++.workspace { padding: 20px var(--reader-page-gutter) 24px; gap: 16px; background: var(--ui-canvas); }
++.header, .toolbar { gap: 12px; }
++.header h1 { margin: 0; font-size: var(--reader-page-title); }
++.actions > button, .tabs > button { min-block-size: 32px; font-size: .8125rem; }
++.search { --brick-input-min-block-size: 32px; --brick-input-background: var(--ui-subtle); }
++.grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 120px), 1fr)); gap: 24px 18px; }
++.card h2 { font-size: .8125rem; min-height: 2.8em; margin-top: 10px; }
++.cover { border-radius: var(--reader-ui-radius); }
++@media (max-width: 650px) {
++  .toolbar { align-items: center; }
++  .actions > button, .tabs > button { min-block-size: 40px; }
++}
+diff --git a/src/reader-ui/knowledge/KnowledgeWorkspace.module.css b/src/reader-ui/knowledge/KnowledgeWorkspace.module.css
+--- a/src/reader-ui/knowledge/KnowledgeWorkspace.module.css
++++ b/src/reader-ui/knowledge/KnowledgeWorkspace.module.css
+@@ -10,3 +10,9 @@
+ .content>.toolbar>.filterControl{margin-inline-end:auto;}
+ .themeCard{display:flex;flex-direction:column;}
+ .themeCard>button{inline-size:100%;min-block-size:44px;block-size:44px;flex:none;margin-block-start:auto;}
++
++.workspace { box-sizing: border-box; padding: 20px var(--reader-page-gutter) 24px; gap: 16px; }
++.heading { align-items: center; gap: 12px; }
++.heading h1 { font-size: var(--reader-page-title); line-height: 1.3; }
++.search { --brick-input-background: var(--ui-subtle); }
++.card, .source { border-radius: var(--reader-ui-radius); }
+diff --git a/src/reader-ui/planning/ReadingPlanPage.module.css b/src/reader-ui/planning/ReadingPlanPage.module.css
+--- a/src/reader-ui/planning/ReadingPlanPage.module.css
++++ b/src/reader-ui/planning/ReadingPlanPage.module.css
+@@ -74,3 +74,9 @@
+ .page .sources{border-top:1px solid var(--ui-border-subtle);padding-top:12px;}
+ @media(max-width:1100px){.setupLayout{grid-template-columns:1fr;gap:24px;}.setupPreferences{padding:20px;}}
+ @media(max-width:650px){.page{padding:20px 16px 32px;}.pageHeader{align-items:start;flex-direction:column;gap:16px;margin-bottom:24px;}.pageHeader h1{font-size:28px;}.pageActions{width:100%;}.setupPreferences,.page .planPrimary{padding:16px;}.setupLayout{gap:20px;}}
++
++.page { padding: 20px var(--reader-page-gutter) 32px; }
++.pageHeader { margin-bottom: 20px; flex-wrap: wrap; }
++.pageHeader h1 { font-size: var(--reader-page-title); }
++.page .planPrimary, .today, .method { border-radius: var(--reader-ui-radius); }
++.calendarDay:focus-visible { outline-offset: -3px; }
+diff --git a/src/reader-ui/settings/SettingsWorkspace.module.css b/src/reader-ui/settings/SettingsWorkspace.module.css
+--- a/src/reader-ui/settings/SettingsWorkspace.module.css
++++ b/src/reader-ui/settings/SettingsWorkspace.module.css
+@@ -4,3 +4,9 @@
+ .pinGrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;max-inline-size:300px;margin:20px auto}
+ 
+ .help{margin:12px 0 0;font-size:12px;line-height:1.7;color:var(--ui-secondary)}.optional{border-block-start:1px solid var(--ui-border-subtle);padding-block:16px;min-inline-size:0}.optional>summary{cursor:pointer;font-size:14px;font-weight:600;line-height:1.6;color:var(--ui-text);padding-block:4px}.optional>summary:focus-visible{outline:2px solid var(--ui-accent);outline-offset:4px;border-radius:4px}.optional>div{padding-block-start:20px}
++
++.navigation { gap: 4px; }
++.navigation > button { min-block-size: 32px; }
++.content > h2 { font-size: 1.125rem; margin-block-end: 16px; }
++.section + .section { border-block-start: 1px solid var(--ui-border-subtle); padding-block-start: 18px; }
++.section > h3 { margin-block-end: 12px; }
+diff --git a/src/reader-ui/reader/ReaderChrome.module.css b/src/reader-ui/reader/ReaderChrome.module.css
+--- a/src/reader-ui/reader/ReaderChrome.module.css
++++ b/src/reader-ui/reader/ReaderChrome.module.css
+@@ -56,3 +56,29 @@
+ @media(hover:none){.edgeNavigation .previousPage,.edgeNavigation .nextPage{opacity:.45;}}
+ @media(max-width:759px){.readingFooter{left:calc(var(--reader-center-shell-margin,12px) + 12px);right:calc(var(--reader-center-shell-margin,12px) + 12px);}.chapterRemaining{font-size:10px;max-width:30%;}.edgeNavigation{inset-inline:var(--reader-center-shell-margin,12px);}.edgeNavigation .previousPage,.edgeNavigation .nextPage{width:28px;}}
+ @media(prefers-reduced-motion:reduce){.footerScrubber,.edgeNavigation .previousPage,.edgeNavigation .nextPage{transition:none;}}
++
++/* One floating command group leaves the paper as the strongest surface. */
++.toolbar.toolbar {
++  gap: 3px;
++  padding: 4px;
++  border: 1px solid var(--ui-border-subtle);
++  border-radius: 16px;
++  background: var(--ui-overlay);
++  box-shadow: 0 4px 16px rgb(0 0 0 / 10%);
++}
++@supports (backdrop-filter: blur(1px)) {
++  @media (prefers-reduced-transparency: no-preference) {
++    .toolbar.toolbar { background: var(--reader-floating); backdrop-filter: blur(14px); }
++  }
++}
++.toolbar :global(.brick-toolbar__button) {
++  border-radius: 10px;
++  background: transparent;
++}
++.toolbar svg { width: 19px; height: 19px; }
++@media (min-width: 760px) {
++  .toolbar :global(.brick-toolbar__button) { width: 38px; height: 38px; min-height: 38px; }
++}
++@media (max-height: 560px) {
++  .toolbar :global(.brick-toolbar__button) { width: 32px; height: 32px; min-height: 32px; }
++}
+diff --git a/src/reader-ui/overlays/GlassMaterial.module.css b/src/reader-ui/overlays/GlassMaterial.module.css
+--- a/src/reader-ui/overlays/GlassMaterial.module.css
++++ b/src/reader-ui/overlays/GlassMaterial.module.css
+@@ -1,5 +1,13 @@
+-/* Explicit opt-in: library command menus can leave the app theme scope. */
+-.menu{background:#f3f7fc;border:1px solid rgba(255,255,255,.86);border-radius:18px;box-shadow:0 12px 32px rgba(37,67,112,.15),inset 0 1px 0 rgba(255,255,255,.9);color:var(--ui-text)}
+-.menu[data-ui-mode="dark"]{background:#202e42;border-color:rgba(218,235,255,.2);box-shadow:0 12px 32px rgba(0,0,0,.25),inset 0 1px 0 rgba(255,255,255,.1)}
+-@supports(backdrop-filter:blur(1px)){.menu{background:rgba(245,250,255,.88);backdrop-filter:blur(26px) saturate(135%)}.menu[data-ui-mode="dark"]{background:rgba(27,42,61,.92)}}
+-@media(prefers-reduced-transparency:reduce){.menu{background:#f3f7fc;backdrop-filter:none}.menu[data-ui-mode="dark"]{background:#202e42}}
++/* Translucency stays on the floating menu. */
++.menu {
++  background: var(--ui-overlay);
++  color: var(--ui-text);
++  border: 1px solid var(--ui-border-subtle);
++  border-radius: var(--reader-ui-radius);
++  box-shadow: 0 8px 24px rgb(0 0 0 / 14%);
++}
++@supports (backdrop-filter: blur(1px)) {
++  @media (prefers-reduced-transparency: no-preference) {
++    .menu { background: var(--reader-floating); backdrop-filter: blur(16px); }
++  }
++}
+diff --git a/src/reader-ui/library/LibraryWorkspace.tsx b/src/reader-ui/library/LibraryWorkspace.tsx
+--- a/src/reader-ui/library/LibraryWorkspace.tsx
++++ b/src/reader-ui/library/LibraryWorkspace.tsx
+@@ -134,6 +134,7 @@
+   const tags=bookTagOptions(records);
+   const inspector = selected ? <BookInspector key={selected.key} book={selected} notes={selectedNotes} location={locations[selected.key] || {}} onRead={read} onOpenNotes={p.onOpenNotes} /> : <p className={css.empty}>选中一本书，查看详情与笔记。</p>;
+   const searchInput=<div className={css.searchSlot} data-open={searchOpen||!!query}><Input className={css.search} startAdornment={<ReaderIcon name="search"/>} type="search" aria-label="搜索书名、作者、标签或分类" placeholder="搜索书库" value={query} onChange={e=>setQuery(e.currentTarget.value)}/></div>;
++  const coverSizeInput=view==='grid'?<div className={css.coverSizeControl}><input type="range" min="80" max="240" step="8" value={coverSize} aria-label="封面大小" aria-valuetext={`${coverSize} 像素`} onChange={e=>resizeCovers(Number(e.currentTarget.value))}/></div>:null;
+   const importActions=[{id:'local',label:'导入本地图书',onSelect:p.onImport},{id:'folder',label:'导入文件夹',onSelect:p.onImportFolder},{id:'url',label:'从链接导入',onSelect:p.onImportURL},{id:'cloud',label:'从云端导入',onSelect:p.onImportCloud},{id:'opds',label:'从 OPDS 导入',onSelect:p.onImportOPDS}];
+   const libraryActions=[{id:'classify',label:'AI 分类',onSelect:()=>setClassificationOpen(true)},{id:'select',label:'多选',onSelect:()=>{p.handleSelectedBooks([]);p.handleSelectBook(true);}},{id:'manage',label:'管理书架',onSelect:p.onManage}];
+   const headerActions=<div className={css.headerCommands}>
+@@ -149,7 +150,7 @@
+     <div className={css.titleGroup}><h1>{title}</h1><span className={css.bookCount}>{loading?'正在读取…':`${items.length} 本图书`}</span></div>
+     {phone ? <>{mobileHeader?createPortal(headerActions,mobileHeader):headerActions}{(searchOpen||!!query)&&searchInput}</> : <div className={css.topbarActions}>{searchInput}{headerActions}</div>}
+   </header>
+-  <div className={css.browseControls}><div className={css.filterRow}><ToggleGroup.Root type="single" value={filter} onValueChange={value=>{if(value)setFilter(value as ReadingFilter);}} aria-label="筛选阅读状态" className={css.readingSwitch} shape="pill" size="sm" variant="ghost" tone="accent">{[{id:'all',label:'全部'},{id:'reading',label:'在读'},{id:'finished',label:'已读'}].map(item=><ToggleGroup.Item key={item.id} value={item.id}>{item.label}</ToggleGroup.Item>)}</ToggleGroup.Root><div className={css.filterTools}>{phone?<><span className={css.mobileBookCount} aria-live="polite">{items.length} 本</span><Menu glass trigger={<Button variant="ghost" tone="neutral" shape="pill" aria-label="筛选与排序">筛选<ReaderIcon name="down"/></Button>} actions={[{id:'category',label:'主分类',children:categoryActions},...(tags.length?[{id:'tags',label:'标签',children:tagActions}]:[]),{id:'sort',label:'排序',onSelect:p.onSort,disabled:p.section==='recent'},{id:'view',label:view==='grid'?'切换列表视图':'切换网格视图',onSelect:()=>setView(view==='grid'?'list':'grid')}]}/></>:<><div className={css.filterCommands}><Menu glass trigger={<Button variant="ghost" tone="neutral" shape="pill" aria-label="按主分类筛选">分类<ReaderIcon name="down"/></Button>} actions={[{id:'all',label:'全部分类',onSelect:()=>setCategory('')},...[...PRIMARY_CATEGORIES,'未分类'].map(name=>({id:name,label:name,onSelect:()=>setCategory(name==='未分类'?':unclassified':name)}))]}/>{tags.length>0&&<Menu glass trigger={<Button variant="ghost" tone="neutral" shape="pill" aria-label="按标签筛选">标签<ReaderIcon name="down"/></Button>} actions={[{id:'clear',label:'清除标签筛选',onSelect:()=>setTag('')},...tags.map(t=>({id:t.tag,label:`${t.tag} · ${t.count}`,onSelect:()=>setTag(t.tag)}))]}/>}<Button variant="ghost" tone="neutral" shape="pill" onClick={p.onSort} disabled={p.section==='recent'}>排序</Button></div><ToggleGroup.Root type="single" value={view} onValueChange={value=>{if(value)setView(value);}} aria-label="书库视图" className={css.viewSwitch} shape="pill" size="sm" variant="ghost" tone="neutral"><ToggleGroup.Item iconOnly value="grid" aria-label="网格视图"><ReaderIcon name="grid"/></ToggleGroup.Item><ToggleGroup.Item iconOnly value="list" aria-label="列表视图"><ReaderIcon name="list"/></ToggleGroup.Item></ToggleGroup.Root></>}</div></div>{view==='grid'&&<label className={css.coverSizeControl}><span>封面大小</span><input type="range" min="80" max="240" step="8" value={coverSize} aria-label="封面大小" aria-valuetext={`${coverSize} 像素`} onChange={e=>resizeCovers(Number(e.currentTarget.value))}/><output>{coverSize}</output></label>}{(category||tag)&&<div className={css.activeFilters} aria-label="当前筛选条件">{category&&<Button size="sm" variant="soft" onClick={()=>setCategory('')} aria-label="清除主分类筛选">{category===':unclassified'?'未分类':category.startsWith(':tag:')?category.slice(5):category} ×</Button>}{tag&&<Button size="sm" variant="soft" onClick={()=>setTag('')} aria-label="清除标签筛选">#{tag} ×</Button>}</div>}{syncStatus&&syncStatus.text!=='已读取 Vault 中的阅读状态'&&(syncStatus.error?<Message error>{syncStatus.text}</Message>:<p className={css.syncStatus} role="status">{syncStatus.text}</p>)}</div>
++  <div className={css.browseControls}><div className={css.filterRow}><ToggleGroup.Root type="single" value={filter} onValueChange={value=>{if(value)setFilter(value as ReadingFilter);}} aria-label="筛选阅读状态" className={css.readingSwitch} shape="pill" size="sm" variant="ghost" tone="accent">{[{id:'all',label:'全部'},{id:'reading',label:'在读'},{id:'finished',label:'已读'}].map(item=><ToggleGroup.Item key={item.id} value={item.id}>{item.label}</ToggleGroup.Item>)}</ToggleGroup.Root><div className={css.filterTools}>{phone?<><span className={css.mobileBookCount} aria-live="polite">{items.length} 本</span><Menu glass trigger={<Button variant="ghost" tone="neutral" shape="pill" aria-label="筛选与排序">筛选<ReaderIcon name="down"/></Button>} actions={[{id:'category',label:'主分类',children:categoryActions},...(tags.length?[{id:'tags',label:'标签',children:tagActions}]:[]),{id:'sort',label:'排序',onSelect:p.onSort,disabled:p.section==='recent'},{id:'view',label:view==='grid'?'切换列表视图':'切换网格视图',onSelect:()=>setView(view==='grid'?'list':'grid')}]}/></>:<><div className={css.filterCommands}><Menu glass trigger={<Button variant="ghost" tone="neutral" shape="pill" aria-label="按主分类筛选">分类<ReaderIcon name="down"/></Button>} actions={[{id:'all',label:'全部分类',onSelect:()=>setCategory('')},...[...PRIMARY_CATEGORIES,'未分类'].map(name=>({id:name,label:name,onSelect:()=>setCategory(name==='未分类'?':unclassified':name)}))]}/>{tags.length>0&&<Menu glass trigger={<Button variant="ghost" tone="neutral" shape="pill" aria-label="按标签筛选">标签<ReaderIcon name="down"/></Button>} actions={[{id:'clear',label:'清除标签筛选',onSelect:()=>setTag('')},...tags.map(t=>({id:t.tag,label:`${t.tag} · ${t.count}`,onSelect:()=>setTag(t.tag)}))]}/>}<Button variant="ghost" tone="neutral" shape="pill" onClick={p.onSort} disabled={p.section==='recent'}>排序</Button></div><div className={css.viewTools}>{coverSizeInput}<ToggleGroup.Root type="single" value={view} onValueChange={value=>{if(value)setView(value);}} aria-label="书库视图" className={css.viewSwitch} shape="pill" size="sm" variant="ghost" tone="neutral"><ToggleGroup.Item iconOnly value="grid" aria-label="网格视图"><ReaderIcon name="grid"/></ToggleGroup.Item><ToggleGroup.Item iconOnly value="list" aria-label="列表视图"><ReaderIcon name="list"/></ToggleGroup.Item></ToggleGroup.Root></div></>}</div></div>{phone&&coverSizeInput}{(category||tag)&&<div className={css.activeFilters} aria-label="当前筛选条件">{category&&<Button size="sm" variant="soft" onClick={()=>setCategory('')} aria-label="清除主分类筛选">{category===':unclassified'?'未分类':category.startsWith(':tag:')?category.slice(5):category} ×</Button>}{tag&&<Button size="sm" variant="soft" onClick={()=>setTag('')} aria-label="清除标签筛选">#{tag} ×</Button>}</div>}{syncStatus&&syncStatus.text!=='已读取 Vault 中的阅读状态'&&(syncStatus.error?<Message error>{syncStatus.text}</Message>:<p className={css.syncStatus} role="status">{syncStatus.text}</p>)}</div>
+   <div className={css.libraryScroll} data-reader-library-scroll="">{p.isSelectBook&&<BatchActions books={records} visibleBooks={items} selectedBooks={p.selectedBooks} searchResults={items} isSearch={!!query} handleSelectBook={p.handleSelectBook} handleSelectedBooks={p.handleSelectedBooks} handleAddDialog={p.handleAddDialog} handleDeleteDialog={p.handleDeleteDialog} t={text=>text}/>}{loading ? <p className={css.empty} role="status">正在读取书库…</p> : error ? <div className={css.empty}><Message error>{error}</Message><Button onClick={() => reload(old => old + 1)}>重试读取</Button></div> : <><div className={view === 'grid' ? css.books : css.bookList}>{items.map(book => {
+               const active = p.isSelectBook ? p.selectedBooks.includes(book.key) : selected?.key === book.key;
+               return <article className={`${css.book}${active ? ' ' + css.selected : ''}`} key={book.key}><Button asChild variant="ghost" className={css.bookSelect}><button type="button" aria-label={`${p.isSelectBook ? '选择图书' : '打开阅读'}：${book.name}`} aria-pressed={p.isSelectBook?active:undefined} onClick={() => {

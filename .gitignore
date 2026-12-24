@@ -1,0 +1,11 @@
+node_modules/
+dist/
+.tools/
+.DS_Store
+.env
+.env.*
+.obsidian/
+**/data.json
+vendor/*/build/
+main.js
+*.log

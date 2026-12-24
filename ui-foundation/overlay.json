@@ -1,0 +1,49 @@
+{
+  "schema": "reader-os.overlay-foundation.v4.1",
+  "rootId": "reader-os-overlay-root",
+  "sourceSelector": ".reader-os-app, .viewer",
+  "rootAttribute": "data-ros-overlay-root",
+  "surfaceAttribute": "data-ros-overlay-surface",
+  "layerAttribute": "data-ros-overlay-layer",
+  "themeClasses": [
+    "is-dark",
+    "is-light"
+  ],
+  "themeVariables": [
+    "--background-primary",
+    "--background-secondary",
+    "--background-modifier-border",
+    "--background-modifier-hover",
+    "--text-normal",
+    "--text-muted",
+    "--interactive-accent",
+    "--interactive-accent-hover",
+    "--ros-surface-0",
+    "--ros-surface-1",
+    "--ros-border-soft",
+    "--ros-surface-2",
+    "--ros-surface-raised",
+    "--ros-bg-app",
+    "--ros-bg-sidebar",
+    "--ros-text-primary",
+    "--ros-text-secondary",
+    "--ros-text-tertiary",
+    "--ros-accent",
+    "--ros-accent-soft",
+    "--ros-focus-ring",
+    "--ros-shadow-md",
+    "--text-on-accent"
+  ],
+  "layers": [
+    "dropdown",
+    "popover",
+    "selection",
+    "modal",
+    "toast"
+  ],
+  "dismiss": {
+    "outsidePointer": true,
+    "escapeKey": "Escape",
+    "restoreFocus": true
+  }
+}

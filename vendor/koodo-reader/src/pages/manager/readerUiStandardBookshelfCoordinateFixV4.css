@@ -1,0 +1,13 @@
+/* Reader OS 0113 · Standard Bookshelf visual regression.
+ * The visual fixture composition already owns the sidebar inset. Keep its
+ * heading in composition-local coordinates so isolation does not charge the
+ * sidebar twice at standard host widths.
+ */
+.reader-v3-visual-fixture.reader-os-app.ros-library-shell:not(.is-knowledge-center)
+  .reader-library-v3-composition > .reader-library-v3-heading {
+  left: 40px !important;
+  right: 40px !important;
+  width: auto !important;
+  min-width: 0 !important;
+  max-width: none !important;
+}

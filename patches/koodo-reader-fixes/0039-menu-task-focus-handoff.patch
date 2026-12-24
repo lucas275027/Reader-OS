@@ -1,0 +1,177 @@
+From 4f3d72b73f42765c15f72aada8d1da4b1eec8f60 Mon Sep 17 00:00:00 2001
+From: lucas275027 <lucas.yelei@icloud.com>
+Date: Fri, 16 Oct 2026 17:54:44 +0800
+Subject: [PATCH] Preserve menu trigger focus across task dialogs
+
+---
+ src/reader-ui/library/OpdsImportPanel.tsx  | 13 +++++++++++--
+ src/reader-ui/overlays/Dialog.tsx          | 10 ++++++++--
+ src/reader-ui/overlays/Menu.tsx            | 10 ++++++++--
+ src/reader-ui/overlays/OverlayProvider.tsx |  6 +++++-
+ src/reader-ui/overlays/taskFocus.test.ts   | 19 +++++++++++++++++++
+ src/reader-ui/overlays/taskFocus.ts        |  5 +++++
+ 6 files changed, 56 insertions(+), 7 deletions(-)
+ create mode 100644 src/reader-ui/overlays/taskFocus.test.ts
+ create mode 100644 src/reader-ui/overlays/taskFocus.ts
+
+diff --git a/src/reader-ui/library/OpdsImportPanel.tsx b/src/reader-ui/library/OpdsImportPanel.tsx
+index 2934324..3fede10 100644
+--- a/src/reader-ui/library/OpdsImportPanel.tsx
++++ b/src/reader-ui/library/OpdsImportPanel.tsx
+@@ -35,6 +35,15 @@ export function OpdsImportPanel(p: {
+       setBusy(false);
+     }
+   };
++  const addTrigger = React.useRef<HTMLElement>(null),
++    nameInput = React.useRef<HTMLInputElement>(null),
++    wasAdding = React.useRef(s.isAddingCatalog);
++  React.useEffect(() => {
++    if (wasAdding.current !== s.isAddingCatalog) {
++      (s.isAddingCatalog ? nameInput.current : addTrigger.current)?.focus();
++      wasAdding.current = s.isAddingCatalog;
++    }
++  }, [s.isAddingCatalog]);
+   const disabled = busy || s.isLoading || s.isTesting;
+   const date = (value: string) => {
+     const d = new Date(value);
+@@ -42,7 +51,7 @@ export function OpdsImportPanel(p: {
+   };
+   return <><Dialog open label={s.view === 'catalog' ? '从 OPDS 导入' : s.view === 'detail' ? '图书详情' : s.currentFeed?.title || 'OPDS 目录'} onClose={() => {
+       if (!busy) p.onClose();
+-    }} footer={<>{s.view !== 'catalog' && <Button disabled={disabled} onClick={() => run(p.onBack)}>返回上一级</Button>}{s.view === 'detail' && p.links.map((link, i) => <Button key={i} disabled={disabled} variant="solid" tone="accent" onClick={() => run(() => p.onDownload(link))}>导入 {link.type || '图书'}</Button>)}</>}><div className={css.form}>{(error || s.error) && <Message error>{error || s.error}</Message>}{s.view === 'catalog' ? <>{s.isAddingCatalog ? <><Field label="目录名称"><Input value={s.newCatalogTitle} onChange={e => p.patch({
++    }} footer={<>{s.view !== 'catalog' && <Button disabled={disabled} onClick={() => run(p.onBack)}>返回上一级</Button>}{s.view === 'detail' && p.links.map((link, i) => <Button key={i} disabled={disabled} variant="solid" tone="accent" onClick={() => run(() => p.onDownload(link))}>导入 {link.type || '图书'}</Button>)}</>}><div className={css.form}>{(error || s.error) && <Message error>{error || s.error}</Message>}{s.view === 'catalog' ? <>{s.isAddingCatalog ? <><Field label="目录名称"><Input ref={nameInput} value={s.newCatalogTitle} onChange={e => p.patch({
+                 newCatalogTitle: e.currentTarget.value
+               })} /></Field><Field label="目录地址"><Input type="url" value={s.newCatalogUrl} onChange={e => p.patch({
+                 newCatalogUrl: e.currentTarget.value
+@@ -52,7 +61,7 @@ export function OpdsImportPanel(p: {
+                 newCatalogPassword: e.currentTarget.value
+               })} /></Field><div className={css.row}><Button disabled={disabled || !s.newCatalogUrl.trim()} onClick={() => run(p.onTest)}>测试连接</Button><Button disabled={disabled || !s.newCatalogUrl.trim()} variant="solid" tone="accent" onClick={() => run(p.onAdd)}>添加目录</Button><Button disabled={disabled} onClick={() => p.patch({
+                 isAddingCatalog: false
+-              })}>取消添加</Button></div></> : <Button disabled={disabled} onClick={() => p.patch({
++              })}>取消添加</Button></div></> : <Button ref={addTrigger} disabled={disabled} onClick={() => p.patch({
+             isAddingCatalog: true
+           })}>添加 OPDS 目录</Button>}{p.catalogs.map(catalog => <div key={catalog.id} className={css.shelfRow}><strong>{catalog.title}</strong><div className={css.shelfActions}><Button disabled={disabled} onClick={() => run(() => p.onOpen(catalog))}>浏览目录</Button>{!catalog.isBuiltIn && <Button disabled={disabled} tone="danger" onClick={() => setRemoving(catalog)}>移除目录</Button>}</div></div>)}</> : s.view === 'feed' ? <>{s.currentFeed?.searchTemplate && <div className={css.row}><Input aria-label="搜索 OPDS 目录" placeholder="搜索目录中的图书" value={s.searchQuery} onChange={e => p.patch({
+               searchQuery: e.currentTarget.value
+diff --git a/src/reader-ui/overlays/Dialog.tsx b/src/reader-ui/overlays/Dialog.tsx
+index 534e237..58659f8 100644
+--- a/src/reader-ui/overlays/Dialog.tsx
++++ b/src/reader-ui/overlays/Dialog.tsx
+@@ -1,8 +1,9 @@
+ import React from 'react';
+ import { Dialog as BrickDialog } from '@flowstack-ui/brick';
+ import { Button } from '../primitives/Controls';
+-import { OverlayProvider, useOverlayContainer } from './OverlayProvider';
++import { OverlayProvider, useOverlayContainer, useTaskOrigin } from './OverlayProvider';
+ import { useAppearance } from '../theme/AppearanceProvider';
++import { taskReturnTarget } from './taskFocus';
+ import tokens from '../theme/tokens.module.css';
+ import css from './TaskSurface.module.css';
+ export type CloseReason = 'escape' | 'outside' | 'action';
+@@ -27,10 +28,15 @@ export function Dialog({
+   description
+ }: DialogProps) {
+   const container = useOverlayContainer();
++  const origin = useTaskOrigin(),
++    returnFocus = React.useRef<HTMLElement | null>(null),
++    wasOpen = React.useRef(false);
++  if (open && !wasOpen.current) returnFocus.current = taskReturnTarget(document.activeElement, origin?.current || null);
++  wasOpen.current = open;
+   const {
+     mode
+   } = useAppearance();
+   return <BrickDialog.Root open={open} onOpenChange={(next, reason) => {
+     if (!next) onClose(reason === 'escapeKeyDown' ? 'escape' : reason === 'backdropClick' ? 'outside' : 'action');
+-  }}><BrickDialog.Portal container={container}><BrickDialog.Overlay className={tokens.scope} data-ui-mode={mode} /><BrickDialog.Content size="lg" className={tokens.scope} data-ui-mode={mode} data-reader-ui-dialog="" aria-describedby={undefined} finalFocus={triggerRef} initialFocus={initialFocus}><BrickDialog.Header><div className={css.heading}><div className={css.headingText}><BrickDialog.Title>{label}</BrickDialog.Title>{description && <BrickDialog.Description>{description}</BrickDialog.Description>}</div><BrickDialog.Close asChild><Button aria-label={'关闭' + label} variant="ghost">关闭</Button></BrickDialog.Close></div></BrickDialog.Header><BrickDialog.Body><OverlayProvider>{children}</OverlayProvider></BrickDialog.Body>{footer && <BrickDialog.Footer>{footer}</BrickDialog.Footer>}</BrickDialog.Content></BrickDialog.Portal></BrickDialog.Root>;
++  }}><BrickDialog.Portal container={container}><BrickDialog.Overlay className={tokens.scope} data-ui-mode={mode} /><BrickDialog.Content size="lg" className={tokens.scope} data-ui-mode={mode} data-reader-ui-dialog="" aria-describedby={undefined} finalFocus={triggerRef || returnFocus} initialFocus={initialFocus}><BrickDialog.Header><div className={css.heading}><div className={css.headingText}><BrickDialog.Title>{label}</BrickDialog.Title>{description && <BrickDialog.Description>{description}</BrickDialog.Description>}</div><BrickDialog.Close asChild><Button aria-label={'关闭' + label} variant="ghost">关闭</Button></BrickDialog.Close></div></BrickDialog.Header><BrickDialog.Body><OverlayProvider>{children}</OverlayProvider></BrickDialog.Body>{footer && <BrickDialog.Footer>{footer}</BrickDialog.Footer>}</BrickDialog.Content></BrickDialog.Portal></BrickDialog.Root>;
+ }
+diff --git a/src/reader-ui/overlays/Menu.tsx b/src/reader-ui/overlays/Menu.tsx
+index 1eeb326..e54e8d2 100644
+--- a/src/reader-ui/overlays/Menu.tsx
++++ b/src/reader-ui/overlays/Menu.tsx
+@@ -1,7 +1,7 @@
+ import React from 'react';
+ import { DropdownMenu } from '@flowstack-ui/brick';
+ import { useAppearance } from '../theme/AppearanceProvider';
+-import { useOverlayContainer } from './OverlayProvider';
++import { useOverlayContainer, useTaskOrigin } from './OverlayProvider';
+ import tokens from '../theme/tokens.module.css';
+ export interface MenuAction {
+   id: string;
+@@ -24,5 +24,11 @@ export function Menu({
+     mode
+   } = useAppearance();
+   const container = useOverlayContainer();
+-  return <DropdownMenu.Root><DropdownMenu.Trigger ref={triggerRef} asChild>{trigger}</DropdownMenu.Trigger><DropdownMenu.Portal container={container}><DropdownMenu.Content className={tokens.scope} data-ui-mode={mode} align="end" sideOffset={8}>{actions.map((action, index) => <React.Fragment key={action.id}>{index > 0 && action.group !== actions[index - 1].group && <DropdownMenu.Separator />}<DropdownMenu.Item value={action.id} textValue={action.label} disabled={action.disabled} tone={action.danger ? 'danger' : undefined} onSelect={action.onSelect}><DropdownMenu.ItemLabel>{action.label}</DropdownMenu.ItemLabel></DropdownMenu.Item></React.Fragment>)}</DropdownMenu.Content></DropdownMenu.Portal></DropdownMenu.Root>;
++  const origin = useTaskOrigin(),
++    ownTrigger = React.useRef<HTMLElement>(null);
++  const returnTrigger = triggerRef || ownTrigger;
++  return <DropdownMenu.Root><DropdownMenu.Trigger ref={returnTrigger} asChild>{trigger}</DropdownMenu.Trigger><DropdownMenu.Portal container={container}><DropdownMenu.Content className={tokens.scope} data-ui-mode={mode} align="end" sideOffset={8}>{actions.map((action, index) => <React.Fragment key={action.id}>{index > 0 && action.group !== actions[index - 1].group && <DropdownMenu.Separator />}<DropdownMenu.Item value={action.id} textValue={action.label} disabled={action.disabled} tone={action.danger ? 'danger' : undefined} onSelect={() => {
++            if (origin) origin.current = returnTrigger.current;
++            action.onSelect();
++          }}><DropdownMenu.ItemLabel>{action.label}</DropdownMenu.ItemLabel></DropdownMenu.Item></React.Fragment>)}</DropdownMenu.Content></DropdownMenu.Portal></DropdownMenu.Root>;
+ }
+diff --git a/src/reader-ui/overlays/OverlayProvider.tsx b/src/reader-ui/overlays/OverlayProvider.tsx
+index 80c321b..0269cc3 100644
+--- a/src/reader-ui/overlays/OverlayProvider.tsx
++++ b/src/reader-ui/overlays/OverlayProvider.tsx
+@@ -1,16 +1,20 @@
+ import React from 'react';
+ import { useAppearance } from '../theme/AppearanceProvider';
+ import tokens from '../theme/tokens.module.css';
++const TaskOriginContext = React.createContext<React.MutableRefObject<HTMLElement | null> | null>(null);
++export const useTaskOrigin = () => React.useContext(TaskOriginContext);
+ const Context = React.createContext<HTMLElement | null>(null);
+ export function OverlayProvider({
+   children
+ }: {
+   children: React.ReactNode;
+ }) {
++  const inheritedOrigin = React.useContext(TaskOriginContext);
++  const ownOrigin = React.useRef<HTMLElement | null>(null);
+   const [container, setContainer] = React.useState<HTMLDivElement | null>(null);
+   const {
+     mode
+   } = useAppearance();
+-  return <Context.Provider value={container}>{children}<div ref={setContainer} className={tokens.scope} data-reader-ui-portals="" data-ui-mode={mode} data-reader-ui-theme={mode} /></Context.Provider>;
++  return <TaskOriginContext.Provider value={inheritedOrigin || ownOrigin}><Context.Provider value={container}>{children}<div ref={setContainer} className={tokens.scope} data-reader-ui-portals="" data-ui-mode={mode} data-reader-ui-theme={mode} /></Context.Provider></TaskOriginContext.Provider>;
+ }
+ export const useOverlayContainer = () => React.useContext(Context);
+diff --git a/src/reader-ui/overlays/taskFocus.test.ts b/src/reader-ui/overlays/taskFocus.test.ts
+new file mode 100644
+index 0000000..66586cb
+--- /dev/null
++++ b/src/reader-ui/overlays/taskFocus.test.ts
+@@ -0,0 +1,19 @@
++import { taskReturnTarget } from './taskFocus';
++declare const it: any, expect: any;
++it('returns a task opened by a menu to its connected trigger, not the disappearing item', () => {
++  const trigger = document.createElement('button'),
++    item = document.createElement('div');
++  item.setAttribute('role', 'menuitem');
++  document.body.append(trigger, item);
++  expect(taskReturnTarget(item, trigger)).toBe(trigger);
++  trigger.remove();
++  item.remove();
++});
++it('prefers a directly focused button and rejects detached menu origins', () => {
++  const direct = document.createElement('button'),
++    old = document.createElement('button');
++  document.body.append(direct);
++  expect(taskReturnTarget(direct, old)).toBe(direct);
++  expect(taskReturnTarget(document.body, old)).toBe(null);
++  direct.remove();
++});
+diff --git a/src/reader-ui/overlays/taskFocus.ts b/src/reader-ui/overlays/taskFocus.ts
+new file mode 100644
+index 0000000..419927f
+--- /dev/null
++++ b/src/reader-ui/overlays/taskFocus.ts
+@@ -0,0 +1,5 @@
++/** Menu items disappear when a task opens; retain their actual trigger as the return target. */
++export function taskReturnTarget(active: Element | null, menuTrigger: HTMLElement | null): HTMLElement | null {
++  if (active instanceof HTMLElement && active.isConnected && active !== document.body && active.getAttribute('role') !== 'menuitem' && active.matches('button,input,textarea,select,a[href],[tabindex]')) return active;
++  return menuTrigger?.isConnected ? menuTrigger : null;
++}
+-- 
+2.50.1 (Apple Git-155)
+

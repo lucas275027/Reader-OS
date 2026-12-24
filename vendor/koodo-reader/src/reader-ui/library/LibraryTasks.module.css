@@ -1,0 +1,21 @@
+.form{display:grid;gap:16px;min-inline-size:0}.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.row>p{flex:1;min-inline-size:0}.form h3{font-size:15px;font-weight:650;margin:0}.form p{margin:0;line-height:1.7;color:var(--ui-secondary)}.coverRow{display:flex;align-items:center;gap:20px;flex-wrap:wrap}.cover{display:block;inline-size:90px;block-size:126px;object-fit:contain;background:var(--ui-subtle);border-radius:6px}.path{overflow-wrap:anywhere;font-size:13px}.shelfRow{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:12px;border:1px solid var(--ui-border-subtle);border-radius:10px}.shelfRow>strong{flex:1;min-inline-size:120px;overflow-wrap:anywhere}.shelfActions{display:flex;gap:6px;flex-wrap:wrap}
+.failures{display:grid;gap:10px;margin:0;padding:14px 14px 14px 30px;border-radius:10px;background:var(--ui-subtle);font-size:13px;}
+.failures li{overflow-wrap:anywhere;}.failures strong{display:block;font-weight:500;color:var(--ui-text);}.failures span{display:block;color:var(--ui-danger);margin-top:3px;line-height:1.6;}
+
+.metadataTop { display:grid; grid-template-columns:120px minmax(0,1fr); gap:24px; align-items:start; }
+.metadataFields { display:grid; gap:16px; min-inline-size:0; }
+.metadataCover { display:flex; flex-direction:column; gap:12px; align-items:center; min-inline-size:0; }
+.metadataCover .cover { inline-size:110px; block-size:158px; background:transparent; }
+.metadataCover :global(.brick-file-upload) { inline-size:auto; }
+.metadataCover :global(button) { min-block-size:32px; font-size:13px; padding:4px 10px; white-space:nowrap; }
+.coverPlaceholder { inline-size:110px; block-size:158px; display:grid; place-items:center; border-radius:6px; background:var(--ui-subtle); color:var(--ui-secondary); font-size:13px; }
+.metadataTools { border-block-start:1px solid var(--ui-border-subtle); padding-block-start:16px; }
+.metadataTools > summary { cursor:pointer; font-size:14px; line-height:24px; font-weight:600; padding-block:4px; }
+.metadataTools > summary:focus-visible { outline:2px solid var(--ui-accent); outline-offset:3px; border-radius:4px; }
+.metadataTools > .form { padding-block-start:16px; }
+.metadataTools small { color:var(--ui-secondary); font-size:12px; line-height:1.7; }
+@media(max-width:520px) {
+ .metadataTop { grid-template-columns:80px minmax(0,1fr); gap:16px; }
+ .metadataCover .cover,.coverPlaceholder { inline-size:72px; block-size:104px; }
+ .metadataCover :global(button) { padding-inline:4px; font-size:12px; }
+}

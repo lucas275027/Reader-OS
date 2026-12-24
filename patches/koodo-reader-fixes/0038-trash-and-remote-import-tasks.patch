@@ -1,0 +1,3337 @@
+From 380ab0746cb5d2ab53c9832cdd0270066c7fc19a Mon Sep 17 00:00:00 2001
+From: lucas275027 <lucas.yelei@icloud.com>
+Date: Fri, 16 Oct 2026 17:35:22 +0800
+Subject: [PATCH] Replace trash and remote import task interfaces
+
+---
+ .../dialogs/deleteDialog/component.tsx        |  277 +----
+ .../dialogs/importDialog/component.tsx        |  601 +++------
+ .../dialogs/opdsDialog/component.tsx          | 1072 ++++-------------
+ .../lists/deletedBookList/component.tsx       |  151 +--
+ src/pages/manager/component.tsx               |   11 +-
+ src/reader-ui/adapters/bookRemovalServices.ts |   33 +
+ .../adapters/removalCommands.test.ts          |   77 ++
+ src/reader-ui/adapters/removalCommands.ts     |   44 +
+ .../library/BookRemovalPanel.test.tsx         |   56 +
+ src/reader-ui/library/BookRemovalPanel.tsx    |   36 +
+ .../library/CloudImportPanel.test.tsx         |   50 +
+ src/reader-ui/library/CloudImportPanel.tsx    |   48 +
+ .../library/OpdsImportPanel.test.tsx          |   16 +
+ src/reader-ui/library/OpdsImportPanel.tsx     |   65 +
+ .../library/TrashWorkspace.module.css         |    1 +
+ src/reader-ui/library/TrashWorkspace.test.tsx |   69 ++
+ src/reader-ui/library/TrashWorkspace.tsx      |   70 ++
+ 17 files changed, 1016 insertions(+), 1661 deletions(-)
+ create mode 100644 src/reader-ui/adapters/bookRemovalServices.ts
+ create mode 100644 src/reader-ui/adapters/removalCommands.test.ts
+ create mode 100644 src/reader-ui/adapters/removalCommands.ts
+ create mode 100644 src/reader-ui/library/BookRemovalPanel.test.tsx
+ create mode 100644 src/reader-ui/library/BookRemovalPanel.tsx
+ create mode 100644 src/reader-ui/library/CloudImportPanel.test.tsx
+ create mode 100644 src/reader-ui/library/CloudImportPanel.tsx
+ create mode 100644 src/reader-ui/library/OpdsImportPanel.test.tsx
+ create mode 100644 src/reader-ui/library/OpdsImportPanel.tsx
+ create mode 100644 src/reader-ui/library/TrashWorkspace.module.css
+ create mode 100644 src/reader-ui/library/TrashWorkspace.test.tsx
+ create mode 100644 src/reader-ui/library/TrashWorkspace.tsx
+
+diff --git a/src/components/dialogs/deleteDialog/component.tsx b/src/components/dialogs/deleteDialog/component.tsx
+index d46f2c7..b98a363 100644
+--- a/src/components/dialogs/deleteDialog/component.tsx
++++ b/src/components/dialogs/deleteDialog/component.tsx
+@@ -1,247 +1,36 @@
+-import React from "react";
+-import "./deleteDialog.css";
+-import { Trans } from "react-i18next";
+-import { DeleteDialogProps, DeleteDialogState } from "./interface";
+-import { withRouter } from "react-router-dom";
+-import BookUtil from "../../../utils/file/bookUtil";
+-import toast from "react-hot-toast";
+-import CoverUtil from "../../../utils/file/coverUtil";
+-import DatabaseService from "../../../utils/storage/databaseService";
+-import { ConfigService } from "../../../assets/lib/kookit-extra-browser.min";
+-import { isElectron } from "react-device-detect";
+-
+-class DeleteDialog extends React.Component<
+-  DeleteDialogProps,
+-  DeleteDialogState
+-> {
+-  constructor(props: DeleteDialogProps) {
+-    super(props);
+-    this.state = {
+-      isDeleteShelfBook:
+-        ConfigService.getReaderConfig("isDeleteShelfBook") === "yes",
+-      isDisableTrashBin:
+-        ConfigService.getReaderConfig("isDisableTrashBin") === "yes",
+-    };
+-  }
+-  handleCancel = () => {
+-    this.props.handleDeleteDialog(false);
+-  };
+-  handleComfirm = async () => {
+-    if (
+-      this.props.mode === "shelf" &&
+-      !this.state.isDeleteShelfBook &&
+-      !this.state.isDisableTrashBin
+-    ) {
+-      this.deleteBookFromShelf();
+-    } else if (this.props.mode === "trash") {
+-      await this.deleteAllBookInTrash();
+-    } else if (this.state.isDisableTrashBin) {
+-      this.deleteBooks();
+-      await this.deleteAllBookInTrash();
+-    } else {
+-      this.deleteBooks();
+-    }
+-    if (this.props.isSearch) {
+-      this.props.handleSearch(false);
+-    }
+-    this.props.handleDeleteDialog(false);
+-    toast.success(this.props.t("Deletion successful"), {
+-      id: "delete-books",
+-    });
+-  };
+-  deleteBookFromShelf = () => {
+-    if (this.props.isSelectBook) {
+-      this.props.selectedBooks.forEach((item) => {
+-        ConfigService.deleteFromMapConfig(
+-          this.props.shelfTitle,
+-          item,
+-          "shelfList"
+-        );
+-      });
+-      this.props.handleSelectedBooks([]);
+-      this.props.handleFetchBooks();
+-      this.props.handleSelectBook(!this.props.isSelectBook);
+-      this.props.handleDeleteDialog(false);
+-      toast.success(this.props.t("Deletion successful"), {
+-        id: "delete-books",
+-      });
+-      return;
+-    }
+-    ConfigService.deleteFromMapConfig(
+-      this.props.shelfTitle,
+-      this.props.currentBook.key,
+-      "shelfList"
+-    );
+-  };
+-  deleteAllBookInTrash = async () => {
+-    toast.loading(this.props.t("Deleting..."), {
+-      id: "delete-books",
+-    });
+-    let keyArr = ConfigService.getAllListConfig("deletedBooks");
+-    let fullDeteletedBooks: any[] = [];
+-    for (let i = 0; i < this.props.deletedBooks.length; i++) {
+-      let deletedBook = await DatabaseService.getRecord(
+-        this.props.deletedBooks[i].key,
+-        "books"
+-      );
+-      if (deletedBook) {
+-        fullDeteletedBooks.push(deletedBook);
+-      }
+-    }
+-    for (let i = 0; i < keyArr.length; i++) {
+-      let format = fullDeteletedBooks
+-        .find((item) => item.key === keyArr[i])
+-        ?.format.toLowerCase();
+-      await this.deleteBook(keyArr[i], format || "epub");
+-    }
+-    if (this.props.books.length === 0) {
+-      this.props.history.push("/manager/empty");
+-    }
+-    this.props.handleFetchBooks();
+-    this.props.handleFetchBookmarks();
+-    this.props.handleFetchNotes();
+-  };
+-  deleteBooks = () => {
+-    if (this.props.isSelectBook) {
+-      this.deleteSelectedBook();
+-    } else {
+-      this.deleteCurrentBook();
+-    }
+-  };
+-  deleteSelectedBook = () => {
+-    this.props.selectedBooks.forEach((item) => {
+-      ConfigService.setListConfig(item, "deletedBooks");
+-      ConfigService.deleteListConfig(item, "favoriteBooks");
+-    });
+-    this.props.handleSelectedBooks([]);
+-    this.props.handleFetchBooks();
+-    this.props.handleSelectBook(!this.props.isSelectBook);
+-  };
+-  deleteCurrentBook = () => {
+-    ConfigService.setListConfig(this.props.currentBook.key, "deletedBooks");
+-    ConfigService.deleteListConfig(this.props.currentBook.key, "favoriteBooks");
+-    this.props.handleFetchBooks();
+-  };
+-  deleteBook = (key: string, format: string) => {
+-    return new Promise<void>(async (resolve, reject) => {
+-      if (
+-        ConfigService.getReaderConfig("isDeleteOriginal") === "yes" &&
+-        isElectron
+-      ) {
+-        let fullBook = await DatabaseService.getRecord(key, "books");
+-        if (fullBook) {
+-          const fs = window.require("fs");
+-          let bookPath = fullBook.path;
+-          if (fs.existsSync(bookPath)) {
+-            fs.unlinkSync(bookPath);
+-          }
+-        }
+-      }
+-      DatabaseService.deleteRecord(key, "books")
+-        .then(async () => {
+-          await BookUtil.deleteBook(key, format);
+-          await CoverUtil.deleteCover(key);
+-          await BookUtil.deleteBook("cache-" + key, "zip");
+-          ConfigService.deleteListConfig(key, "favoriteBooks");
+-          ConfigService.deleteListConfig(key, "deletedBooks");
+-          ConfigService.deleteFromAllMapConfig(key, "shelfList");
+-          ConfigService.deleteListConfig(key, "recentBooks");
+-          ConfigService.deleteObjectConfig(key, "recordLocation");
+-          ConfigService.deleteObjectConfig(key, "pdfCrop");
+-          ConfigService.deleteObjectConfig(key, "readingTime");
+-          await DatabaseService.deleteRecordsByBookKey(key, "bookmarks");
+-          await DatabaseService.deleteRecordsByBookKey(key, "notes");
+-          resolve();
+-        })
+-        .catch((err) => {
+-          toast.error("Delete book error: " + err.message, {
+-            id: "delete-books",
+-          });
+-          console.error(err);
+-          reject(err);
+-        });
++import React from 'react';
++import { DeleteDialogProps } from './interface';
++import { ConfigService } from '../../../assets/lib/kookit-extra-browser.min';
++import { resolveRemovalPlan } from '../../../reader-ui/adapters/removalCommands';
++import { BookRemovalPanel } from '../../../reader-ui/library/BookRemovalPanel';
++import { Dialog } from '../../../reader-ui/overlays/Dialog';
++import { Message } from '../../../reader-ui/primitives/Controls';
++export default function DeleteDialog(p: DeleteDialogProps) {
++  const close = () => p.handleDeleteDialog(false);
++  let plan;
++  try {
++    plan = resolveRemovalPlan({
++      mode: p.mode,
++      currentKey: p.currentBook?.key,
++      selected: p.selectedBooks,
++      isSelect: p.isSelectBook,
++      deleted: ConfigService.getAllListConfig('deletedBooks'),
++      shelfTitle: p.shelfTitle,
++      deleteShelfBook: ConfigService.getReaderConfig('isDeleteShelfBook') === 'yes',
++      disableTrash: ConfigService.getReaderConfig('isDisableTrashBin') === 'yes',
++      clearAll: p.mode === 'trash' && !p.isSelectBook
+     });
+-  };
+-  render() {
+-    return (
+-      <div className="delete-dialog-container">
+-        {this.props.mode === "shelf" && !this.state.isDeleteShelfBook ? (
+-          <div className="delete-dialog-title">
+-            <Trans>Delete from shelf</Trans>
+-          </div>
+-        ) : this.props.mode === "trash" ? (
+-          <div className="delete-dialog-title">
+-            <Trans>Delete all books</Trans>
+-          </div>
+-        ) : (
+-          <div className="delete-dialog-title">
+-            <Trans>Delete this book</Trans>
+-          </div>
+-        )}
+-        {this.props.mode === "trash" ? null : (
+-          <div className="delete-dialog-book">
+-            <div className="delete-dialog-book-title">
+-              {this.props.isSelectBook ? (
+-                <Trans
+-                  i18nKey="Total books"
+-                  count={this.props.selectedBooks.length}
+-                >
+-                  {"Total " + this.props.selectedBooks.length + " books"}
+-                </Trans>
+-              ) : (
+-                this.props.currentBook.name
+-              )}
+-            </div>
+-          </div>
+-        )}
+-
+-        {this.props.mode === "shelf" && !this.state.isDeleteShelfBook ? (
+-          <div className="delete-dialog-other-option" style={{ top: "100px" }}>
+-            <Trans>This action won't delete the original book</Trans>
+-          </div>
+-        ) : this.props.mode === "trash" ? (
+-          <div className="delete-dialog-other-option" style={{ top: "80px" }}>
+-            <Trans>
+-              This action will remove all the books in recycle bin,together with
+-              their notes, bookmarks and digests
+-            </Trans>
+-          </div>
+-        ) : this.state.isDisableTrashBin ? (
+-          <div className="delete-dialog-other-option" style={{ top: "100px" }}>
+-            <Trans>
+-              This action will permanently delete the selected books, together
+-              with their notes, bookmarks and digests
+-            </Trans>
+-          </div>
+-        ) : (
+-          <div className="delete-dialog-other-option" style={{ top: "100px" }}>
+-            <Trans>
+-              This action will move this book and its the notes, bookmarks and
+-              highlights of this book to the recycle bin
+-            </Trans>
+-          </div>
+-        )}
+-        <div className="add-dialog-button-container">
+-          <div
+-            className="add-dialog-cancel"
+-            onClick={() => {
+-              this.handleCancel();
+-            }}
+-          >
+-            <Trans>Cancel</Trans>
+-          </div>
+-          <div
+-            className="add-dialog-confirm"
+-            onClick={() => {
+-              this.handleComfirm();
+-            }}
+-          >
+-            <Trans>Delete</Trans>
+-          </div>
+-        </div>
+-      </div>
+-    );
++  } catch (reason) {
++    return <Dialog open label="无法删除图书" onClose={close}><Message error>{reason instanceof Error ? reason.message : '请刷新后重试'}</Message></Dialog>;
+   }
++  return <BookRemovalPanel plan={plan} onClose={close} onChanged={() => {
++    p.handleFetchBooks();
++    p.handleFetchBookmarks();
++    p.handleFetchNotes();
++    if (p.isSelectBook) {
++      p.handleSelectedBooks([]);
++      p.handleSelectBook(false);
++    }
++    if (p.isSearch) p.handleSearch(false);
++  }} />;
+ }
+-
+-export default withRouter(DeleteDialog as any);
+diff --git a/src/components/dialogs/importDialog/component.tsx b/src/components/dialogs/importDialog/component.tsx
+index a81fbae..7055ffe 100644
+--- a/src/components/dialogs/importDialog/component.tsx
++++ b/src/components/dialogs/importDialog/component.tsx
+@@ -1,5 +1,5 @@
+ import React from "react";
+-import "./importDialog.css";
++import { CloudImportPanel } from "../../../reader-ui/library/CloudImportPanel";
+ import { driveList } from "../../../constants/driveList";
+ import { Trans } from "react-i18next";
+ import { ImportDialogProps, ImportDialogState } from "./interface";
+@@ -8,18 +8,8 @@ import toast from "react-hot-toast";
+ import { isElectron } from "react-device-detect";
+ import { getCloudConfig } from "../../../utils/file/common";
+ import SyncService from "../../../utils/storage/syncService";
+-import {
+-  getServerRegion,
+-  getStorageLocation,
+-  openExternalUrl,
+-  openInBrowser,
+-  showDownloadProgress,
+-  supportedFormats,
+-} from "../../../utils/common";
+-import {
+-  KookitConfig,
+-  SyncUtil,
+-} from "../../../assets/lib/kookit-extra-browser.min";
++import { getServerRegion, getStorageLocation, openExternalUrl, openInBrowser, showDownloadProgress, supportedFormats } from "../../../utils/common";
++import { KookitConfig, SyncUtil } from "../../../assets/lib/kookit-extra-browser.min";
+ import { GooglePickerUtil } from "../../../utils/file/googlePicker";
+ declare var window: any;
+ type FileInfo = {
+@@ -29,10 +19,7 @@ type FileInfo = {
+   modified: string;
+   path: string;
+ };
+-class ImportDialog extends React.Component<
+-  ImportDialogProps,
+-  ImportDialogState
+-> {
++class ImportDialog extends React.Component<ImportDialogProps, ImportDialogState> {
+   googlePickerUtil: any;
+   constructor(props: ImportDialogProps) {
+     super(props);
+@@ -42,223 +29,194 @@ class ImportDialog extends React.Component<
+       currentPath: "",
+       currentFileList: [],
+       selectedFileList: [],
+-      isWaitList: false,
++      isWaitList: false
+     };
+   }
+   handleClose = () => {
+     this.props.handleImportDialog(false);
+   };
+-
+   showMessage = (message: string) => {
+     toast(this.props.t(message));
+   };
+   handleSelectSource = (event: any) => {
+     if (!this.props.dataSourceList.includes(event.target.value)) {
+-      toast(
+-        this.props.t(
+-          "Please add data source in the setting-Sync and backup first"
+-        )
+-      );
++      toast(this.props.t("Please add data source in the setting-Sync and backup first"));
+       this.props.handleSetting(true);
+       this.props.handleSettingMode("sync");
+       return;
+     }
+-    if (
+-      driveList.find((item) => item.value === event.target.value)?.isPro &&
+-      !this.props.isAuthed
+-    ) {
++    if (driveList.find(item => item.value === event.target.value)?.isPro && !this.props.isAuthed) {
+       toast(this.props.t("Please upgrade to Pro to use this feature"));
+       this.props.handleSetting(true);
+       this.props.handleSettingMode("account");
+       return;
+     }
+     if (event.target.value === "add") {
+-      toast(
+-        this.props.t(
+-          "Please add data source in the setting-Sync and backup first"
+-        )
+-      );
++      toast(this.props.t("Please add data source in the setting-Sync and backup first"));
+       this.props.handleSetting(true);
+       this.props.handleSettingMode("sync");
+-
+       return;
+     }
+-    this.setState({ currentDrive: event.target.value });
++    this.setState({
++      currentDrive: event.target.value
++    });
+   };
+   listFolder = async (drive: string, path: string) => {
+-    this.setState({ isWaitList: true });
++    this.setState({
++      isWaitList: true
++    });
+     let fileInfoList = [];
+-    if (isElectron) {
+-      const { ipcRenderer } = window.require("electron");
+-      let tokenConfig = await getCloudConfig(drive);
+-      fileInfoList = await ipcRenderer.invoke("picker-list", {
+-        ...tokenConfig,
+-        baseFolder: "",
+-        service: drive,
+-        currentPath: path,
+-        storagePath: getStorageLocation(),
++    try {
++      if (isElectron) {
++        const {
++          ipcRenderer
++        } = window.require("electron");
++        let tokenConfig = await getCloudConfig(drive);
++        fileInfoList = await ipcRenderer.invoke("picker-list", {
++          ...tokenConfig,
++          baseFolder: "",
++          service: drive,
++          currentPath: path,
++          storagePath: getStorageLocation()
++        });
++      } else {
++        let pickerUtil = await SyncService.getPickerUtil(drive);
++        fileInfoList = await pickerUtil.listFileInfos(path);
++      }
++      this.setState({
++        currentFileList: fileInfoList,
++        isWaitList: false
++      });
++    } catch (error) {
++      this.setState({
++        isWaitList: false,
++        currentFileList: []
+       });
+-    } else {
+-      let pickerUtil = await SyncService.getPickerUtil(drive);
+-      fileInfoList = await pickerUtil.listFileInfos(path);
++      throw error;
+     }
+-    this.setState({
+-      currentFileList: fileInfoList,
+-      isWaitList: false,
+-    });
+   };
+   handleClickItem = async (item: FileInfo) => {
++    const path = this.state.currentPath + "/" + item.name;
+     if (item.type === "folder") {
+-      this.setState(
+-        {
+-          currentPath: this.state.currentPath + "/" + item.name,
+-        },
+-        async () => {
+-          this.listFolder(this.state.currentDrive, this.state.currentPath);
+-        }
+-      );
+-    } else {
+-      let sourcePath = this.state.currentPath + "/" + item.name;
+-      item.path = sourcePath; // Add path to item for reference
+-      this.handleImportBook(item);
+-    }
++      this.setState({
++        currentPath: path
++      });
++      await this.listFolder(this.state.currentDrive, path);
++    } else await this.handleImportBook({
++      ...item,
++      path
++    });
+   };
+   handleImportBook = async (item: FileInfo) => {
+-    let isSupported = supportedFormats.includes(
+-      "." + item.name.split(".").pop()?.toLowerCase() || ""
+-    );
++    let isSupported = supportedFormats.includes("." + item.name.split(".").pop()?.toLowerCase() || "");
+     if (!isSupported) {
+-      toast.error(
+-        this.props.t("Unsupported file format") +
+-          ": " +
+-          item.name.split(".").pop()
+-      );
+-      return;
++      toast.error(this.props.t("Unsupported file format") + ": " + item.name.split(".").pop());
++      throw new Error(this.props.t("Unsupported file format") + ": " + item.name);
+     }
+     toast.loading(this.props.t("Downloading"), {
+-      id: "offline-book",
++      id: "offline-book"
+     });
+     let destPath = "temp/" + item.path.split("/").pop();
+     let file: any = null;
+-    if (isElectron) {
+-      const fs = window.require("fs");
+-      const path = window.require("path");
+-      const dataPath = getStorageLocation() || "";
+-      const { ipcRenderer } = window.require("electron");
+-      let tokenConfig = await getCloudConfig(this.state.currentDrive);
+-      if (!fs.existsSync(path.join(dataPath, "temp"))) {
+-        fs.mkdirSync(path.join(dataPath, "temp"), {
+-          recursive: true,
++    let downloadTimer: ReturnType<typeof setInterval> | undefined;
++    try {
++      if (isElectron) {
++        const fs = window.require("fs");
++        const path = window.require("path");
++        const dataPath = getStorageLocation() || "";
++        const {
++          ipcRenderer
++        } = window.require("electron");
++        let tokenConfig = await getCloudConfig(this.state.currentDrive);
++        if (!fs.existsSync(path.join(dataPath, "temp"))) {
++          fs.mkdirSync(path.join(dataPath, "temp"), {
++            recursive: true
++          });
++        }
++        downloadTimer = showDownloadProgress(this.state.currentDrive, "picker", item.size);
++        await ipcRenderer.invoke("picker-download", {
++          ...tokenConfig,
++          baseFolder: "",
++          sourcePath: item.path.substring(1),
++          destPath: destPath,
++          service: this.state.currentDrive,
++          storagePath: dataPath
+         });
++        if (downloadTimer) clearInterval(downloadTimer);
++        toast.dismiss("offline-book");
++        const buffer = fs.readFileSync(path.join(dataPath, destPath));
++        let arraybuffer = new Uint8Array(buffer).buffer;
++        let blob = new Blob([arraybuffer]);
++        let fileName = path.basename(item.path);
++        file = new File([blob], fileName);
++        file.path = item.path;
++        // Clean up the temp file after import
++        fs.unlinkSync(path.join(dataPath, destPath));
++      } else {
++        downloadTimer = showDownloadProgress(this.state.currentDrive, "picker", item.size);
++        let pickerUtil = await SyncService.getPickerUtil(this.state.currentDrive);
++        let arraybuffer = await pickerUtil.remote.downloadFile(item.path.substring(1));
++        if (downloadTimer) clearInterval(downloadTimer);
++        toast.dismiss("offline-book");
++        let blob = new Blob([arraybuffer]);
++        let fileName = item.path.split("/").pop() || "file";
++        file = new File([blob], fileName);
+       }
+-      let timer = showDownloadProgress(
+-        this.state.currentDrive,
+-        "picker",
+-        item.size
+-      );
+-      await ipcRenderer.invoke("picker-download", {
+-        ...tokenConfig,
+-        baseFolder: "",
+-        sourcePath: item.path.substring(1),
+-        destPath: destPath,
+-        service: this.state.currentDrive,
+-        storagePath: dataPath,
+-      });
+-      clearInterval(timer);
+-      toast.dismiss("offline-book");
+-      const buffer = fs.readFileSync(path.join(dataPath, destPath));
+-
+-      let arraybuffer = new Uint8Array(buffer).buffer;
+-      let blob = new Blob([arraybuffer]);
+-      let fileName = path.basename(item.path);
+-      file = new File([blob], fileName);
+-      file.path = item.path;
+-      // Clean up the temp file after import
+-      fs.unlinkSync(path.join(dataPath, destPath));
+-    } else {
+-      let timer = showDownloadProgress(
+-        this.state.currentDrive,
+-        "picker",
+-        item.size
+-      );
+-      let pickerUtil = await SyncService.getPickerUtil(this.state.currentDrive);
+-
+-      let arraybuffer = await pickerUtil.remote.downloadFile(
+-        item.path.substring(1)
+-      );
+-      clearInterval(timer);
++      toast.dismiss("importing");
++      await this.props.importBookFunc(file);
++    } finally {
++      if (downloadTimer) clearInterval(downloadTimer);
+       toast.dismiss("offline-book");
+-      let blob = new Blob([arraybuffer]);
+-      let fileName = item.path.split("/").pop() || "file";
+-      file = new File([blob], fileName);
+     }
+-    toast.dismiss("importing");
+-    await this.props.importBookFunc(file);
+   };
+   listAllFilesRecursively = async (folderName: string) => {
+     toast.loading(this.props.t("Scanning folder"), {
+-      id: "scanning",
++      id: "scanning"
+     });
+-
+     try {
+-      const allFiles = await this.getAllFilesInFolder(
+-        this.state.currentPath + "/" + folderName
+-      );
++      const allFiles = await this.getAllFilesInFolder(this.state.currentPath + "/" + folderName);
+ 
+       // Filter only files (not folders) and get full paths
+-      const fileInfoList = allFiles.filter((file) => file.type === "file");
+-
++      const fileInfoList = allFiles.filter(file => file.type === "file");
+       if (fileInfoList.length === 0) {
+         toast.dismiss("scanning");
+         toast(this.props.t("No files found in this folder"));
+         return;
+       }
+-      let selectedFileList = fileInfoList.filter((file) =>
+-        supportedFormats.includes(
+-          "." + file.name.split(".").pop()?.toLowerCase() || ""
+-        )
+-      );
++      let selectedFileList = fileInfoList.filter(file => supportedFormats.includes("." + file.name.split(".").pop()?.toLowerCase() || ""));
+       toast.dismiss("scanning");
+       toast.success(this.props.t("Successfully scanned folder"));
+       for (let i = 0; i < selectedFileList.length; i++) {
+         let fileInfo = selectedFileList[i];
+-
+         await this.handleImportBook(fileInfo);
+       }
+     } catch (error) {
+       toast.dismiss("scanning");
+-      toast.error(
+-        "Error scanning folder" +
+-          ": " +
+-          (error instanceof Error ? error.message : String(error))
+-      );
++      toast.error("Error scanning folder" + ": " + (error instanceof Error ? error.message : String(error)));
+       console.error("Error scanning folder:", error);
++      throw error;
+     }
+   };
+-
+   getAllFilesInFolder = async (folderPath: string): Promise<FileInfo[]> => {
+     let allFiles: FileInfo[] = [];
+-
+     try {
+       let fileInfoList: FileInfo[] = [];
+-
+       if (isElectron) {
+-        const { ipcRenderer } = window.require("electron");
++        const {
++          ipcRenderer
++        } = window.require("electron");
+         let tokenConfig = await getCloudConfig(this.state.currentDrive);
+         fileInfoList = await ipcRenderer.invoke("picker-list", {
+           ...tokenConfig,
+           baseFolder: "",
+           service: this.state.currentDrive,
+           currentPath: folderPath,
+-          storagePath: getStorageLocation(),
++          storagePath: getStorageLocation()
+         });
+       } else {
+-        let pickerUtil = await SyncService.getPickerUtil(
+-          this.state.currentDrive
+-        );
++        let pickerUtil = await SyncService.getPickerUtil(this.state.currentDrive);
+         fileInfoList = await pickerUtil.listFileInfos(folderPath);
+       }
+-
+       for (const item of fileInfoList) {
+         const fullPath = folderPath + "/" + item.name;
+         item.path = fullPath; // Add path to item for reference
+@@ -273,40 +231,32 @@ class ImportDialog extends React.Component<
+         }
+       }
+     } catch (error) {
+-      toast.error(
+-        "Error listing files in folder: " +
+-          (error instanceof Error ? error.message : String(error))
+-      );
++      toast.error("Error listing files in folder: " + (error instanceof Error ? error.message : String(error)));
+       console.error("Error listing files in folder:", error);
++      throw error;
+     }
+-
+     return allFiles;
+   };
+   // 新增Google Picker处理方法
+   handleGooglePicker = async () => {
+     try {
+       if (isElectron) {
+-        toast.loading(
+-          this.props.t("Please select the books in the Google Drive Picker"),
+-          {
+-            id: "google-picker",
+-          }
+-        );
++        toast.loading(this.props.t("Please select the books in the Google Drive Picker"), {
++          id: "google-picker"
++        });
+       }
+       let pickerUtil: any = await SyncService.getPickerUtil("google");
+       this.googlePickerUtil = new GooglePickerUtil({
+         accessToken: pickerUtil.remote.config.access_token,
+         apiKey: "",
+-        appId: "1051055003225",
++        appId: "1051055003225"
+       });
+       toast.dismiss("google-picker");
+-
+       if (isElectron) {
+-        openExternalUrl(
+-          "https://dl.koodoreader.com/websites/google-picker.html?access_token=" +
+-            pickerUtil.remote.config.access_token
+-        );
+-        const { ipcRenderer } = window.require("electron");
++        openExternalUrl("https://dl.koodoreader.com/websites/google-picker.html?access_token=" + pickerUtil.remote.config.access_token);
++        const {
++          ipcRenderer
++        } = window.require("electron");
+         ipcRenderer.once("picker-finished", async (event: any, config: any) => {
+           if (config && config.action === "picked" && config.docs) {
+             for (const file of config.docs) {
+@@ -338,272 +288,85 @@ class ImportDialog extends React.Component<
+   handleImportGoogleFile = async (googleFile: any) => {
+     try {
+       // 检查文件格式
+-      const fileExtension =
+-        "." + googleFile.name.split(".").pop()?.toLowerCase();
++      const fileExtension = "." + googleFile.name.split(".").pop()?.toLowerCase();
+       if (!supportedFormats.includes(fileExtension)) {
+-        toast.error(
+-          this.props.t("Unsupported file format") + ": " + fileExtension
+-        );
++        toast.error(this.props.t("Unsupported file format") + ": " + fileExtension);
+         return;
+       }
+-
+       toast.loading(this.props.t("Downloading") + ": " + googleFile.name, {
+-        id: "google-download-" + googleFile.id,
++        id: "google-download-" + googleFile.id
+       });
+ 
+       // 下载文件
+-      const arrayBuffer = await this.googlePickerUtil.downloadFile(
+-        googleFile.id
+-      );
++      const arrayBuffer = await this.googlePickerUtil.downloadFile(googleFile.id);
+       const blob = new Blob([arrayBuffer]);
+       const file = new File([blob], googleFile.name);
+-
+       toast.dismiss("google-download-" + googleFile.id);
+-
+       await this.props.importBookFunc(file);
+     } catch (error) {
+-      toast.error(
+-        "Error importing Google file: " +
+-          (error instanceof Error ? error.message : String(error)),
+-        {
+-          id: "google-download-" + googleFile.id,
+-        }
+-      );
++      toast.error("Error importing Google file: " + (error instanceof Error ? error.message : String(error)), {
++        id: "google-download-" + googleFile.id
++      });
+       console.error("Error importing Google file:", error);
+       toast.error(this.props.t("Failed to import") + ": " + googleFile.name);
+     }
+   };
++  selectDrive = async (value: string) => {
++    const item = driveList.find(item => item.value === value);
++    if (!item) return;
++    if (item.isPro && !this.props.isAuthed) throw new Error(this.props.t("Please upgrade to Pro to use this feature"));
++    if (!this.props.dataSourceList.includes(value)) {
++      this.props.handleSetting(true);
++      this.props.handleSettingMode("sync");
++      this.props.handleSettingDrive(value);
++      if (["dropbox", "yandex", "yiyiwu", "dubox", "google", "boxnet", "pcloud", "adrive", "microsoft_exp", "microsoft"].includes(value)) {
++        openInBrowser(new SyncUtil(value, {}).getAuthUrl(getServerRegion() === "china" && ["microsoft", "microsoft_exp", "dubox", "yiyiwu", "adrive"].includes(value) ? KookitConfig.ThirdpartyConfig.cnCallbackUrl : KookitConfig.ThirdpartyConfig.callbackUrl));
++      }
++      throw new Error("请先完成此数据源的授权与配置，再重试导入。");
++    }
++    if (value === "google") {
++      await this.handleGooglePicker();
++      return;
++    }
++    this.setState({
++      currentDrive: value,
++      currentPath: "",
++      selectedFileList: [],
++      currentFileList: []
++    });
++    await this.listFolder(value, "");
++  };
+   render() {
+-    return (
+-      <div
+-        className="backup-page-container"
+-        style={{ height: "450px", top: "calc(50% - 225px)" }}
+-      >
+-        <div className="backup-dialog-title">
+-          <Trans>From cloud storage</Trans>
+-        </div>
+-        <div className="import-dialog-option">
+-          {this.state.currentDrive === "" && (
+-            <>
+-              {driveList
+-                .filter(
+-                  (item) =>
+-                    !item.scoped &&
+-                    item.support.includes(isElectron ? "desktop" : "browser")
+-                )
+-                .map((item) => (
+-                  <div
+-                    key={item.value}
+-                    className={`cloud-drive-item `}
+-                    onClick={() => {
+-                      if (item.isPro && !this.props.isAuthed) {
+-                        toast(
+-                          this.props.t(
+-                            "Please upgrade to Pro to use this feature"
+-                          )
+-                        );
+-                        this.props.handleSetting(true);
+-                        this.props.handleSettingMode("account");
+-                        return;
+-                      }
+-
+-                      if (!this.props.dataSourceList.includes(item.value)) {
+-                        this.props.handleSetting(true);
+-                        this.props.handleSettingMode("sync");
+-                        this.props.handleSettingDrive(item.value);
+-                        let settingDrive = item.value;
+-                        if (
+-                          settingDrive === "dropbox" ||
+-                          settingDrive === "yandex" ||
+-                          settingDrive === "yiyiwu" ||
+-                          settingDrive === "dubox" ||
+-                          settingDrive === "google" ||
+-                          settingDrive === "boxnet" ||
+-                          settingDrive === "pcloud" ||
+-                          settingDrive === "adrive" ||
+-                          settingDrive === "microsoft_exp" ||
+-                          settingDrive === "microsoft"
+-                        ) {
+-                          openInBrowser(
+-                            new SyncUtil(settingDrive, {}).getAuthUrl(
+-                              getServerRegion() === "china" &&
+-                                (settingDrive === "microsoft" ||
+-                                  settingDrive === "microsoft_exp" ||
+-                                  settingDrive === "dubox" ||
+-                                  settingDrive === "yiyiwu" ||
+-                                  settingDrive === "adrive")
+-                                ? KookitConfig.ThirdpartyConfig.cnCallbackUrl
+-                                : KookitConfig.ThirdpartyConfig.callbackUrl
+-                            )
+-                          );
+-                        }
+-                        return;
+-                      }
+-                      if (item.value === "google") {
+-                        this.handleGooglePicker();
+-                        return;
+-                      }
+-                      this.setState({
+-                        currentDrive: item.value,
+-                        currentPath: "",
+-                      });
+-
+-                      this.listFolder(item.value, "");
+-                    }}
+-                  >
+-                    <span className="cloud-drive-label">
+-                      {this.props.t(item.label) + (item.isPro ? " (Pro)" : "")}
+-                    </span>
+-                    <span className="icon-dropdown import-dialog-more-file"></span>
+-                  </div>
+-                ))}
+-            </>
+-          )}
+-          {this.state.currentDrive !== "" &&
+-            this.state.currentFileList.length > 0 &&
+-            this.state.currentFileList.map((item, index) => (
+-              <div key={index} className={`cloud-drive-item `}>
+-                <span
+-                  className="cloud-drive-label"
+-                  onClick={async () => {
+-                    this.handleClickItem(item);
+-                  }}
+-                >
+-                  {item.name}
+-                </span>
+-                {item.size > 0 && item.type === "file" && (
+-                  <span
+-                    className="cloud-drive-label"
+-                    style={{ maxWidth: "80px" }}
+-                  >
+-                    {(item.size / (1024 * 1024)).toFixed(2)} MB
+-                  </span>
+-                )}
+-
+-                {item.type === "folder" && (
+-                  <span
+-                    className="import-dialog-folder-button"
+-                    onClick={() => {
+-                      //list all files in the folder and its subfolder
+-                      this.listAllFilesRecursively(item.name);
+-                    }}
+-                  >
+-                    <span
+-                      data-tooltip-id="my-tooltip"
+-                      data-tooltip-content={this.props.t("Import folder")}
+-                    >
+-                      <span className="icon-import import-dialog-folder-icon"></span>
+-                    </span>
+-                  </span>
+-                )}
+-                {item.type === "folder" ? (
+-                  <span
+-                    className="icon-dropdown import-dialog-more-file"
+-                    onClick={async () => {
+-                      this.handleClickItem(item);
+-                    }}
+-                  ></span>
+-                ) : this.state.selectedFileList
+-                    .map((item) => item.path)
+-                    .includes(this.state.currentPath + "/" + item.name) ? (
+-                  <span
+-                    className="icon-check import-dialog-check-file"
+-                    style={{ fontWeight: "bold" }}
+-                    onClick={() => {
+-                      this.setState({
+-                        selectedFileList: this.state.selectedFileList.filter(
+-                          (file) =>
+-                            file.path !==
+-                            this.state.currentPath + "/" + item.name
+-                        ),
+-                      });
+-                    }}
+-                  ></span>
+-                ) : (
+-                  <span
+-                    className="icon-add import-dialog-more-file"
+-                    onClick={() => {
+-                      this.setState({
+-                        selectedFileList: [
+-                          ...this.state.selectedFileList,
+-                          {
+-                            ...item,
+-                            path: this.state.currentPath + "/" + item.name,
+-                          },
+-                        ],
+-                      });
+-                    }}
+-                  ></span>
+-                )}
+-              </div>
+-            ))}
+-          {this.state.currentDrive !== "" &&
+-            this.state.currentFileList.length === 0 &&
+-            this.state.isWaitList && (
+-              <div className="loading-animation" style={{ height: "100%" }}>
+-                <div className="loader"></div>
+-              </div>
+-            )}
+-          {this.state.currentDrive !== "" &&
+-            this.state.currentFileList.length === 0 &&
+-            !this.state.isWaitList && (
+-              <div className="loading-animation" style={{ height: "100%" }}>
+-                {this.props.t("Empty")}
+-              </div>
+-            )}
+-        </div>
+-        <div
+-          className="import-dialog-back-button"
+-          style={{ left: "20px", color: "rgb(231, 69, 69)" }}
+-          onClick={async () => {
+-            if (this.state.selectedFileList.length === 0) {
+-              toast.error(this.props.t("No file selected"));
+-              return;
+-            }
+-            for (let i = 0; i < this.state.selectedFileList.length; i++) {
+-              let fileInfo = this.state.selectedFileList[i];
+-
+-              await this.handleImportBook(fileInfo);
+-            }
+-            this.setState({
+-              selectedFileList: [],
+-            });
+-          }}
+-        >
+-          {this.props.t("Import") +
+-            " (" +
+-            this.state.selectedFileList.length +
+-            ")"}
+-        </div>
+-        <div
+-          className="import-dialog-back-button"
+-          onClick={async () => {
+-            if (this.state.currentPath === "") {
+-              this.setState({ currentDrive: "", currentFileList: [] });
+-              return;
+-            }
+-            let parentPath = this.state.currentPath
+-              .split("/")
+-              .slice(0, -1)
+-              .join("/");
+-            this.setState({ currentPath: parentPath });
+-            this.listFolder(this.state.currentDrive, parentPath);
+-          }}
+-        >
+-          {this.props.t("Back to parent")}
+-        </div>
+-
+-        <div
+-          className="backup-page-close-icon"
+-          onClick={() => {
+-            this.handleClose();
+-          }}
+-        >
+-          <span className="icon-close backup-close-icon"></span>
+-        </div>
+-      </div>
+-    );
++    return <CloudImportPanel drive={this.state.currentDrive} path={this.state.currentPath} sources={driveList.filter(item => !item.scoped && item.support.includes(isElectron ? "desktop" : "browser")).map(item => ({
++      value: item.value,
++      label: this.props.t(item.label) + (item.isPro ? " (Pro)" : "")
++    }))} files={this.state.currentFileList.map(item => ({
++      ...item,
++      path: this.state.currentPath + "/" + item.name
++    }))} selected={this.state.selectedFileList} loading={this.state.isWaitList} onRetry={() => this.listFolder(this.state.currentDrive, this.state.currentPath)} onClose={this.handleClose} onSource={this.selectDrive} onOpen={this.handleClickItem} onFolder={item => this.listAllFilesRecursively(item.name)} onToggle={item => this.setState(state => ({
++      selectedFileList: state.selectedFileList.some(file => file.path === item.path) ? state.selectedFileList.filter(file => file.path !== item.path) : [...state.selectedFileList, item]
++    }))} onBack={async () => {
++      if (!this.state.currentPath) {
++        this.setState({
++          currentDrive: "",
++          currentFileList: [],
++          selectedFileList: []
++        });
++        return;
++      }
++      const parent = this.state.currentPath.split("/").slice(0, -1).join("/");
++      this.setState({
++        currentPath: parent
++      });
++      await this.listFolder(this.state.currentDrive, parent);
++    }} onImport={async () => {
++      for (const file of [...this.state.selectedFileList]) {
++        await this.handleImportBook(file);
++        this.setState(state => ({
++          selectedFileList: state.selectedFileList.filter(item => item.path !== file.path)
++        }));
++      }
++    }} />;
+   }
+ }
+-
+ export default ImportDialog;
+diff --git a/src/components/dialogs/opdsDialog/component.tsx b/src/components/dialogs/opdsDialog/component.tsx
+index e7b88da..55e2b5f 100644
+--- a/src/components/dialogs/opdsDialog/component.tsx
++++ b/src/components/dialogs/opdsDialog/component.tsx
+@@ -1,36 +1,25 @@
+ import React from "react";
+-import "./opdsDialog.css";
++import { OpdsImportPanel } from "../../../reader-ui/library/OpdsImportPanel";
++import taskCss from "../../../reader-ui/library/LibraryTasks.module.css";
+ import { Trans } from "react-i18next";
+ import toast from "react-hot-toast";
+ import CryptoJS from "crypto-js";
+ import { ConfigService } from "../../../assets/lib/kookit-extra-browser.min";
+-import {
+-  OPDSCatalog,
+-  OPDSEntry,
+-  OPDSFeed,
+-  OPDSLink,
+-  OPDSDialogProps,
+-  OPDSDialogState,
+-} from "./interface";
++import { OPDSCatalog, OPDSEntry, OPDSFeed, OPDSLink, OPDSDialogProps, OPDSDialogState } from "./interface";
+ import { supportedFormats } from "../../../utils/common";
+-
+-const BUILT_IN_CATALOGS: OPDSCatalog[] = [
+-  {
+-    id: "project-gutenberg",
+-    title: "Project Gutenberg",
+-    url: "https://www.gutenberg.org/ebooks.opds/",
+-    isBuiltIn: true,
+-    isElectronicOnly: false,
+-  },
+-  {
+-    id: "manybooks",
+-    title: "ManyBooks",
+-    url: "https://manybooks.net/opds/index.php",
+-    isBuiltIn: true,
+-    isElectronicOnly: true,
+-  },
+-];
+-
++const BUILT_IN_CATALOGS: OPDSCatalog[] = [{
++  id: "project-gutenberg",
++  title: "Project Gutenberg",
++  url: "https://www.gutenberg.org/ebooks.opds/",
++  isBuiltIn: true,
++  isElectronicOnly: false
++}, {
++  id: "manybooks",
++  title: "ManyBooks",
++  url: "https://manybooks.net/opds/index.php",
++  isBuiltIn: true,
++  isElectronicOnly: true
++}];
+ const DOWNLOAD_TYPES: Record<string, string> = {
+   "application/epub+zip": "epub",
+   "application/pdf": "pdf",
+@@ -39,58 +28,36 @@ const DOWNLOAD_TYPES: Record<string, string> = {
+   "application/x-cbr": "cbr",
+   "text/html": "html",
+   "application/fb2+zip": "fb2",
+-  "application/fb2": "fb2",
++  "application/fb2": "fb2"
+ };
+-
+-const ACQUISITION_RELS = [
+-  "http://opds-spec.org/acquisition",
+-  "http://opds-spec.org/acquisition/open-access",
+-  "http://opds-spec.org/acquisition/buy",
+-  "http://opds-spec.org/acquisition/borrow",
+-  "http://opds-spec.org/acquisition/sample",
+-];
+-
++const ACQUISITION_RELS = ["http://opds-spec.org/acquisition", "http://opds-spec.org/acquisition/open-access", "http://opds-spec.org/acquisition/buy", "http://opds-spec.org/acquisition/borrow", "http://opds-spec.org/acquisition/sample"];
+ function encodeBasicAuth(username: string, password: string): string {
+   return btoa(unescape(encodeURIComponent(`${username}:${password}`)));
+ }
+-
+-function getBaseRequestHeaders(
+-  extraHeaders: Record<string, string> = {}
+-): Record<string, string> {
++function getBaseRequestHeaders(extraHeaders: Record<string, string> = {}): Record<string, string> {
+   return {
+     Accept: "application/atom+xml, application/xml, text/html, text/xml, */*",
+-    ...extraHeaders,
++    ...extraHeaders
+   };
+ }
+-
+-function getBasicAuthHeader(
+-  catalog?: Pick<OPDSCatalog, "username" | "password"> | null
+-): string {
++function getBasicAuthHeader(catalog?: Pick<OPDSCatalog, "username" | "password"> | null): string {
+   if (!catalog?.username && !catalog?.password) return "";
+   return `Basic ${encodeBasicAuth(catalog?.username || "", catalog?.password || "")}`;
+ }
+-
+ function randomString(): string {
+   return Math.random().toString(36).slice(2, 12);
+ }
+-
+ function parseDigestChallenge(header: string): Record<string, string> {
+   const digestPart = header.replace(/^Digest\s+/i, "");
+   const result: Record<string, string> = {};
+   const pattern = /([a-z0-9_-]+)=("([^"]*)"|([^,\s]+))/gi;
+   let match: RegExpExecArray | null = null;
+-  while ((match = pattern.exec(digestPart))) {
++  while (match = pattern.exec(digestPart)) {
+     result[match[1]] = match[3] || match[4] || "";
+   }
+   return result;
+ }
+-
+-function buildDigestAuthHeader(
+-  url: string,
+-  method: string,
+-  catalog: Pick<OPDSCatalog, "username" | "password">,
+-  challengeHeader: string
+-): string {
++function buildDigestAuthHeader(url: string, method: string, catalog: Pick<OPDSCatalog, "username" | "password">, challengeHeader: string): string {
+   const challenge = parseDigestChallenge(challengeHeader);
+   const username = catalog.username || "";
+   const password = catalog.password || "";
+@@ -99,31 +66,18 @@ function buildDigestAuthHeader(
+   const realm = challenge.realm || "";
+   const nonce = challenge.nonce || "";
+   const algorithm = (challenge.algorithm || "MD5").toUpperCase();
+-  const qopList = (challenge.qop || "")
+-    .split(",")
+-    .map((item) => item.trim())
+-    .filter(Boolean);
++  const qopList = (challenge.qop || "").split(",").map(item => item.trim()).filter(Boolean);
+   const qop = qopList.includes("auth") ? "auth" : qopList[0] || "";
+   const nc = "00000001";
+   const cnonce = randomString();
+   const hash = (value: string) => CryptoJS.MD5(value.trim()).toString();
+-
+   let ha1 = hash(`${username}:${realm}:${password}`);
+   if (algorithm === "MD5-SESS") {
+     ha1 = hash(`${ha1}:${nonce}:${cnonce}`);
+   }
+   const ha2 = hash(`${method.toUpperCase()}:${uri}`);
+-  const response = qop
+-    ? hash(`${ha1}:${nonce}:${nc}:${cnonce}:${qop}:${ha2}`)
+-    : hash(`${ha1}:${nonce}:${ha2}`);
+-
+-  const parts = [
+-    `Digest username="${username}"`,
+-    `realm="${realm}"`,
+-    `nonce="${nonce}"`,
+-    `uri="${uri}"`,
+-    `response="${response}"`,
+-  ];
++  const response = qop ? hash(`${ha1}:${nonce}:${nc}:${cnonce}:${qop}:${ha2}`) : hash(`${ha1}:${nonce}:${ha2}`);
++  const parts = [`Digest username="${username}"`, `realm="${realm}"`, `nonce="${nonce}"`, `uri="${uri}"`, `response="${response}"`];
+   if (challenge.opaque) {
+     parts.push(`opaque="${challenge.opaque}"`);
+   }
+@@ -137,61 +91,39 @@ function buildDigestAuthHeader(
+   }
+   return parts.join(", ");
+ }
+-
+-async function fetchWithCatalogAuth(
+-  url: string,
+-  init: RequestInit = {},
+-  catalog?: Pick<OPDSCatalog, "username" | "password"> | null
+-): Promise<Response> {
++async function fetchWithCatalogAuth(url: string, init: RequestInit = {}, catalog?: Pick<OPDSCatalog, "username" | "password"> | null): Promise<Response> {
+   const method = init.method || "GET";
+   const baseHeaders = {
+-    ...getBaseRequestHeaders(init.headers as Record<string, string>),
++    ...getBaseRequestHeaders((init.headers as Record<string, string>))
+   };
+   const firstResponse = await fetch(url, {
+     ...init,
+     method,
+-    headers: baseHeaders,
++    headers: baseHeaders
+   });
+-  if (
+-    firstResponse.status !== 401 ||
+-    !catalog ||
+-    (!catalog.username && !catalog.password)
+-  ) {
++  if (firstResponse.status !== 401 || !catalog || !catalog.username && !catalog.password) {
+     return firstResponse;
+   }
+-
+   const challengeHeader = firstResponse.headers.get("www-authenticate") || "";
+   let authorization = "";
+   if (/^Digest\s+/i.test(challengeHeader)) {
+-    authorization = buildDigestAuthHeader(
+-      url,
+-      method,
+-      catalog,
+-      challengeHeader
+-    );
++    authorization = buildDigestAuthHeader(url, method, catalog, challengeHeader);
+   } else if (/^Basic\s+/i.test(challengeHeader)) {
+     authorization = getBasicAuthHeader(catalog);
+   } else if (challengeHeader.toLowerCase().includes("digest")) {
+-    authorization = buildDigestAuthHeader(
+-      url,
+-      method,
+-      catalog,
+-      challengeHeader
+-    );
++    authorization = buildDigestAuthHeader(url, method, catalog, challengeHeader);
+   } else {
+     authorization = getBasicAuthHeader(catalog);
+   }
+-
+   return fetch(url, {
+     ...init,
+     method,
+     headers: {
+       ...baseHeaders,
+-      Authorization: authorization,
+-    },
++      Authorization: authorization
++    }
+   });
+ }
+-
+ function resolveUrl(href: string, baseUrl: string): string {
+   if (!href) return "";
+   try {
+@@ -203,138 +135,70 @@ function resolveUrl(href: string, baseUrl: string): string {
+ 
+ // Query Dublin Core elements across dc: and dcterms: namespaces
+ function getDC(entry: Element, localName: string): string {
+-  return (
+-    entry.getElementsByTagNameNS(
+-      "http://purl.org/dc/elements/1.1/",
+-      localName
+-    )[0]?.textContent ||
+-    entry.getElementsByTagNameNS("http://purl.org/dc/terms/", localName)[0]
+-      ?.textContent ||
+-    ""
+-  );
++  return entry.getElementsByTagNameNS("http://purl.org/dc/elements/1.1/", localName)[0]?.textContent || entry.getElementsByTagNameNS("http://purl.org/dc/terms/", localName)[0]?.textContent || "";
+ }
+-
+ function parseOPDSFeed(xmlText: string, feedUrl: string): OPDSFeed {
+   const parser = new DOMParser();
+   const doc = parser.parseFromString(xmlText, "application/xml");
+   if (doc.querySelector("parsererror")) {
+     throw new Error("Invalid XML response");
+   }
+-
+-  const feedTitle =
+-    doc.querySelector("feed > title")?.textContent ||
+-    doc.querySelector("title")?.textContent ||
+-    "";
+-
+-  const feedLinks: OPDSLink[] = Array.from(
+-    doc.querySelectorAll("feed > link")
+-  ).map((link) => ({
++  const feedTitle = doc.querySelector("feed > title")?.textContent || doc.querySelector("title")?.textContent || "";
++  const feedLinks: OPDSLink[] = Array.from(doc.querySelectorAll("feed > link")).map(link => ({
+     href: resolveUrl(link.getAttribute("href") || "", feedUrl),
+     type: link.getAttribute("type") || "",
+     rel: link.getAttribute("rel") || "",
+-    title: link.getAttribute("title") || undefined,
++    title: link.getAttribute("title") || undefined
+   }));
+-
+   let searchTemplate = "";
+-  const searchLink = feedLinks.find(
+-    (l) =>
+-      l.rel === "search" ||
+-      l.type?.includes("opensearch") ||
+-      l.type?.includes("application/opensearchdescription")
+-  );
++  const searchLink = feedLinks.find(l => l.rel === "search" || l.type?.includes("opensearch") || l.type?.includes("application/opensearchdescription"));
+   if (searchLink) searchTemplate = searchLink.href;
+-
+-  const entries: OPDSEntry[] = Array.from(doc.querySelectorAll("entry")).map(
+-    (entry) => {
+-      const entryLinks: OPDSLink[] = Array.from(
+-        entry.querySelectorAll("link")
+-      ).map((link) => ({
+-        href: resolveUrl(link.getAttribute("href") || "", feedUrl),
+-        type: link.getAttribute("type") || "",
+-        rel: link.getAttribute("rel") || "",
+-        title: link.getAttribute("title") || undefined,
+-      }));
+-
+-      const hasAcquisitionLink = entryLinks.some((l) =>
+-        ACQUISITION_RELS.some((rel) => l.rel === rel)
+-      );
+-      const hasSupportedDownload = entryLinks.some(
+-        (l) =>
+-          ACQUISITION_RELS.some((rel) => l.rel === rel) &&
+-          supportedFormats.includes("." + (DOWNLOAD_TYPES[l.type] || ""))
+-      );
+-      const hasNavigationLink = entryLinks.some(
+-        (l) =>
+-          l.type?.includes("application/atom+xml") ||
+-          l.type?.includes("text/html") ||
+-          l.rel === "subsection" ||
+-          l.rel === "related"
+-      );
+-      const isNavigation =
+-        hasNavigationLink && !hasAcquisitionLink && !hasSupportedDownload;
+-
+-      const coverLink = entryLinks.find(
+-        (l) =>
+-          l.rel === "http://opds-spec.org/image" ||
+-          l.rel === "http://opds-spec.org/cover"
+-      );
+-      const thumbnailLink =
+-        entryLinks.find(
+-          (l) =>
+-            l.rel === "http://opds-spec.org/image/thumbnail" ||
+-            l.rel === "http://opds-spec.org/thumbnail"
+-        ) || coverLink;
+-
+-      const authors = Array.from(entry.querySelectorAll("author"))
+-        .map((a) => a.querySelector("name")?.textContent || "")
+-        .filter(Boolean);
+-
+-      const categories = Array.from(entry.querySelectorAll("category"))
+-        .map((c) => c.getAttribute("label") || c.getAttribute("term") || "")
+-        .filter(Boolean);
+-
+-      return {
+-        id: entry.querySelector("id")?.textContent || "",
+-        title: entry.querySelector("title")?.textContent || "",
+-        authors,
+-        summary:
+-          entry.querySelector("summary")?.textContent ||
+-          entry.querySelector("content")?.textContent ||
+-          "",
+-        coverUrl: coverLink?.href || "",
+-        thumbnailUrl: thumbnailLink?.href || "",
+-        links: entryLinks,
+-        updated: entry.querySelector("updated")?.textContent || "",
+-        isNavigation,
+-        publisher: getDC(entry, "publisher"),
+-        language: getDC(entry, "language"),
+-        pubDate: getDC(entry, "date") || getDC(entry, "issued"),
+-        rights: getDC(entry, "rights"),
+-        categories,
+-      };
+-    }
+-  );
+-
++  const entries: OPDSEntry[] = Array.from(doc.querySelectorAll("entry")).map(entry => {
++    const entryLinks: OPDSLink[] = Array.from(entry.querySelectorAll("link")).map(link => ({
++      href: resolveUrl(link.getAttribute("href") || "", feedUrl),
++      type: link.getAttribute("type") || "",
++      rel: link.getAttribute("rel") || "",
++      title: link.getAttribute("title") || undefined
++    }));
++    const hasAcquisitionLink = entryLinks.some(l => ACQUISITION_RELS.some(rel => l.rel === rel));
++    const hasSupportedDownload = entryLinks.some(l => ACQUISITION_RELS.some(rel => l.rel === rel) && supportedFormats.includes("." + (DOWNLOAD_TYPES[l.type] || "")));
++    const hasNavigationLink = entryLinks.some(l => l.type?.includes("application/atom+xml") || l.type?.includes("text/html") || l.rel === "subsection" || l.rel === "related");
++    const isNavigation = hasNavigationLink && !hasAcquisitionLink && !hasSupportedDownload;
++    const coverLink = entryLinks.find(l => l.rel === "http://opds-spec.org/image" || l.rel === "http://opds-spec.org/cover");
++    const thumbnailLink = entryLinks.find(l => l.rel === "http://opds-spec.org/image/thumbnail" || l.rel === "http://opds-spec.org/thumbnail") || coverLink;
++    const authors = Array.from(entry.querySelectorAll("author")).map(a => a.querySelector("name")?.textContent || "").filter(Boolean);
++    const categories = Array.from(entry.querySelectorAll("category")).map(c => c.getAttribute("label") || c.getAttribute("term") || "").filter(Boolean);
++    return {
++      id: entry.querySelector("id")?.textContent || "",
++      title: entry.querySelector("title")?.textContent || "",
++      authors,
++      summary: entry.querySelector("summary")?.textContent || entry.querySelector("content")?.textContent || "",
++      coverUrl: coverLink?.href || "",
++      thumbnailUrl: thumbnailLink?.href || "",
++      links: entryLinks,
++      updated: entry.querySelector("updated")?.textContent || "",
++      isNavigation,
++      publisher: getDC(entry, "publisher"),
++      language: getDC(entry, "language"),
++      pubDate: getDC(entry, "date") || getDC(entry, "issued"),
++      rights: getDC(entry, "rights"),
++      categories
++    };
++  });
+   return {
+     title: feedTitle,
+     url: feedUrl,
+     entries,
+     links: feedLinks,
+-    searchTemplate,
++    searchTemplate
+   };
+ }
+-
+-async function fetchOPDSFeed(
+-  url: string,
+-  catalog?: Pick<OPDSCatalog, "username" | "password"> | null
+-): Promise<OPDSFeed> {
++async function fetchOPDSFeed(url: string, catalog?: Pick<OPDSCatalog, "username" | "password"> | null): Promise<OPDSFeed> {
+   const response = await fetchWithCatalogAuth(url, {}, catalog);
+-  if (!response.ok)
+-    throw new Error(`HTTP ${response.status}: ${response.statusText}`);
++  if (!response.ok) throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+   const text = await response.text();
+   return parseOPDSFeed(text, url);
+ }
+-
+ interface AuthenticatedImageProps {
+   src: string;
+   alt: string;
+@@ -342,59 +206,50 @@ interface AuthenticatedImageProps {
+   catalogAuth?: Pick<OPDSCatalog, "username" | "password"> | null;
+   onError?: () => void;
+ }
+-
+ interface AuthenticatedImageState {
+   blobUrl: string;
+   isFailed: boolean;
+ }
+-
+-class AuthenticatedImage extends React.PureComponent<
+-  AuthenticatedImageProps,
+-  AuthenticatedImageState
+-> {
++class AuthenticatedImage extends React.PureComponent<AuthenticatedImageProps, AuthenticatedImageState> {
+   private currentBlobUrl = "";
+-
+   constructor(props: AuthenticatedImageProps) {
+     super(props);
+     this.state = {
+       blobUrl: "",
+-      isFailed: false,
++      isFailed: false
+     };
+   }
+-
+   componentDidMount() {
+     this.loadImage();
+   }
+-
+   componentDidUpdate(prevProps: AuthenticatedImageProps) {
+-    if (
+-      prevProps.src !== this.props.src ||
+-      prevProps.catalogAuth?.username !== this.props.catalogAuth?.username ||
+-      prevProps.catalogAuth?.password !== this.props.catalogAuth?.password
+-    ) {
++    if (prevProps.src !== this.props.src || prevProps.catalogAuth?.username !== this.props.catalogAuth?.username || prevProps.catalogAuth?.password !== this.props.catalogAuth?.password) {
+       this.loadImage();
+     }
+   }
+-
+   componentWillUnmount() {
+     this.revokeBlobUrl();
+   }
+-
+   revokeBlobUrl() {
+     if (this.currentBlobUrl) {
+       URL.revokeObjectURL(this.currentBlobUrl);
+       this.currentBlobUrl = "";
+     }
+   }
+-
+   async loadImage() {
+-    const { src, catalogAuth, onError } = this.props;
++    const {
++      src,
++      catalogAuth,
++      onError
++    } = this.props;
+     if (!src) {
+       this.revokeBlobUrl();
+-      this.setState({ blobUrl: "", isFailed: true });
++      this.setState({
++        blobUrl: "",
++        isFailed: true
++      });
+       return;
+     }
+-
+     try {
+       const response = await fetchWithCatalogAuth(src, {}, catalogAuth);
+       if (!response.ok) {
+@@ -404,22 +259,32 @@ class AuthenticatedImage extends React.PureComponent<
+       this.revokeBlobUrl();
+       const blobUrl = URL.createObjectURL(blob);
+       this.currentBlobUrl = blobUrl;
+-      this.setState({ blobUrl, isFailed: false });
++      this.setState({
++        blobUrl,
++        isFailed: false
++      });
+     } catch {
+       this.revokeBlobUrl();
+-      this.setState({ blobUrl: "", isFailed: true });
++      this.setState({
++        blobUrl: "",
++        isFailed: true
++      });
+       onError?.();
+     }
+   }
+-
+   render() {
+-    const { alt, className } = this.props;
+-    const { blobUrl, isFailed } = this.state;
++    const {
++      alt,
++      className
++    } = this.props;
++    const {
++      blobUrl,
++      isFailed
++    } = this.state;
+     if (!blobUrl || isFailed) return null;
+     return <img src={blobUrl} alt={alt} className={className} />;
+   }
+ }
+-
+ class OPDSDialog extends React.Component<OPDSDialogProps, OPDSDialogState> {
+   constructor(props: OPDSDialogProps) {
+     super(props);
+@@ -438,87 +303,101 @@ class OPDSDialog extends React.Component<OPDSDialogProps, OPDSDialogState> {
+       newCatalogTitle: "",
+       newCatalogUsername: "",
+       newCatalogPassword: "",
+-      isTesting: false,
++      isTesting: false
+     };
+   }
+-
+   loadUserCatalogs(): OPDSCatalog[] {
+     try {
+       const catalogMap = ConfigService.getAllObjectConfig("opdsCatalogs") || {};
+-      const catalogList =
+-        ConfigService.getAllListConfig("opdsCatalogList") || [];
+-      return catalogList
+-        .map((id: string) => catalogMap[id])
+-        .filter(Boolean) as OPDSCatalog[];
++      const catalogList = ConfigService.getAllListConfig("opdsCatalogList") || [];
++      return (catalogList.map((id: string) => catalogMap[id]).filter(Boolean) as OPDSCatalog[]);
+     } catch {
+       return [];
+     }
+   }
+-
+   handleClose = () => this.props.handleOPDSDialog(false);
+-
+   openCatalog = async (catalog: OPDSCatalog) => {
+     this.setState({
+       view: "feed",
+       isLoading: true,
+       error: "",
+-      feedStack: [{ url: catalog.url, title: catalog.title }],
++      feedStack: [{
++        url: catalog.url,
++        title: catalog.title
++      }],
+       currentCatalogAuth: {
+         username: catalog.username || "",
+-        password: catalog.password || "",
++        password: catalog.password || ""
+       },
+       currentFeed: null,
+-      searchQuery: "",
++      searchQuery: ""
+     });
+     try {
+       const feed = await fetchOPDSFeed(catalog.url, catalog);
+-      this.setState({ currentFeed: feed, isLoading: false });
++      this.setState({
++        currentFeed: feed,
++        isLoading: false
++      });
+     } catch (err) {
+       const msg = err instanceof Error ? err.message : String(err);
+-      this.setState({ isLoading: false, error: msg });
++      this.setState({
++        isLoading: false,
++        error: msg
++      });
+       toast.error(this.props.t("Failed to load catalog") + ": " + msg);
+     }
+   };
+-
+   navigateToEntry = async (entry: OPDSEntry) => {
+-    const { currentCatalogAuth } = this.state;
+-    const navLink = entry.links.find(
+-      (l) =>
+-        l.type?.includes("application/atom+xml") ||
+-        l.type?.includes("text/html") ||
+-        l.rel === "subsection" ||
+-        l.rel === "related"
+-    );
++    const {
++      currentCatalogAuth
++    } = this.state;
++    const navLink = entry.links.find(l => l.type?.includes("application/atom+xml") || l.type?.includes("text/html") || l.rel === "subsection" || l.rel === "related");
+     if (!navLink) return;
+-    this.setState((prev) => ({
++    this.setState(prev => ({
+       isLoading: true,
+       error: "",
+-      feedStack: [...prev.feedStack, { url: navLink.href, title: entry.title }],
+-      searchQuery: "",
++      feedStack: [...prev.feedStack, {
++        url: navLink.href,
++        title: entry.title
++      }],
++      searchQuery: ""
+     }));
+     try {
+       const feed = await fetchOPDSFeed(navLink.href, currentCatalogAuth);
+-      this.setState({ currentFeed: feed, isLoading: false });
++      this.setState({
++        currentFeed: feed,
++        isLoading: false
++      });
+     } catch (err) {
+       const msg = err instanceof Error ? err.message : String(err);
+-      this.setState((prev) => ({
++      this.setState(prev => ({
+         isLoading: false,
+         error: msg,
+-        feedStack: prev.feedStack.slice(0, -1),
++        feedStack: prev.feedStack.slice(0, -1)
+       }));
+       toast.error(this.props.t("Failed to load catalog") + ": " + msg);
+     }
+   };
+-
+   handleBack = () => {
+-    const { view, feedStack, currentCatalogAuth } = this.state;
++    const {
++      view,
++      feedStack,
++      currentCatalogAuth
++    } = this.state;
+     if (view === "detail") {
+-      this.setState({ view: "feed", selectedBook: null });
++      this.setState({
++        view: "feed",
++        selectedBook: null
++      });
+       return;
+     }
+     if (view === "feed") {
+       if (feedStack.length <= 1) {
+-        this.setState({ view: "catalog", currentFeed: null, feedStack: [] });
++        this.setState({
++          view: "catalog",
++          currentFeed: null,
++          feedStack: []
++        });
+         return;
+       }
+       const newStack = feedStack.slice(0, -1);
+@@ -527,107 +406,106 @@ class OPDSDialog extends React.Component<OPDSDialogProps, OPDSDialogState> {
+         isLoading: true,
+         error: "",
+         feedStack: newStack,
+-        searchQuery: "",
++        searchQuery: ""
+       });
+-      fetchOPDSFeed(parentUrl, currentCatalogAuth)
+-        .then((feed) => this.setState({ currentFeed: feed, isLoading: false }))
+-        .catch((err) => {
+-          const msg = err instanceof Error ? err.message : String(err);
+-          this.setState({ isLoading: false, error: msg });
++      fetchOPDSFeed(parentUrl, currentCatalogAuth).then(feed => this.setState({
++        currentFeed: feed,
++        isLoading: false
++      })).catch(err => {
++        const msg = err instanceof Error ? err.message : String(err);
++        this.setState({
++          isLoading: false,
++          error: msg
+         });
++      });
+     }
+   };
+-
+   handleSearch = async () => {
+-    const { currentFeed, searchQuery, currentCatalogAuth } = this.state;
++    const {
++      currentFeed,
++      searchQuery,
++      currentCatalogAuth
++    } = this.state;
+     if (!currentFeed?.searchTemplate || !searchQuery.trim()) return;
+     let searchUrl = currentFeed.searchTemplate;
+     if (!searchUrl.includes("searchTerms")) {
+       try {
+-        const resp = await fetchWithCatalogAuth(
+-          searchUrl,
+-          {},
+-          currentCatalogAuth
+-        );
++        const resp = await fetchWithCatalogAuth(searchUrl, {}, currentCatalogAuth);
+         const text = await resp.text();
+         const parser = new DOMParser();
+         const osDoc = parser.parseFromString(text, "application/xml");
+-        const urlEl = osDoc.querySelector(
+-          "Url[type*='atom'], Url[type*='opds']"
+-        );
++        const urlEl = osDoc.querySelector("Url[type*='atom'], Url[type*='opds']");
+         if (urlEl) searchUrl = urlEl.getAttribute("template") || searchUrl;
+       } catch {
+         // fallback to original
+       }
+     }
+-    let finalUrl = searchUrl
+-      .replace("{searchTerms}", encodeURIComponent(searchQuery.trim()))
+-      .replace("%7BsearchTerms%7D", encodeURIComponent(searchQuery.trim()));
++    let finalUrl = searchUrl.replace("{searchTerms}", encodeURIComponent(searchQuery.trim())).replace("%7BsearchTerms%7D", encodeURIComponent(searchQuery.trim()));
+     if (!finalUrl.startsWith("http")) {
+       const baseUrl = this.state.feedStack[0]?.url || currentFeed?.url || "";
+       if (baseUrl) {
+         finalUrl = new URL(finalUrl, baseUrl).href;
+       }
+     }
+-    this.setState({ isLoading: true, error: "" });
++    this.setState({
++      isLoading: true,
++      error: ""
++    });
+     try {
+       const feed = await fetchOPDSFeed(finalUrl, currentCatalogAuth);
+-      this.setState((prev) => ({
++      this.setState(prev => ({
+         currentFeed: {
+           ...feed,
+-          searchTemplate: prev.currentFeed?.searchTemplate || "",
++          searchTemplate: prev.currentFeed?.searchTemplate || ""
+         },
+-        feedStack: [
+-          ...prev.feedStack,
+-          { url: finalUrl, title: this.props.t("Search") + ": " + searchQuery },
+-        ],
++        feedStack: [...prev.feedStack, {
++          url: finalUrl,
++          title: this.props.t("Search") + ": " + searchQuery
++        }],
+         isLoading: false,
+-        searchQuery: "",
++        searchQuery: ""
+       }));
+     } catch (err) {
+       const msg = err instanceof Error ? err.message : String(err);
+       if (msg.includes("404")) {
+-        this.setState((prev) => ({
++        this.setState(prev => ({
+           currentFeed: {
+             title: this.props.t("Search") + ": " + searchQuery,
+             url: finalUrl,
+             entries: [],
+             links: [],
+-            searchTemplate: prev.currentFeed?.searchTemplate || "",
++            searchTemplate: prev.currentFeed?.searchTemplate || ""
+           },
+-          feedStack: [
+-            ...prev.feedStack,
+-            {
+-              url: finalUrl,
+-              title: this.props.t("Search") + ": " + searchQuery,
+-            },
+-          ],
++          feedStack: [...prev.feedStack, {
++            url: finalUrl,
++            title: this.props.t("Search") + ": " + searchQuery
++          }],
+           isLoading: false,
+-          searchQuery: "",
++          searchQuery: ""
+         }));
+       } else {
+-        this.setState({ isLoading: false, error: msg });
++        this.setState({
++          isLoading: false,
++          error: msg
++        });
+         toast.error(this.props.t("Search failed") + ": " + msg);
+       }
+     }
+   };
+-
+   handleDownloadBook = async (entry: OPDSEntry, link: OPDSLink) => {
+-    const { currentCatalogAuth } = this.state;
++    const {
++      currentCatalogAuth
++    } = this.state;
+     const ext = DOWNLOAD_TYPES[link.type] || link.href.split(".").pop() || "";
+     if (!supportedFormats.includes("." + ext)) {
+       toast.error(this.props.t("Unsupported file format") + ": " + link.type);
+       return;
+     }
+     toast.loading(this.props.t("Downloading") + ": " + entry.title, {
+-      id: "opds-download",
++      id: "opds-download"
+     });
+     try {
+-      const response = await fetchWithCatalogAuth(
+-        link.href,
+-        {},
+-        currentCatalogAuth
+-      );
++      const response = await fetchWithCatalogAuth(link.href, {}, currentCatalogAuth);
+       if (!response.ok) throw new Error(`HTTP ${response.status}`);
+       const arrayBuffer = await response.arrayBuffer();
+       const fileName = entry.title.replace(/[/\\?%*:|"<>]/g, "-") + "." + ext;
+@@ -637,17 +515,17 @@ class OPDSDialog extends React.Component<OPDSDialogProps, OPDSDialogState> {
+     } catch (err) {
+       const msg = err instanceof Error ? err.message : String(err);
+       toast.error(this.props.t("Import failed") + ": " + msg, {
+-        id: "opds-download",
++        id: "opds-download"
+       });
++      throw err;
+     }
+   };
+-
+   handleAddCatalog = () => {
+     const {
+       newCatalogUrl,
+       newCatalogTitle,
+       newCatalogUsername,
+-      newCatalogPassword,
++      newCatalogPassword
+     } = this.state;
+     if (!newCatalogUrl.trim()) {
+       toast.error(this.props.t("Please enter a valid URL"));
+@@ -659,7 +537,7 @@ class OPDSDialog extends React.Component<OPDSDialogProps, OPDSDialogState> {
+       title: newCatalogTitle.trim() || newCatalogUrl.trim(),
+       url: newCatalogUrl.trim(),
+       username: newCatalogUsername.trim(),
+-      password: newCatalogPassword,
++      password: newCatalogPassword
+     };
+     ConfigService.setObjectConfig(id, newCatalog, "opdsCatalogs");
+     ConfigService.setListConfig(id, "opdsCatalogList");
+@@ -670,556 +548,60 @@ class OPDSDialog extends React.Component<OPDSDialogProps, OPDSDialogState> {
+       newCatalogTitle: "",
+       newCatalogUsername: "",
+       newCatalogPassword: "",
+-      isTesting: false,
++      isTesting: false
+     });
+     toast.success(this.props.t("Added successfully"));
+   };
+-
+   handleTestCatalog = async () => {
+-    const { newCatalogUrl, newCatalogUsername, newCatalogPassword } =
+-      this.state;
++    const {
++      newCatalogUrl,
++      newCatalogUsername,
++      newCatalogPassword
++    } = this.state;
+     if (!newCatalogUrl.trim()) {
+       toast.error(this.props.t("Please enter a valid URL"));
+       return;
+     }
+-    this.setState({ isTesting: true });
++    this.setState({
++      isTesting: true
++    });
+     try {
+-      const auth =
+-        newCatalogUsername || newCatalogPassword
+-          ? { username: newCatalogUsername, password: newCatalogPassword }
+-          : null;
++      const auth = newCatalogUsername || newCatalogPassword ? {
++        username: newCatalogUsername,
++        password: newCatalogPassword
++      } : null;
+       await fetchOPDSFeed(newCatalogUrl.trim(), auth);
+       toast.success(this.props.t("Connection successful"));
+     } catch (err) {
+       const msg = err instanceof Error ? err.message : String(err);
+       toast.error(this.props.t("Connection failed") + ": " + msg);
++      throw err;
+     } finally {
+-      this.setState({ isTesting: false });
++      this.setState({
++        isTesting: false
++      });
+     }
+   };
+-
+   handleRemoveCatalog = (id: string) => {
+     ConfigService.deleteObjectConfig(id, "opdsCatalogs");
+     ConfigService.deleteListConfig(id, "opdsCatalogList");
+-    this.setState({ userCatalogs: this.loadUserCatalogs() });
++    this.setState({
++      userCatalogs: this.loadUserCatalogs()
++    });
+   };
+-
+   getDownloadLinks(entry: OPDSEntry): OPDSLink[] {
+-    return entry.links.filter(
+-      (l) =>
+-        ACQUISITION_RELS.some((rel) => l.rel === rel) &&
+-        (DOWNLOAD_TYPES[l.type] ||
+-          supportedFormats.includes(
+-            "." + l.href.split(".").pop()?.toLowerCase()
+-          ))
+-    );
++    return entry.links.filter(l => ACQUISITION_RELS.some(rel => l.rel === rel) && (DOWNLOAD_TYPES[l.type] || supportedFormats.includes("." + l.href.split(".").pop()?.toLowerCase())));
+   }
+-
+-  renderCatalogView() {
++  render() {
+     const {
+-      userCatalogs,
+-      isAddingCatalog,
+-      newCatalogUrl,
+-      newCatalogTitle,
+-      newCatalogUsername,
+-      newCatalogPassword,
+-      isTesting,
++      view,
++      selectedBook,
++      currentCatalogAuth
+     } = this.state;
+-
+-    return (
+-      <>
+-        {/* Add catalog */}
+-        {isAddingCatalog ? (
+-          <div className="opds-add-form">
+-            <input
+-              className="token-dialog-username-box"
+-              type="url"
+-              placeholder={this.props.t("OPDS Catalog URL")}
+-              value={newCatalogUrl}
+-              onChange={(e) => this.setState({ newCatalogUrl: e.target.value })}
+-              onKeyDown={(e) => e.key === "Enter" && this.handleAddCatalog()}
+-              autoFocus
+-            />
+-            <input
+-              className="token-dialog-username-box"
+-              type="text"
+-              placeholder={
+-                this.props.t("Catalog Name") +
+-                " (" +
+-                this.props.t("Optional") +
+-                ")"
+-              }
+-              value={newCatalogTitle}
+-              onChange={(e) =>
+-                this.setState({ newCatalogTitle: e.target.value })
+-              }
+-              onKeyDown={(e) => e.key === "Enter" && this.handleAddCatalog()}
+-            />
+-            <input
+-              className="token-dialog-username-box"
+-              type="text"
+-              placeholder={
+-                this.props.t("Username") + " (" + this.props.t("Optional") + ")"
+-              }
+-              value={newCatalogUsername}
+-              onChange={(e) =>
+-                this.setState({ newCatalogUsername: e.target.value })
+-              }
+-              onKeyDown={(e) => e.key === "Enter" && this.handleAddCatalog()}
+-            />
+-            <input
+-              className="token-dialog-username-box"
+-              type="password"
+-              placeholder={
+-                this.props.t("Password") + " (" + this.props.t("Optional") + ")"
+-              }
+-              value={newCatalogPassword}
+-              onChange={(e) =>
+-                this.setState({ newCatalogPassword: e.target.value })
+-              }
+-              onKeyDown={(e) => e.key === "Enter" && this.handleAddCatalog()}
+-            />
+-            <div
+-              style={{
+-                display: "flex",
+-                gap: "10px",
+-                justifyContent: "space-between",
+-                marginTop: "10px",
+-                paddingRight: "0px",
+-              }}
+-            >
+-              <span
+-                className="voice-add-confirm"
+-                style={{
+-                  position: "static",
+-                  fontSize: "14px",
+-                  marginRight: "10px",
+-                  opacity: isTesting ? 0.6 : 1,
+-                  pointerEvents: isTesting ? "none" : "auto",
+-                }}
+-                onClick={this.handleTestCatalog}
+-              >
+-                {isTesting ? <Trans>Testing...</Trans> : <Trans>Test</Trans>}
+-              </span>
+-
+-              <div
+-                style={{
+-                  display: "flex",
+-                  gap: "10px",
+-                  justifyContent: "flex-end",
+-                }}
+-              >
+-                <span
+-                  className="voice-add-cancel"
+-                  onClick={() =>
+-                    this.setState({
+-                      isAddingCatalog: false,
+-                      newCatalogUrl: "",
+-                      newCatalogTitle: "",
+-                      newCatalogUsername: "",
+-                      newCatalogPassword: "",
+-                      isTesting: false,
+-                    })
+-                  }
+-                >
+-                  <Trans>Cancel</Trans>
+-                </span>
+-
+-                <span
+-                  className="voice-add-confirm"
+-                  style={{ position: "static", fontSize: "14px" }}
+-                  onClick={this.handleAddCatalog}
+-                >
+-                  <Trans>Add</Trans>
+-                </span>
+-              </div>
+-            </div>
+-          </div>
+-        ) : null}
+-
+-        {/* User catalogs */}
+-        {userCatalogs.length > 0 ? (
+-          <>
+-            <div className="opds-section-label">
+-              <Trans>My OPDS Catalogs</Trans>
+-            </div>
+-            {userCatalogs.map((catalog) => (
+-              <div key={catalog.id} className="cloud-drive-item">
+-                <span
+-                  className="cloud-drive-label"
+-                  onClick={() => this.openCatalog(catalog)}
+-                >
+-                  {catalog.title}
+-                </span>
+-                <span
+-                  className="icon-trash import-dialog-folder-button"
+-                  style={{ fontSize: "13px", marginRight: "8px" }}
+-                  onClick={(e) => {
+-                    e.stopPropagation();
+-                    this.handleRemoveCatalog(catalog.id);
+-                  }}
+-                ></span>
+-                <span
+-                  className="icon-dropdown import-dialog-more-file"
+-                  onClick={() => this.openCatalog(catalog)}
+-                ></span>
+-              </div>
+-            ))}
+-          </>
+-        ) : (
+-          <div
+-            style={{
+-              textAlign: "center",
+-              opacity: 0.5,
+-              padding: "30px 0",
+-              fontSize: "14px",
+-            }}
+-          >
+-            <Trans>No OPDS added yet</Trans>
+-          </div>
+-        )}
+-      </>
+-    );
+-  }
+-
+-  renderFeedView() {
+-    const { currentFeed, isLoading, error, searchQuery, currentCatalogAuth } =
+-      this.state;
+-
+-    return (
+-      <>
+-        {/* Search bar */}
+-        {currentFeed?.searchTemplate && (
+-          <div className="opds-search-bar">
+-            <input
+-              className="header-search-box"
+-              type="text"
+-              placeholder={this.props.t("Search in catalog...")}
+-              value={searchQuery}
+-              onChange={(e) => this.setState({ searchQuery: e.target.value })}
+-              onKeyDown={(e) => e.key === "Enter" && this.handleSearch()}
+-            />
+-            <span
+-              className="header-search-text"
+-              style={{ marginRight: "15px", height: "40px", marginTop: "5px" }}
+-            >
+-              <span
+-                className="icon-search header-search-icon"
+-                onClick={this.handleSearch}
+-              ></span>
+-            </span>
+-          </div>
+-        )}
+-
+-        {isLoading && (
+-          <div
+-            className="loading-animation"
+-            style={{ height: "calc(100% - 50px)" }}
+-          >
+-            <div className="loader"></div>
+-          </div>
+-        )}
+-
+-        {error && !isLoading && (
+-          <div
+-            className="loading-animation"
+-            style={{
+-              height: "calc(100% - 50px)",
+-              fontSize: "13px",
+-              padding: "0 20px",
+-              textAlign: "center",
+-            }}
+-          >
+-            {error}
+-          </div>
+-        )}
+-
+-        {!isLoading &&
+-          !error &&
+-          currentFeed &&
+-          currentFeed.entries.length === 0 && (
+-            <div
+-              className="loading-animation"
+-              style={{ height: "calc(100% - 50px)" }}
+-            >
+-              <Trans>Empty</Trans>
+-            </div>
+-          )}
+-
+-        {!isLoading &&
+-          !error &&
+-          currentFeed &&
+-          currentFeed.entries.map((entry, index) => (
+-            <div
+-              key={entry.id || index}
+-              className="cloud-drive-item opds-entry-row"
+-              onClick={() => {
+-                if (entry.isNavigation) {
+-                  this.navigateToEntry(entry);
+-                } else {
+-                  this.setState({ view: "detail", selectedBook: entry });
+-                }
+-              }}
+-            >
+-              {/* Cover thumbnail */}
+-              {!entry.isNavigation && (
+-                <div className="opds-thumb">
+-                  {entry.thumbnailUrl ? (
+-                    <AuthenticatedImage
+-                      src={entry.thumbnailUrl}
+-                      alt=""
+-                      className="opds-thumb-img"
+-                      catalogAuth={currentCatalogAuth}
+-                    />
+-                  ) : (
+-                    <span
+-                      className="icon-book"
+-                      style={{ fontSize: "20px", opacity: 0.3 }}
+-                    ></span>
+-                  )}
+-                </div>
+-              )}
+-              {entry.isNavigation && (
+-                <span
+-                  className="icon-folder"
+-                  style={{ fontSize: "15px", margin: "5px" }}
+-                ></span>
+-              )}
+-
+-              {/* Text content */}
+-              <div className="opds-entry-info">
+-                <span
+-                  className="cloud-drive-label"
+-                  style={{ width: "auto", marginRight: 0 }}
+-                >
+-                  {entry.title}
+-                </span>
+-                {!entry.isNavigation && entry.authors.length > 0 && (
+-                  <span className="opds-entry-author">
+-                    {entry.authors.join(", ")}
+-                  </span>
+-                )}
+-              </div>
+-
+-              <span className="icon-dropdown import-dialog-more-file"></span>
+-            </div>
+-          ))}
+-      </>
+-    );
+-  }
+-
+-  renderDetailView() {
+-    const { selectedBook, currentCatalogAuth } = this.state;
+-    if (!selectedBook) return null;
+-    const formatUpdated = (iso: string) => {
+-      if (!iso) return "";
+-      try {
+-        return new Date(iso).toLocaleDateString();
+-      } catch {
+-        return iso;
+-      }
+-    };
+-
+-    // Metadata cells: [label, value] — only show non-empty ones
+-    const metaCells: [string, string][] = [
+-      ["Publisher", selectedBook.publisher],
+-      ["Language", selectedBook.language],
+-      [
+-        "Published",
+-        selectedBook.pubDate ? formatUpdated(selectedBook.pubDate) : "",
+-      ],
+-      [
+-        "Updated",
+-        selectedBook.updated ? formatUpdated(selectedBook.updated) : "",
+-      ],
+-    ].filter(([, v]) => v) as [string, string][];
+-
+-    return (
+-      <div className="detail-dialog-book-info" style={{ height: "100%" }}>
+-        {/* Cover */}
+-        <div
+-          className="detail-cover-container"
+-          style={{
+-            width: "100%",
+-            height: "auto",
+-            margin: 0,
+-            padding: "16px 0 8px",
+-          }}
+-        >
+-          {selectedBook.coverUrl ? (
+-            <AuthenticatedImage
+-              src={selectedBook.coverUrl}
+-              alt={selectedBook.title}
+-              className="detail-cover"
+-              catalogAuth={currentCatalogAuth}
+-            />
+-          ) : (
+-            <span
+-              className="icon-book"
+-              style={{ fontSize: "60px", opacity: 0.15 }}
+-            ></span>
+-          )}
+-        </div>
+-
+-        {/* Title */}
+-        <p className="detail-dialog-book-title">{selectedBook.title}</p>
+-
+-        {/* Author */}
+-        {selectedBook.authors.length > 0 && (
+-          <p className="detail-dialog-book-author">
+-            {selectedBook.authors.join(", ")}
+-          </p>
+-        )}
+-
+-        {/* Categories */}
+-        {selectedBook.categories.length > 0 && (
+-          <p
+-            className="detail-dialog-book-author"
+-            style={{ opacity: 0.5, fontSize: "12px" }}
+-          >
+-            {selectedBook.categories.join(" · ")}
+-          </p>
+-        )}
+-
+-        {/* Metadata row */}
+-        {metaCells.length > 0 && (
+-          <div className="detail-sub-info">
+-            {metaCells.map(([label, value], i) => (
+-              <React.Fragment key={label}>
+-                {i > 0 && <p className="detail-dialog-book-divider"></p>}
+-                <p className="detail-dialog-book-publisher">
+-                  <p className="detail-sub-title">
+-                    <Trans>{label}</Trans>
+-                  </p>
+-                  <p className="detail-sub-content-container">
+-                    <p className="detail-sub-content">{value}</p>
+-                  </p>
+-                </p>
+-              </React.Fragment>
+-            ))}
+-          </div>
+-        )}
+-
+-        {/* Rights */}
+-        {selectedBook.rights && (
+-          <p className="detail-dialog-book-desc" style={{ fontSize: "11px" }}>
+-            {selectedBook.rights}
+-          </p>
+-        )}
+-
+-        {/* Description */}
+-        {selectedBook.summary && (
+-          <>
+-            <p className="detail-dialog-book-desc">
+-              <Trans>Description</Trans>:
+-            </p>
+-            <div className="detail-dialog-book-detail">
+-              {selectedBook.summary}
+-            </div>
+-          </>
+-        )}
+-      </div>
+-    );
+-  }
+-
+-  renderTitle() {
+-    const { view, feedStack } = this.state;
+-    if (view === "catalog") return <Trans>From OPDS</Trans>;
+-    if (view === "detail") return <Trans>Book Detail</Trans>;
+-    if (feedStack.length > 0) return feedStack[feedStack.length - 1].title;
+-    return <Trans>From OPDS</Trans>;
+-  }
+-
+-  render() {
+-    const { view, selectedBook } = this.state;
+-    const downloadLinks =
+-      view === "detail" && selectedBook
+-        ? this.getDownloadLinks(selectedBook)
+-        : [];
+-
+-    return (
+-      <div
+-        className="backup-page-container"
+-        style={{ height: "450px", top: "calc(50% - 225px)" }}
+-      >
+-        <div className="backup-dialog-title">{this.renderTitle()}</div>
+-
+-        <div className="import-dialog-option">
+-          {view === "catalog" && this.renderCatalogView()}
+-          {view === "feed" && this.renderFeedView()}
+-          {view === "detail" && this.renderDetailView()}
+-        </div>
+-
+-        {/* Bottom bar */}
+-        {view === "detail" && downloadLinks.length > 0 && (
+-          <div
+-            className="opds-bottom-bar"
+-            style={{
+-              padding: "2px",
+-            }}
+-          >
+-            {downloadLinks.map((link, i) => (
+-              <div
+-                key={i}
+-                className="new-version-open"
+-                onClick={() => this.handleDownloadBook(selectedBook!, link)}
+-                style={{
+-                  padding: "0px 0px",
+-                  fontSize: "12px",
+-                  height: "30px",
+-                  lineHeight: "30px",
+-                }}
+-              >
+-                <span>
+-                  <Trans>Download</Trans>
+-                </span>{" "}
+-                {(
+-                  DOWNLOAD_TYPES[link.type] ||
+-                  link.href.split(".").pop() ||
+-                  "file"
+-                ).toUpperCase()}
+-              </div>
+-            ))}
+-          </div>
+-        )}
+-
+-        {view !== "catalog" && (
+-          <div className="import-dialog-back-button" onClick={this.handleBack}>
+-            <Trans>Back to parent</Trans>
+-          </div>
+-        )}
+-
+-        <div className="backup-page-close-icon" onClick={this.handleClose}>
+-          <span className="icon-close backup-close-icon"></span>
+-        </div>
+-
+-        {view === "catalog" && (
+-          <div
+-            className="cloud-drive-item"
+-            onClick={() => this.setState({ isAddingCatalog: true })}
+-            style={{
+-              position: "absolute",
+-              bottom: "0",
+-              right: "0",
+-              display: "flex",
+-              justifyContent: "flex-end",
+-              alignItems: "center",
+-              paddingRight: "10px",
+-              width: "100%",
+-              height: "40px",
+-            }}
+-          >
+-            <span
+-              className="cloud-drive-label"
+-              style={{ width: "auto", fontSize: "16px" }}
+-            >
+-              <Trans>Add OPDS Catalog</Trans>
+-            </span>
+-          </div>
+-        )}
+-      </div>
+-    );
++    return <OpdsImportPanel state={this.state} catalogs={this.state.userCatalogs} patch={next => this.setState((next as any))} onClose={this.handleClose} onBack={this.handleBack} onOpen={this.openCatalog} onEntry={entry => entry.isNavigation ? this.navigateToEntry(entry) : this.setState({
++      view: "detail",
++      selectedBook: entry
++    })} onSearch={this.handleSearch} onAdd={this.handleAddCatalog} onTest={this.handleTestCatalog} onRemove={this.handleRemoveCatalog} links={view === "detail" && selectedBook ? this.getDownloadLinks(selectedBook) : []} onDownload={link => selectedBook && this.handleDownloadBook(selectedBook, link)} renderCover={entry => entry.coverUrl ? <AuthenticatedImage src={entry.coverUrl} alt={entry.title} className={taskCss.cover} catalogAuth={currentCatalogAuth} /> : null} />;
+   }
+ }
+-
+ export default OPDSDialog;
+diff --git a/src/containers/lists/deletedBookList/component.tsx b/src/containers/lists/deletedBookList/component.tsx
+index bd9c494..16d0822 100644
+--- a/src/containers/lists/deletedBookList/component.tsx
++++ b/src/containers/lists/deletedBookList/component.tsx
+@@ -1,147 +1,6 @@
+-import React from "react";
+-import "./booklist.css";
+-import BookCardItem from "../../../components/bookCardItem";
+-import BookCoverItem from "../../../components/bookCoverItem";
+-import BookListItem from "../../../components/bookListItem";
+-import BookModel from "../../../models/Book";
+-import { Trans } from "react-i18next";
+-import { BookListProps, BookListState } from "./interface";
+-import { withRouter } from "react-router-dom";
+-import ViewMode from "../../../components/viewMode";
+-import DatabaseService from "../../../utils/storage/databaseService";
+-import EmptyPage from "../../emptyPage";
+-
+-class BookList extends React.Component<BookListProps, BookListState> {
+-  constructor(props: BookListProps) {
+-    super(props);
+-    this.state = {
+-      fullBooksData: [],
+-    };
+-  }
+-  UNSAFE_componentWillMount() {
+-    this.props.handleFetchBooks();
+-  }
+-  async UNSAFE_componentWillReceiveProps(nextProps: Readonly<BookListProps>) {
+-    if (nextProps.deletedBooks !== this.props.deletedBooks) {
+-      let fullBooksData: BookModel[] = [];
+-      for (let i = 0; i < nextProps.deletedBooks.length; i++) {
+-        let book = nextProps.deletedBooks[i];
+-        let fullBook = await DatabaseService.getRecord(book.key, "books");
+-        if (fullBook) {
+-          fullBooksData.push(fullBook);
+-        }
+-      }
+-      this.setState({ fullBooksData });
+-    }
+-  }
+-  isElementInViewport = (element) => {
+-    const rect = element.getBoundingClientRect();
+-
+-    return (
+-      rect.top >= 0 &&
+-      rect.left >= 0 &&
+-      rect.bottom <=
+-        (window.innerHeight || document.documentElement.clientHeight) &&
+-      rect.right <= (window.innerWidth || document.documentElement.clientWidth)
+-    );
+-  };
+-  handleKeyFilter = (items: any[], arr: string[]) => {
+-    let itemArr: any[] = [];
+-    arr.forEach((item) => {
+-      items.forEach((subItem: any) => {
+-        if (subItem.key === item) {
+-          itemArr.push(subItem);
+-        }
+-      });
+-    });
+-
+-    return itemArr;
+-  };
+-
+-  //get the searched book according to the index
+-  handleIndexFilter = (items: any, arr: number[]) => {
+-    let itemArr: any[] = [];
+-    arr.forEach((item) => {
+-      items[item] && itemArr.push(items[item]);
+-    });
+-
+-    return itemArr;
+-  };
+-  renderBookList = () => {
+-    //get the book data according to different scenarios
+-    let books = this.state.fullBooksData;
+-    return books.map((item: BookModel, index: number) => {
+-      return this.props.viewMode === "list" ? (
+-        <BookListItem
+-          {...{
+-            key: index,
+-            book: item,
+-          }}
+-        />
+-      ) : this.props.viewMode === "card" ? (
+-        <BookCardItem
+-          {...{
+-            key: index,
+-            book: item,
+-            isSelected: this.props.selectedBooks.indexOf(item.key) > -1,
+-          }}
+-        />
+-      ) : (
+-        <BookCoverItem
+-          {...{
+-            key: index,
+-            book: item,
+-            isSelected: this.props.selectedBooks.indexOf(item.key) > -1,
+-          }}
+-        />
+-      );
+-    });
+-  };
+-
+-  render() {
+-    return (
+-      <>
+-        {this.state.fullBooksData.length > 0 ? (
+-          <div
+-            className="book-list-container-parent"
+-            style={
+-              this.props.isCollapsed
+-                ? { width: "calc(100vw - 70px)", left: "70px" }
+-                : {}
+-            }
+-          >
+-            <div className="book-list-container">
+-              <ul className="book-list-item-box">{this.renderBookList()}</ul>
+-            </div>
+-          </div>
+-        ) : (
+-          <EmptyPage />
+-        )}
+-        {this.state.fullBooksData.length > 0 ? (
+-          <div
+-            className="book-list-header"
+-            style={
+-              this.props.isCollapsed
+-                ? { width: "calc(100% - 70px)", left: "70px" }
+-                : {}
+-            }
+-          >
+-            <div></div>
+-            <div
+-              className="booklist-delete-container"
+-              onClick={() => {
+-                this.props.handleDeleteDialog(true);
+-              }}
+-              style={this.props.isCollapsed ? { left: "calc(50% - 60px)" } : {}}
+-            >
+-              <Trans>Delete all books</Trans>
+-            </div>
+-            <ViewMode />
+-          </div>
+-        ) : null}
+-      </>
+-    );
+-  }
++import React from 'react';
++import { BookListProps } from './interface';
++import { TrashWorkspace } from '../../../reader-ui/library/TrashWorkspace';
++export default function DeletedBookList(p: BookListProps) {
++  return <TrashWorkspace deletedBooks={p.deletedBooks || []} onRefresh={p.handleFetchBooks} />;
+ }
+-
+-export default withRouter(BookList as any);
+diff --git a/src/pages/manager/component.tsx b/src/pages/manager/component.tsx
+index 682aa68..524f80d 100644
+--- a/src/pages/manager/component.tsx
++++ b/src/pages/manager/component.tsx
+@@ -909,8 +909,8 @@ class Manager extends React.Component<ManagerProps, ManagerState> {
+         <NativeSidebar section={isKnowledgeCenter ? "knowledge" : this.props.mode === "trash" ? "trash" : this.props.mode === "favorite" ? "favorite" : this.props.mode === "shelf" ? `shelf:${this.props.shelfTitle}` : this.state.nativeSection}
+           onSelect={(section) => { if(section === "knowledge") this.handleKnowledgeCenter(); else if(section.startsWith("shelf:")){this.props.handleShelf(section.slice(6));this.props.handleMode("shelf");this.props.history.push("/manager/shelf");} else { this.setState({nativeSection: section === "recent" ? "recent" : "library"}); this.props.handleShelf("");this.props.handleMode(section === "favorite" ? "favorite" : "home");this.props.history.push(section === "favorite" ? "/manager/favorite" : "/manager/home"); } }}
+           onSettings={() => this.props.handleSetting(true)} onTrash={() => this.handleLibraryMode("trash")} />
+-        <main className={`${libraryCss.mainContent}${this.props.mode==='trash'?' ros-manager-main':''}`}>
+-        {!isKnowledgeCenter && (!isBookshelfV42 || this.props.mode === "trash") && (
++        <main className={libraryCss.mainContent}>
++        {!isKnowledgeCenter && !isBookshelfV42 && (
+           <LibraryV3Heading
+             title={this.props.mode === "trash" ? "回收站" : undefined}
+             viewModel={createLibraryV3ViewModel({
+@@ -935,7 +935,7 @@ class Manager extends React.Component<ManagerProps, ManagerState> {
+             })}
+           />
+         )}
+-        {!isKnowledgeCenter && (!isBookshelfV42 || this.props.mode === "trash") && <div className="ros-bookshelf-tools">{libraryTools}</div>}
++        {!isKnowledgeCenter && !isBookshelfV42 && <div className="ros-bookshelf-tools">{libraryTools}</div>}
+         <Toaster
+           toastOptions={{
+             style: {
+@@ -982,10 +982,7 @@ class Manager extends React.Component<ManagerProps, ManagerState> {
+           isBookshelfV42 && this.props.mode !== "trash" ? (<><div className="native-import-bridge"><Header {...({handleDrag:this.handleDrag} as any)}/></div><NativeLibrary books={books || []} notes={knowledgeAnnotations} section={this.props.mode === "favorite" ? "favorite" : this.state.nativeSection}
+             shelfTitle={this.props.mode === "shelf" ? this.props.shelfTitle : undefined} onOpenNotes={(book) => {this.setState({knowledgeSearch:book.name});this.handleKnowledgeCenter();}} onImport={() => document.getElementById("import-book-box")?.click()}
+             onImportCloud={() => this.props.handleImportDialog(true)} onImportOPDS={() => this.props.handleOPDSDialog(true)} onManage={() => this.props.handleSortShelfDialog(true)}/></>) : isBookshelfV42 ? (
+-            <div className="ros-bookshelf-stage">
+-              {this.props.mode === "home" && <RecentReadingPanel />}
+-              {managerRoutes}
+-            </div>
++            <>{managerRoutes}</>
+           ) : managerRoutes
+         )}
+         <Footer />
+diff --git a/src/reader-ui/adapters/bookRemovalServices.ts b/src/reader-ui/adapters/bookRemovalServices.ts
+new file mode 100644
+index 0000000..6fe8f57
+--- /dev/null
++++ b/src/reader-ui/adapters/bookRemovalServices.ts
+@@ -0,0 +1,33 @@
++import BookUtil from '../../utils/file/bookUtil';
++import CoverUtil from '../../utils/file/coverUtil';
++import DatabaseService from '../../utils/storage/databaseService';
++import { ConfigService } from '../../assets/lib/kookit-extra-browser.min';
++import { isElectron } from 'react-device-detect';
++/** Retain the existing stores and file protocol. Keep the book record until file cleanup succeeds, so failures remain visible and retryable. */
++export const bookRemovalServices = {
++  removeFromShelf: (key: string, shelf: string) => ConfigService.deleteFromMapConfig(shelf, key, 'shelfList'),
++  trash: (key: string) => {
++    ConfigService.setListConfig(key, 'deletedBooks');
++    ConfigService.deleteListConfig(key, 'favoriteBooks');
++  },
++  purge: async (key: string) => {
++    const book = await DatabaseService.getRecord(key, 'books');
++    if (ConfigService.getReaderConfig('isDeleteOriginal') === 'yes' && isElectron && book?.path) {
++      const fs = window.require('fs');
++      if (fs.existsSync(book.path)) fs.unlinkSync(book.path);
++    }
++    await BookUtil.deleteBook(key, (book?.format || 'epub').toLowerCase());
++    await CoverUtil.deleteCover(key);
++    await BookUtil.deleteBook('cache-' + key, 'zip');
++    await DatabaseService.deleteRecordsByBookKey(key, 'bookmarks');
++    await DatabaseService.deleteRecordsByBookKey(key, 'notes');
++    await DatabaseService.deleteRecord(key, 'books');
++    ConfigService.deleteListConfig(key, 'favoriteBooks');
++    ConfigService.deleteFromAllMapConfig(key, 'shelfList');
++    ConfigService.deleteListConfig(key, 'recentBooks');
++    ConfigService.deleteObjectConfig(key, 'recordLocation');
++    ConfigService.deleteObjectConfig(key, 'pdfCrop');
++    ConfigService.deleteObjectConfig(key, 'readingTime');
++    ConfigService.deleteListConfig(key, 'deletedBooks');
++  }
++};
+diff --git a/src/reader-ui/adapters/removalCommands.test.ts b/src/reader-ui/adapters/removalCommands.test.ts
+new file mode 100644
+index 0000000..05302aa
+--- /dev/null
++++ b/src/reader-ui/adapters/removalCommands.test.ts
+@@ -0,0 +1,77 @@
++import { resolveRemovalPlan, executeRemovalPlan } from './removalCommands';
++declare const it: any, expect: any, jest: any;
++const base = {
++  mode: 'home',
++  currentKey: 'a',
++  selected: ['b'],
++  isSelect: false,
++  deleted: ['old'],
++  shelfTitle: 's',
++  deleteShelfBook: false,
++  disableTrash: false
++};
++it('permanently removes only the current book when trash is disabled', () => expect(resolveRemovalPlan({
++  ...base,
++  disableTrash: true
++})).toEqual({
++  kind: 'purge',
++  keys: ['a']
++}));
++it('uses only the selected keys in trash, preserving unrelated trash', () => expect(resolveRemovalPlan({
++  ...base,
++  mode: 'trash',
++  isSelect: true,
++  selected: ['b', 'b'],
++  deleted: ['old', 'b']
++})).toEqual({
++  kind: 'purge',
++  keys: ['b']
++}));
++it('makes clear-all explicit and rejects stale selections', () => {
++  expect(resolveRemovalPlan({
++    ...base,
++    mode: 'trash',
++    clearAll: true
++  })).toEqual({
++    kind: 'purge',
++    keys: ['old']
++  });
++  expect(() => resolveRemovalPlan({
++    ...base,
++    mode: 'trash',
++    isSelect: true
++  })).toThrow();
++});
++it('removes shelf membership without touching book records', async () => {
++  const removeFromShelf = jest.fn(),
++    purge = jest.fn(),
++    trash = jest.fn();
++  await executeRemovalPlan(resolveRemovalPlan({
++    ...base,
++    mode: 'shelf'
++  }), {
++    removeFromShelf,
++    purge,
++    trash
++  });
++  expect(removeFromShelf).toHaveBeenCalledWith('a', 's');
++  expect(purge).not.toHaveBeenCalled();
++  expect(trash).not.toHaveBeenCalled();
++});
++it('awaits each operation, stops on failure and reports completed keys for refresh', async () => {
++  const done: string[] = [],
++    purge = jest.fn(async k => {
++      if (k === 'b') throw Error('disk denied');
++      done.push(k);
++    });
++  await expect(executeRemovalPlan({
++    kind: 'purge',
++    keys: ['a', 'b', 'c']
++  }, {
++    purge,
++    trash: jest.fn(),
++    removeFromShelf: jest.fn()
++  })).rejects.toThrow('disk denied');
++  expect(done).toEqual(['a']);
++  expect(purge).toHaveBeenCalledTimes(2);
++});
+diff --git a/src/reader-ui/adapters/removalCommands.ts b/src/reader-ui/adapters/removalCommands.ts
+new file mode 100644
+index 0000000..a8bb1b9
+--- /dev/null
++++ b/src/reader-ui/adapters/removalCommands.ts
+@@ -0,0 +1,44 @@
++export type RemovalPlan = {
++  kind: 'shelf';
++  keys: string[];
++  shelf: string;
++} | {
++  kind: 'trash' | 'purge';
++  keys: string[];
++};
++export function resolveRemovalPlan(input: {
++  mode: string;
++  currentKey?: string;
++  selected: string[];
++  isSelect: boolean;
++  deleted: string[];
++  shelfTitle: string;
++  deleteShelfBook: boolean;
++  disableTrash: boolean;
++  clearAll?: boolean;
++}): RemovalPlan {
++  const keys = Array.from(new Set(input.clearAll ? input.deleted : input.isSelect ? input.selected : [input.currentKey || ''])).filter(Boolean);
++  if (!keys.length) throw new Error('请先选择图书');
++  if (input.mode === 'trash' && keys.some(key => !input.deleted.includes(key))) throw new Error('所选图书已不在回收站，请刷新后重试');
++  if (input.mode === 'shelf' && !input.deleteShelfBook && !input.disableTrash) {
++    if (!input.shelfTitle) throw new Error('书架不存在');
++    return {
++      kind: 'shelf',
++      keys,
++      shelf: input.shelfTitle
++    };
++  }
++  return {
++    kind: input.mode === 'trash' || input.disableTrash ? 'purge' : 'trash',
++    keys
++  };
++}
++export async function executeRemovalPlan(plan: RemovalPlan, services: {
++  removeFromShelf: (key: string, shelf: string) => unknown;
++  trash: (key: string) => unknown;
++  purge: (key: string) => Promise<unknown>;
++}) {
++  for (const key of plan.keys) {
++    if (plan.kind === 'shelf') await services.removeFromShelf(key, plan.shelf);else if (plan.kind === 'trash') await services.trash(key);else await services.purge(key);
++  }
++}
+diff --git a/src/reader-ui/library/BookRemovalPanel.test.tsx b/src/reader-ui/library/BookRemovalPanel.test.tsx
+new file mode 100644
+index 0000000..f2ac46c
+--- /dev/null
++++ b/src/reader-ui/library/BookRemovalPanel.test.tsx
+@@ -0,0 +1,56 @@
++import React, { act } from 'react';
++import { createRoot } from 'react-dom/client';
++import { Simulate } from 'react-dom/test-utils';
++import { BookRemovalPanel } from './BookRemovalPanel';
++import { bookRemovalServices } from '../adapters/bookRemovalServices';
++declare const it: any, expect: any, jest: any;
++jest.mock('../adapters/bookRemovalServices', () => {
++  const mockJest = require('@jest/globals').jest;
++  return {
++    bookRemovalServices: {
++      purge: mockJest.fn(),
++      trash: mockJest.fn(),
++      removeFromShelf: mockJest.fn()
++    }
++  };
++});
++jest.mock('../overlays/Dialog', () => ({
++  Dialog: ({
++    children,
++    footer,
++    label
++  }: any) => <section aria-label={label}>{children}{footer}</section>
++}));
++jest.mock('../primitives/Controls', () => ({
++  Button: ({
++    tone,
++    variant,
++    ...props
++  }: any) => <button {...props} />,
++  Message: ({
++    children
++  }: any) => <p role="alert">{children}</p>
++}));
++it('keeps the task open on failure and only closes after a successful retry', async () => {
++  (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
++  const host = document.createElement('div'),
++    root = createRoot(host),
++    close = jest.fn(),
++    changed = jest.fn();
++  document.body.append(host);
++  (bookRemovalServices.purge as any).mockRejectedValueOnce(Error('disk denied')).mockResolvedValueOnce(undefined);
++  act(() => root.render(<BookRemovalPanel plan={{
++    kind: 'purge',
++    keys: ['a']
++  }} onClose={close} onChanged={changed} />));
++  const click = () => act(async () => Simulate.click([...host.querySelectorAll('button')].find(b => b.textContent === '永久删除图书')!));
++  await click();
++  expect(close).not.toHaveBeenCalled();
++  expect(host.textContent).toContain('disk denied');
++  expect(changed).toHaveBeenCalledTimes(1);
++  await click();
++  expect(close).toHaveBeenCalledTimes(1);
++  expect(changed).toHaveBeenCalledTimes(2);
++  act(() => root.unmount());
++  host.remove();
++});
+diff --git a/src/reader-ui/library/BookRemovalPanel.tsx b/src/reader-ui/library/BookRemovalPanel.tsx
+new file mode 100644
+index 0000000..7fd55b9
+--- /dev/null
++++ b/src/reader-ui/library/BookRemovalPanel.tsx
+@@ -0,0 +1,36 @@
++import React from 'react';
++import { Dialog } from '../overlays/Dialog';
++import { Button, Message } from '../primitives/Controls';
++import { RemovalPlan, executeRemovalPlan } from '../adapters/removalCommands';
++import { bookRemovalServices } from '../adapters/bookRemovalServices';
++export function BookRemovalPanel({
++  plan,
++  onClose,
++  onChanged
++}: {
++  plan: RemovalPlan;
++  onClose: () => void;
++  onChanged: () => void;
++}) {
++  const [busy, setBusy] = React.useState(false),
++    [error, setError] = React.useState('');
++  const permanent = plan.kind === 'purge',
++    label = permanent ? '永久删除图书' : plan.kind === 'shelf' ? '从书架移除' : '移到回收站';
++  const submit = async () => {
++    setBusy(true);
++    setError('');
++    try {
++      await executeRemovalPlan(plan, bookRemovalServices);
++      onChanged();
++      onClose();
++    } catch (reason) {
++      onChanged();
++      setError((reason instanceof Error ? reason.message : '操作失败') + '。部分图书可能已处理，请检查列表后重试。');
++    } finally {
++      setBusy(false);
++    }
++  };
++  return <Dialog open label={label} description={`本次处理 ${plan.keys.length} 本图书`} onClose={() => {
++    if (!busy) onClose();
++  }} footer={<><Button disabled={busy} onClick={onClose}>取消</Button><Button variant="solid" tone={permanent ? 'danger' : 'accent'} disabled={busy} onClick={submit}>{busy ? '正在处理…' : label}</Button></>}><p>{permanent ? '图书文件、批注与书签将永久删除，无法从回收站恢复。若已开启“删除原文件”，也会删除关联的本地原文件。' : plan.kind === 'shelf' ? `仅从“${plan.shelf}”移除，图书和阅读记录将保留。` : '图书及其阅读记录会保留，可随时从回收站恢复。'}</p>{error && <Message error>{error}</Message>}</Dialog>;
++}
+diff --git a/src/reader-ui/library/CloudImportPanel.test.tsx b/src/reader-ui/library/CloudImportPanel.test.tsx
+new file mode 100644
+index 0000000..2968859
+--- /dev/null
++++ b/src/reader-ui/library/CloudImportPanel.test.tsx
+@@ -0,0 +1,50 @@
++import React, { act } from 'react';
++import { createRoot } from 'react-dom/client';
++import { Simulate } from 'react-dom/test-utils';
++import { CloudImportPanel } from './CloudImportPanel';
++declare const it: any, expect: any, jest: any;
++jest.mock('../overlays/Dialog', () => ({
++  Dialog: ({
++    children,
++    footer
++  }: any) => <section>{children}{footer}</section>
++}));
++jest.mock('../primitives/Controls', () => ({
++  Button: ({
++    tone,
++    variant,
++    ...props
++  }: any) => <button {...props} />,
++  Message: ({
++    children
++  }: any) => <p>{children}</p>
++}));
++it('retains selected cloud files after failure and re-enables retry without closing', async () => {
++  (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
++  const host = document.createElement('div'),
++    root = createRoot(host),
++    close = jest.fn(),
++    job = jest.fn().mockRejectedValueOnce(Error('network denied')).mockResolvedValueOnce(undefined);
++  document.body.append(host);
++  const file = {
++    name: 'Example.epub',
++    path: '/Example.epub',
++    size: 1024,
++    type: 'file',
++    modified: ''
++  };
++  act(() => root.render(<CloudImportPanel drive="webdav" path="" sources={[{
++    value: 'webdav',
++    label: 'WebDAV'
++  }]} files={[file]} selected={[file]} loading={false} onClose={close} onSource={() => {}} onOpen={() => {}} onFolder={() => {}} onToggle={() => {}} onBack={() => {}} onRetry={() => {}} onImport={job} />));
++  const submit = () => [...host.querySelectorAll('button')].find(b => b.textContent === '导入所选 · 1')!;
++  await act(async () => Simulate.click(submit()));
++  expect(host.textContent).toContain('network denied');
++  expect(submit().disabled).toBe(false);
++  expect(close).not.toHaveBeenCalled();
++  await act(async () => Simulate.click(submit()));
++  expect(job).toHaveBeenCalledTimes(2);
++  expect(host.textContent).not.toContain('network denied');
++  act(() => root.unmount());
++  host.remove();
++});
+diff --git a/src/reader-ui/library/CloudImportPanel.tsx b/src/reader-ui/library/CloudImportPanel.tsx
+new file mode 100644
+index 0000000..14c18b8
+--- /dev/null
++++ b/src/reader-ui/library/CloudImportPanel.tsx
+@@ -0,0 +1,48 @@
++import React from 'react';
++import { Dialog } from '../overlays/Dialog';
++import { Button, Message } from '../primitives/Controls';
++import css from './LibraryTasks.module.css';
++export type CloudFile = {
++  name: string;
++  path: string;
++  size: number;
++  type: string;
++  modified: string;
++};
++export function CloudImportPanel(p: {
++  drive: string;
++  path: string;
++  sources: {
++    value: string;
++    label: string;
++  }[];
++  files: CloudFile[];
++  selected: CloudFile[];
++  loading: boolean;
++  onClose: () => void;
++  onSource: (source: string) => unknown;
++  onOpen: (file: CloudFile) => unknown;
++  onFolder: (file: CloudFile) => unknown;
++  onToggle: (file: CloudFile) => void;
++  onBack: () => unknown;
++  onImport: () => unknown;
++  onRetry: () => unknown;
++}) {
++  const [busy, setBusy] = React.useState(false),
++    [error, setError] = React.useState('');
++  const run = async (job: () => unknown) => {
++    if (busy) return;
++    setBusy(true);
++    setError('');
++    try {
++      await job();
++    } catch (reason) {
++      setError(reason instanceof Error ? reason.message : '导入失败，请重试');
++    } finally {
++      setBusy(false);
++    }
++  };
++  return <Dialog open label="从云端导入" description="选择已配置的数据源，浏览文件后导入图书。" onClose={() => {
++    if (!busy) p.onClose();
++  }} footer={p.drive && <><Button disabled={busy || p.loading} onClick={() => run(p.onBack)}>返回上一级</Button><Button variant="solid" tone="accent" disabled={busy || !p.selected.length} onClick={() => run(p.onImport)}>{busy ? '正在处理…' : `导入所选 · ${p.selected.length}`}</Button></>}><div className={css.form}>{error && <Message error>{error}</Message>}{!p.drive ? p.sources.map(source => <Button key={source.value} disabled={busy} onClick={() => run(() => p.onSource(source.value))}>{source.label}</Button>) : <><Button disabled={busy || p.loading} onClick={() => run(p.onRetry)}>刷新当前文件夹</Button><p className={css.path}>{p.sources.find(s => s.value === p.drive)?.label || p.drive} / {p.path || '根目录'}</p>{p.loading ? <Message>正在读取文件列表…</Message> : !p.files.length ? <Message>此文件夹为空。</Message> : p.files.map(file => <div className={css.shelfRow} key={file.path || file.name}><strong>{file.name}</strong>{file.type === 'folder' ? <div className={css.shelfActions}><Button disabled={busy} onClick={() => run(() => p.onOpen(file))}>打开文件夹</Button><Button disabled={busy} onClick={() => run(() => p.onFolder(file))}>导入整个文件夹</Button></div> : <div className={css.shelfActions}><span>{(file.size / 1024 / 1024).toFixed(2)} MB</span><Button disabled={busy} aria-pressed={p.selected.some(s => s.path === file.path)} onClick={() => p.onToggle(file)}>{p.selected.some(s => s.path === file.path) ? '已选' : '选择'}</Button><Button disabled={busy} onClick={() => run(() => p.onOpen(file))}>导入</Button></div>}</div>)}</>}</div></Dialog>;
++}
+diff --git a/src/reader-ui/library/OpdsImportPanel.test.tsx b/src/reader-ui/library/OpdsImportPanel.test.tsx
+new file mode 100644
+index 0000000..086046f
+--- /dev/null
++++ b/src/reader-ui/library/OpdsImportPanel.test.tsx
+@@ -0,0 +1,16 @@
++import React,{act} from 'react';
++import {createRoot} from 'react-dom/client';
++import {Simulate} from 'react-dom/test-utils';
++import {OpdsImportPanel} from './OpdsImportPanel';
++declare const it:any,expect:any,jest:any;
++jest.mock('../overlays/Dialog',()=>({Dialog:({children,footer}:any)=><section>{children}{footer}</section>}));
++jest.mock('../primitives/Controls',()=>({Input:(props:any)=><input {...props}/>,Field:({label,children}:any)=><label>{label}{children}</label>,Button:({tone,variant,...props}:any)=><button {...props}/>,Message:({children}:any)=><p>{children}</p>}));
++it('preserves catalog fields after a failed connection test and leaves retry available',async()=>{
++ (globalThis as any).IS_REACT_ACT_ENVIRONMENT=true;
++ const host=document.createElement('div'),root=createRoot(host),close=jest.fn(),test=jest.fn(async()=>{throw Error('connection refused');});document.body.append(host);
++ const state:any={view:'catalog',isAddingCatalog:true,newCatalogTitle:'My catalog',newCatalogUrl:'https://example.test/opds',newCatalogUsername:'sample',newCatalogPassword:'sample-only',isTesting:false,isLoading:false,error:''};
++ act(()=>root.render(<OpdsImportPanel state={state} catalogs={[]} patch={()=>{}} onClose={close} onBack={()=>{}} onOpen={()=>{}} onEntry={()=>{}} onSearch={()=>{}} onAdd={()=>{}} onTest={test} onRemove={()=>{}} links={[]} onDownload={()=>{}} renderCover={()=>null}/>));
++ const button=()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='测试连接')!;
++ await act(async()=>Simulate.click(button()));expect(host.textContent).toContain('connection refused');expect(button().disabled).toBe(false);expect([...host.querySelectorAll('input')].map(i=>i.value)).toEqual(['My catalog','https://example.test/opds','sample','sample-only']);expect(close).not.toHaveBeenCalled();
++ act(()=>root.unmount());host.remove();
++});
+diff --git a/src/reader-ui/library/OpdsImportPanel.tsx b/src/reader-ui/library/OpdsImportPanel.tsx
+new file mode 100644
+index 0000000..2934324
+--- /dev/null
++++ b/src/reader-ui/library/OpdsImportPanel.tsx
+@@ -0,0 +1,65 @@
++import React from 'react';
++import type { OPDSDialogState, OPDSCatalog, OPDSEntry, OPDSLink } from '../../components/dialogs/opdsDialog/interface';
++import { Dialog } from '../overlays/Dialog';
++import { Button, Input, Field, Message } from '../primitives/Controls';
++import css from './LibraryTasks.module.css';
++export function OpdsImportPanel(p: {
++  state: OPDSDialogState;
++  catalogs: OPDSCatalog[];
++  patch: (next: Partial<OPDSDialogState>) => void;
++  onClose: () => void;
++  onBack: () => unknown;
++  onOpen: (catalog: OPDSCatalog) => unknown;
++  onEntry: (entry: OPDSEntry) => unknown;
++  onSearch: () => unknown;
++  onAdd: () => unknown;
++  onTest: () => unknown;
++  onRemove: (id: string) => void;
++  links: OPDSLink[];
++  onDownload: (link: OPDSLink) => unknown;
++  renderCover: (entry: OPDSEntry) => React.ReactNode;
++}) {
++  const s = p.state,
++    [busy, setBusy] = React.useState(false),
++    [error, setError] = React.useState(''),
++    [removing, setRemoving] = React.useState<OPDSCatalog | null>(null);
++  const run = async (job: () => unknown) => {
++    if (busy) return;
++    setBusy(true);
++    setError('');
++    try {
++      await job();
++    } catch (reason) {
++      setError(reason instanceof Error ? reason.message : '操作失败，请重试');
++    } finally {
++      setBusy(false);
++    }
++  };
++  const disabled = busy || s.isLoading || s.isTesting;
++  const date = (value: string) => {
++    const d = new Date(value);
++    return Number.isFinite(d.getTime()) ? d.toLocaleDateString() : value;
++  };
++  return <><Dialog open label={s.view === 'catalog' ? '从 OPDS 导入' : s.view === 'detail' ? '图书详情' : s.currentFeed?.title || 'OPDS 目录'} onClose={() => {
++      if (!busy) p.onClose();
++    }} footer={<>{s.view !== 'catalog' && <Button disabled={disabled} onClick={() => run(p.onBack)}>返回上一级</Button>}{s.view === 'detail' && p.links.map((link, i) => <Button key={i} disabled={disabled} variant="solid" tone="accent" onClick={() => run(() => p.onDownload(link))}>导入 {link.type || '图书'}</Button>)}</>}><div className={css.form}>{(error || s.error) && <Message error>{error || s.error}</Message>}{s.view === 'catalog' ? <>{s.isAddingCatalog ? <><Field label="目录名称"><Input value={s.newCatalogTitle} onChange={e => p.patch({
++                newCatalogTitle: e.currentTarget.value
++              })} /></Field><Field label="目录地址"><Input type="url" value={s.newCatalogUrl} onChange={e => p.patch({
++                newCatalogUrl: e.currentTarget.value
++              })} /></Field><Field label="用户名（可选）"><Input autoComplete="off" value={s.newCatalogUsername} onChange={e => p.patch({
++                newCatalogUsername: e.currentTarget.value
++              })} /></Field><Field label="密码（可选）"><Input type="password" autoComplete="off" value={s.newCatalogPassword} onChange={e => p.patch({
++                newCatalogPassword: e.currentTarget.value
++              })} /></Field><div className={css.row}><Button disabled={disabled || !s.newCatalogUrl.trim()} onClick={() => run(p.onTest)}>测试连接</Button><Button disabled={disabled || !s.newCatalogUrl.trim()} variant="solid" tone="accent" onClick={() => run(p.onAdd)}>添加目录</Button><Button disabled={disabled} onClick={() => p.patch({
++                isAddingCatalog: false
++              })}>取消添加</Button></div></> : <Button disabled={disabled} onClick={() => p.patch({
++            isAddingCatalog: true
++          })}>添加 OPDS 目录</Button>}{p.catalogs.map(catalog => <div key={catalog.id} className={css.shelfRow}><strong>{catalog.title}</strong><div className={css.shelfActions}><Button disabled={disabled} onClick={() => run(() => p.onOpen(catalog))}>浏览目录</Button>{!catalog.isBuiltIn && <Button disabled={disabled} tone="danger" onClick={() => setRemoving(catalog)}>移除目录</Button>}</div></div>)}</> : s.view === 'feed' ? <>{s.currentFeed?.searchTemplate && <div className={css.row}><Input aria-label="搜索 OPDS 目录" placeholder="搜索目录中的图书" value={s.searchQuery} onChange={e => p.patch({
++              searchQuery: e.currentTarget.value
++            })} onKeyDown={e => {
++              if (e.key === 'Enter' && !disabled) run(p.onSearch);
++            }} /><Button disabled={disabled || !s.searchQuery.trim()} onClick={() => run(p.onSearch)}>搜索</Button></div>}{s.isLoading ? <Message>正在加载目录…</Message> : !s.error && <>{!s.currentFeed?.entries.length && <Message>此目录没有图书。</Message>}{s.currentFeed?.entries.map((entry, i) => <div key={entry.id || i} className={css.shelfRow}><div className={css.form}><strong>{entry.title}</strong>{entry.authors.length > 0 && <p>{entry.authors.join('、')}</p>}</div><Button disabled={disabled} onClick={() => run(() => p.onEntry(entry))}>{entry.isNavigation ? '打开目录' : '查看图书'}</Button></div>)}</>}</> : s.selectedBook && <>{p.renderCover(s.selectedBook)}<h3>{s.selectedBook.title}</h3><p>{s.selectedBook.authors.join('、')}</p><p>{s.selectedBook.categories.join(' · ')}</p>{[['出版社', s.selectedBook.publisher], ['语言', s.selectedBook.language], ['出版日期', s.selectedBook.pubDate && date(s.selectedBook.pubDate)], ['更新日期', s.selectedBook.updated && date(s.selectedBook.updated)]].filter(([, v]) => v).map(([label, value]) => <p key={label}>{label}：{value}</p>)}<p>{s.selectedBook.summary}</p><p>{s.selectedBook.rights}</p>{!p.links.length && <Message>此图书没有可导入的文件格式。</Message>}</>}</div></Dialog>{removing && <Dialog open label="移除 OPDS 目录？" onClose={() => setRemoving(null)} footer={<><Button onClick={() => setRemoving(null)}>保留</Button><Button tone="danger" onClick={() => {
++        p.onRemove(removing.id);
++        setRemoving(null);
++      }}>移除目录</Button></>}>将移除“{removing.title}”的目录配置，已导入图书会保留。</Dialog>}</>;
++}
+diff --git a/src/reader-ui/library/TrashWorkspace.module.css b/src/reader-ui/library/TrashWorkspace.module.css
+new file mode 100644
+index 0000000..31e7072
+--- /dev/null
++++ b/src/reader-ui/library/TrashWorkspace.module.css
+@@ -0,0 +1 @@
++.workspace{display:grid;grid-template-rows:auto auto minmax(0,1fr);block-size:100%;min-block-size:0;background:var(--ui-canvas);color:var(--ui-text)}.heading{display:flex;align-items:center;justify-content:space-between;gap:20px;padding:28px;flex-wrap:wrap}.heading h1{font-size:36px;line-height:1.25;margin:0;font-weight:650}.heading p,.copy p,.empty p{color:var(--ui-secondary);line-height:1.6}.actions{display:flex;gap:8px;flex-wrap:wrap}.toolbar{padding:0 28px 20px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}.toolbar>input{max-inline-size:340px}.scroll{overflow:auto;min-block-size:0;padding:0 28px 28px;scrollbar-gutter:stable}.list{display:grid;gap:12px;list-style:none;margin:0;padding:0}.item{display:flex;gap:16px;align-items:center;padding:16px;border:1px solid var(--ui-border-subtle);border-radius:12px;min-inline-size:0;flex-wrap:wrap}.cover{position:relative;inline-size:50px;block-size:72px;flex-shrink:0}.copy{flex:1;min-inline-size:140px}.copy h2{margin:0;font-size:15px;line-height:1.6;overflow-wrap:anywhere}.copy p{margin:6px 0 0;font-size:13px}.empty{padding:60px 16px;text-align:center}.empty h2{font-size:20px}@media(max-width:600px){.heading{padding:20px 16px}.toolbar{padding:0 16px 16px}.scroll{padding:0 16px 16px}.item{gap:12px}.item>.actions{inline-size:100%;justify-content:flex-end}}
+diff --git a/src/reader-ui/library/TrashWorkspace.test.tsx b/src/reader-ui/library/TrashWorkspace.test.tsx
+new file mode 100644
+index 0000000..d748b86
+--- /dev/null
++++ b/src/reader-ui/library/TrashWorkspace.test.tsx
+@@ -0,0 +1,69 @@
++import React, { act } from 'react';
++import { createRoot } from 'react-dom/client';
++import { Simulate } from 'react-dom/test-utils';
++import { TrashWorkspace } from './TrashWorkspace';
++import DatabaseService from '../../utils/storage/databaseService';
++import { ConfigService } from '../../assets/lib/kookit-extra-browser.min';
++declare const it: any, expect: any, jest: any;
++jest.mock('../../utils/storage/databaseService', () => {
++  const mockJest = require('@jest/globals').jest;
++  return {
++    __esModule: true,
++    default: {
++      getRecord: mockJest.fn(),
++      deleteRecord: mockJest.fn()
++    }
++  };
++});
++jest.mock('../../assets/lib/kookit-extra-browser.min', () => {
++  const mockJest = require('@jest/globals').jest;
++  return {
++    ConfigService: {
++      deleteListConfig: mockJest.fn()
++    }
++  };
++});
++jest.mock('./BookInspector', () => ({
++  BookCover: () => null
++}));
++jest.mock('./BookRemovalPanel', () => ({
++  BookRemovalPanel: () => null
++}));
++jest.mock('../primitives/Controls', () => ({
++  Input: (props: any) => <input {...props} />,
++  Button: ({
++    tone,
++    variant,
++    ...props
++  }: any) => <button {...props} />,
++  Message: ({
++    children
++  }: any) => <div>{children}</div>
++}));
++it('loads persisted trash on the first mount and restores only the chosen record without deleting book data', async () => {
++  (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
++  const host = document.createElement('div'),
++    root = createRoot(host),
++    refresh = jest.fn();
++  document.body.append(host);
++  (DatabaseService.getRecord as any).mockImplementation(async key => ({
++    key,
++    name: key === 'a' ? 'First book' : 'Other book',
++    author: 'Author',
++    format: 'EPUB'
++  }));
++  await act(async () => root.render(<TrashWorkspace deletedBooks={([{
++    key: 'a'
++  }, {
++    key: 'b'
++  }] as any)} onRefresh={refresh} />));
++  expect(host.textContent).toContain('First book');
++  expect(host.textContent).toContain('Other book');
++  await act(async () => Simulate.click([...host.querySelectorAll('button')].find(b => b.textContent === '恢复图书')!));
++  expect(ConfigService.deleteListConfig).toHaveBeenCalledWith('a', 'deletedBooks');
++  expect(ConfigService.deleteListConfig).toHaveBeenCalledTimes(1);
++  expect(DatabaseService.deleteRecord).not.toHaveBeenCalled();
++  expect(refresh).toHaveBeenCalledTimes(1);
++  act(() => root.unmount());
++  host.remove();
++});
+diff --git a/src/reader-ui/library/TrashWorkspace.tsx b/src/reader-ui/library/TrashWorkspace.tsx
+new file mode 100644
+index 0000000..9072114
+--- /dev/null
++++ b/src/reader-ui/library/TrashWorkspace.tsx
+@@ -0,0 +1,70 @@
++import React from 'react';
++import Book from '../../models/Book';
++import DatabaseService from '../../utils/storage/databaseService';
++import { ConfigService } from '../../assets/lib/kookit-extra-browser.min';
++import { Button, Input, Message } from '../primitives/Controls';
++import { BookCover } from './BookInspector';
++import { BookRemovalPanel } from './BookRemovalPanel';
++import { RemovalPlan } from '../adapters/removalCommands';
++import css from './TrashWorkspace.module.css';
++export function TrashWorkspace({
++  deletedBooks,
++  onRefresh
++}: {
++  deletedBooks: Book[];
++  onRefresh: () => void;
++}) {
++  const [books, setBooks] = React.useState<Book[]>([]),
++    [loading, setLoading] = React.useState(true),
++    [error, setError] = React.useState(''),
++    [query, setQuery] = React.useState(''),
++    [selected, setSelected] = React.useState<string[]>([]),
++    [plan, setPlan] = React.useState<RemovalPlan | null>(null),
++    [revision, refresh] = React.useState(0);
++  React.useEffect(() => {
++    let active = true;
++    setLoading(true);
++    setError('');
++    Promise.all(deletedBooks.map(b => DatabaseService.getRecord(b.key, 'books'))).then(rows => {
++      if (active) {
++        const full = rows.filter(Boolean);
++        setBooks(full);
++        setSelected(keys => keys.filter(k => full.some(b => b.key === k)));
++        setLoading(false);
++      }
++    }, reason => {
++      if (active) {
++        setError(reason instanceof Error ? reason.message : '回收站加载失败');
++        setLoading(false);
++      }
++    });
++    return () => {
++      active = false;
++    };
++  }, [deletedBooks, revision]);
++  const reload = () => {
++    onRefresh();
++    refresh(r => r + 1);
++  };
++  const restore = (keys: string[]) => {
++    try {
++      keys.forEach(key => ConfigService.deleteListConfig(key, 'deletedBooks'));
++      setSelected([]);
++      reload();
++    } catch (reason) {
++      setError(reason instanceof Error ? reason.message : '恢复失败');
++      reload();
++    }
++  };
++  const visible = books.filter(b => `${b.name} ${b.author}`.toLocaleLowerCase().includes(query.toLocaleLowerCase()));
++  return <section className={css.workspace} aria-label="回收站"><header className={css.heading}><div><h1>回收站</h1><p>{books.length} 本图书 · 恢复后保留原有阅读记录</p></div><div className={css.actions}><Button disabled={!books.length || loading} onClick={() => restore(books.map(b => b.key))}>全部恢复</Button><Button disabled={!books.length || loading} tone="danger" onClick={() => setPlan({
++          kind: 'purge',
++          keys: books.map(b => b.key)
++        })}>清空回收站</Button></div></header><div className={css.toolbar}><Input type="search" aria-label="搜索回收站" placeholder="搜索书名或作者" value={query} onChange={e => setQuery(e.currentTarget.value)} />{selected.length > 0 && <><span>已选 {selected.length} 本</span><Button onClick={() => restore(selected)}>恢复所选</Button><Button tone="danger" onClick={() => setPlan({
++          kind: 'purge',
++          keys: selected
++        })}>永久删除所选</Button><Button onClick={() => setSelected([])}>取消选择</Button></>}</div><div className={css.scroll}>{error && <Message error>{error}<Button onClick={reload}>重试</Button></Message>}{loading ? <Message>正在加载回收站…</Message> : !books.length ? <div className={css.empty}><h2>回收站是空的</h2><p>从书库移除的图书会暂存在这里。</p></div> : !visible.length ? <Message>没有符合搜索条件的图书。</Message> : <ul className={css.list}>{visible.map(book => <li key={book.key} className={css.item}><Button aria-label={`选择图书：${book.name}`} aria-pressed={selected.includes(book.key)} onClick={() => setSelected(keys => keys.includes(book.key) ? keys.filter(k => k !== book.key) : [...keys, book.key])}>{selected.includes(book.key) ? '已选' : '选择'}</Button><div className={css.cover}><BookCover book={book} /></div><div className={css.copy}><h2>{book.name}</h2><p>{book.author || '未知作者'} · {book.format}</p></div><div className={css.actions}><Button onClick={() => restore([book.key])}>恢复图书</Button><Button tone="danger" onClick={() => setPlan({
++              kind: 'purge',
++              keys: [book.key]
++            })}>永久删除</Button></div></li>)}</ul>}</div>{plan && <BookRemovalPanel plan={plan} onClose={() => setPlan(null)} onChanged={reload} />}</section>;
++}
+-- 
+2.50.1 (Apple Git-155)
+

@@ -1,0 +1,22 @@
+From f8d19ec608e8426ba9d0a66957c698cc15bfaaf4 Mon Sep 17 00:00:00 2001
+From: lucas275027 <lucas.yelei@icloud.com>
+Date: Sun, 18 Oct 2026 11:33:40 +0800
+Subject: [PATCH] Keep the legacy frame from repainting reader paper
+
+---
+ src/reader-ui/reader/ReaderSurface.module.css | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/src/reader-ui/reader/ReaderSurface.module.css b/src/reader-ui/reader/ReaderSurface.module.css
+index d5073ea..26dacd2 100644
+--- a/src/reader-ui/reader/ReaderSurface.module.css
++++ b/src/reader-ui/reader/ReaderSurface.module.css
+@@ -19,3 +19,5 @@
+ /* Retire the old stacked-sheet decoration; these are app chrome, not rendition content. */
+ .surface :global(.background-box2),.surface :global(.background-box3){display:none;}
+ .surface :global(.background),.surface :global(.background-box1){border:0;box-shadow:none;border-radius:18px;}
++/* The decorative frame must not repaint the actual paper with a derived legacy color. */
++.surface :global(.background-box1){background:transparent;}
+-- 
+2.50.1 (Apple Git-155)
+

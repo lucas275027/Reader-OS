@@ -1,0 +1,34 @@
+From 4008165d6d0352428b58c83a2964141c1e6098c7 Mon Sep 17 00:00:00 2001
+From: lucas275027 <lucas.yelei@icloud.com>
+Date: Tue, 20 Oct 2026 23:38:00 +0800
+Subject: [PATCH] Verify Vault persistence failure blocks local import
+
+---
+ src/reader-ui/adapters/importCommands.test.ts | 6 ++----
+ 1 file changed, 2 insertions(+), 4 deletions(-)
+
+diff --git a/src/reader-ui/adapters/importCommands.test.ts b/src/reader-ui/adapters/importCommands.test.ts
+index 0e94962..e408e30 100644
+--- a/src/reader-ui/adapters/importCommands.test.ts
++++ b/src/reader-ui/adapters/importCommands.test.ts
+@@ -1,6 +1,4 @@
+ import { importFileBatch, ImportBatchError, importUiFile } from './importCommands';
+-jest.mock('../../utils/reader/vaultOriginalBridge',()=>({persistVaultOriginal:jest.fn(async()=>{})}));
+-import {persistVaultOriginal} from '../../utils/reader/vaultOriginalBridge';
+ declare const it: any, expect: any, jest: any;
+ it('retains the failed and unprocessed files after a partial import failure', async () => {
+   const files = [new File(['a'], 'a.epub'), new File(['b'], 'b.epub'), new File(['c'], 'c.epub')],
+@@ -56,8 +54,8 @@ it('retains an existing duplicate identity and validates formats before touching
+ });
+ 
+ it('does not create a local shelf entry if the Vault original write fails',async()=>{
+- (persistVaultOriginal as any).mockRejectedValueOnce(new Error('磁盘已满'));
++ const persist=jest.spyOn(require('../../utils/reader/vaultOriginalBridge'),'persistVaultOriginal').mockRejectedValueOnce(new Error('磁盘已满'));
+  const services={formats:['.epub'],run:jest.fn(),hash:jest.fn(),find:jest.fn()};
+  await expect(importUiFile(new File(['abc'],'book.epub'),services)).rejects.toThrow('磁盘已满');
+- expect(services.run).not.toHaveBeenCalled();
++ expect(services.run).not.toHaveBeenCalled();persist.mockRestore();
+ });
+-- 
+2.50.1 (Apple Git-155)
+

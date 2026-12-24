@@ -1,0 +1,55 @@
+.reader-v3-knowledge-visual-fixture .reader-v3-knowledge-state-evidence {
+  position: absolute;
+  top: 176px;
+  right: 28px;
+  bottom: 20px;
+  left: 244px;
+  z-index: 410;
+  min-width: 0;
+  min-height: 0;
+  box-sizing: border-box;
+  border: 1px solid var(--ros-v3-line-soft);
+  border-radius: 18px;
+  background: var(--ros-v3-bg-app);
+  box-shadow: var(--ros-v3-shadow-hover);
+}
+
+.reader-v3-knowledge-visual-fixture
+  .reader-v3-knowledge-state-evidence.is-mixed-cards {
+  padding: 18px;
+  overflow: hidden;
+}
+
+.reader-v3-knowledge-visual-fixture
+  .reader-v3-knowledge-state-evidence.is-mixed-cards
+  .reader-center-knowledge-card-grid {
+  height: 100%;
+  overflow: auto;
+  align-items: start;
+  align-content: start;
+  grid-auto-flow: row;
+}
+
+.reader-v3-knowledge-visual-fixture
+  .reader-v3-knowledge-state-evidence.is-long-excerpts {
+  padding: 18px;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+
+.reader-v3-knowledge-visual-fixture
+  .reader-v3-knowledge-state-evidence.is-long-excerpts
+  .reader-center-knowledge-excerpt-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: max-content;
+  overflow: visible;
+}
+
+@media (max-width: 1180px) {
+  .reader-v3-knowledge-visual-fixture .reader-v3-knowledge-state-evidence {
+    right: 18px;
+    left: 228px;
+  }
+}

@@ -1,0 +1,43 @@
+From 6f8851357cc75b544136e33a3d0e5b279aa8c318 Mon Sep 17 00:00:00 2001
+From: lucas275027 <lucas.yelei@icloud.com>
+Date: Wed, 28 Oct 2026 23:20:36 +0800
+Subject: [PATCH] Apply native palette consistently to settings and portal
+ overlays
+
+---
+ src/reader-ui/library/LibraryWorkspace.module.css | 3 +--
+ src/reader-ui/theme/tokens.module.css             | 7 +++++++
+ 2 files changed, 8 insertions(+), 2 deletions(-)
+
+diff --git a/src/reader-ui/library/LibraryWorkspace.module.css b/src/reader-ui/library/LibraryWorkspace.module.css
+index d45924e..10e4e62 100644
+--- a/src/reader-ui/library/LibraryWorkspace.module.css
++++ b/src/reader-ui/library/LibraryWorkspace.module.css
+@@ -71,8 +71,7 @@
+ @media(max-width:650px){.libraryScroll{padding:4px 16px 24px}.browseTools{padding-block:0 16px;margin-bottom:20px}.browseTools .viewActions{margin-inline-start:0;gap:8px}.browseTools .toolbar{align-items:flex-start}.browseTools .categoryRow{margin-top:16px}}
+ 
+ /* Native library composition: navigation, toolbar and book content have separate jobs. */
+-.app{grid-template-columns:clamp(210px,16.6vw,280px) minmax(0,1fr);--ui-canvas:#fff;--ui-base:#fff;--ui-subtle:#f0f4f8;--ui-text:#1d1d1f;--ui-secondary:#68717d;--ui-border:#d7dce3;--ui-border-subtle:#e6e9ee;--ui-accent:#007aff;--ui-accent-hover:#0069dc;--ui-accent-pressed:#0058bc;--ui-accent-soft:#dcecff;--ui-accent-soft-hover:#cee4ff;--ui-accent-soft-pressed:#bbd9ff;--ui-accent-text:#0066d6;--ui-on-accent:#fff;--brick-color-accent-solid:var(--ui-accent);--brick-color-accent-solid-hover:var(--ui-accent-hover);--brick-color-accent-solid-pressed:var(--ui-accent-pressed);--brick-color-accent-soft:var(--ui-accent-soft);--brick-color-accent-soft-hover:var(--ui-accent-soft-hover);--brick-color-accent-soft-pressed:var(--ui-accent-soft-pressed);--brick-color-accent-text:var(--ui-accent-text);--brick-color-focus-ring:var(--ui-accent-text);--brick-color-text-primary:var(--ui-text);--brick-color-text-secondary:var(--ui-secondary);--brick-color-surface-canvas:var(--ui-canvas);--brick-color-surface-subtle:var(--ui-subtle);--brick-color-border-default:var(--ui-border);--brick-color-border-subtle:var(--ui-border-subtle)}
+-:global([data-ui-mode="dark"]) .app{--ui-canvas:#1c1c1e;--ui-base:#242426;--ui-subtle:#25272b;--ui-text:#f5f5f7;--ui-secondary:#a8afb9;--ui-border:#4d535e;--ui-border-subtle:#363a42;--ui-accent:#0a84ff;--ui-accent-hover:#379bff;--ui-accent-pressed:#0071e3;--ui-accent-soft:#183c65;--ui-accent-soft-hover:#204b7a;--ui-accent-soft-pressed:#285989;--ui-accent-text:#67b0ff}
++.app{grid-template-columns:clamp(210px,16.6vw,280px) minmax(0,1fr)}
+ .sidebar{padding:24px 16px 20px;gap:28px;background:var(--ui-subtle)}.brandRow .wordmark{padding:0 8px;font-size:20px;letter-spacing:-.03em;font-weight:600}.navigation{font-size:15px}.sidebarBottom .footerActions{gap:8px}.themeIcon{color:var(--ui-secondary)}
+ .library{grid-template-columns:minmax(0,1fr)}.libraryMain,.libraryMain[data-book-categories]{grid-template-rows:auto auto minmax(0,1fr)}
+ .topbar{display:flex;align-items:center;justify-content:space-between;gap:24px;padding:12px 24px;min-height:72px;box-sizing:border-box;border-bottom:1px solid var(--ui-border-subtle);background:var(--ui-base)}
+diff --git a/src/reader-ui/theme/tokens.module.css b/src/reader-ui/theme/tokens.module.css
+index 02f6f41..42205a8 100644
+--- a/src/reader-ui/theme/tokens.module.css
++++ b/src/reader-ui/theme/tokens.module.css
+@@ -148,3 +148,10 @@
+ .scope [data-reader-scrolling],.scope *:focus-visible{scrollbar-color:var(--ui-muted) transparent;}
+ .scope [data-reader-scrolling]::-webkit-scrollbar-thumb,.scope *::-webkit-scrollbar-thumb:hover{background-color:var(--ui-muted);}
+ @media(forced-colors:active){.scope *{scrollbar-color:auto;}}
++
++/* App-wide native palette includes portal overlays and settings, not just the shelf. */
++.scope{--ui-canvas:#fff;--ui-base:#fff;--ui-subtle:#f0f4f8;--ui-text:#1d1d1f;--ui-secondary:#68717d;--ui-border:#d7dce3;--ui-border-subtle:#e6e9ee;--ui-accent:#007aff;--ui-accent-hover:#0069dc;--ui-accent-pressed:#0058bc;--ui-accent-soft:#dcecff;--ui-accent-soft-hover:#cee4ff;--ui-accent-soft-pressed:#bbd9ff;--ui-accent-text:#0066d6;--ui-on-accent:#fff;--brick-color-accent-solid:var(--ui-accent);--brick-color-accent-solid-hover:var(--ui-accent-hover);--brick-color-accent-solid-pressed:var(--ui-accent-pressed);--brick-color-accent-soft:var(--ui-accent-soft);--brick-color-accent-soft-hover:var(--ui-accent-soft-hover);--brick-color-accent-soft-pressed:var(--ui-accent-soft-pressed);--brick-color-accent-text:var(--ui-accent-text);--brick-color-focus-ring:var(--ui-accent-text);--brick-color-text-primary:var(--ui-text);--brick-color-text-secondary:var(--ui-secondary);--brick-color-surface-canvas:var(--ui-canvas);--brick-color-surface-subtle:var(--ui-subtle);--brick-color-border-default:var(--ui-border);--brick-color-border-subtle:var(--ui-border-subtle)}
++.scope[data-ui-mode="dark"]{--ui-canvas:#1c1c1e;--ui-base:#242426;--ui-subtle:#25272b;--ui-text:#f5f5f7;--ui-secondary:#a8afb9;--ui-border:#4d535e;--ui-border-subtle:#363a42;--ui-accent:#0a84ff;--ui-accent-hover:#379bff;--ui-accent-pressed:#0071e3;--ui-accent-soft:#183c65;--ui-accent-soft-hover:#204b7a;--ui-accent-soft-pressed:#285989;--ui-accent-text:#67b0ff}
++
++.scope{--ui-muted:#737b86;--ui-disabled:#8b929d;--ui-inverse:#fff;--ui-border-strong:#777f8c;--ui-overlay:#fff;--ui-raised:#fff;--ui-shadow:0 18px 52px rgba(20,24,32,.2);--ui-scrim:rgba(16,20,28,.42)}
++.scope[data-ui-mode="dark"]{--ui-muted:#9aa2af;--ui-disabled:#818995;--ui-inverse:#1c1c1e;--ui-border-strong:#949caa;--ui-overlay:#29292c;--ui-raised:#29292c;--ui-on-accent:#fff;--ui-shadow:0 18px 52px rgba(0,0,0,.45);--ui-scrim:rgba(0,0,0,.56)}
+-- 
+2.50.1 (Apple Git-155)
+

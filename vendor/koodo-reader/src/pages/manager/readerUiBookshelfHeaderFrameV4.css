@@ -1,0 +1,186 @@
+/* Reader OS 0112 · Real-host Bookshelf header frame.
+ * The legacy Koodo siblings remain for behavior, but Reader OS owns their slots.
+ */
+
+.reader-os-app.ros-library-shell:not(.is-knowledge-center) {
+  --ros-library-header-row-1: 36px;
+  --ros-library-header-row-2: 118px;
+  --ros-library-header-left: calc(var(--ros-sidebar-width) + 40px);
+  --ros-library-header-right: 40px;
+  --ros-library-header-more-slot: calc(var(--ros-control-icon-size) + 16px);
+}
+
+/* The Reader OS heading owns its natural content height. Legacy fixed heights
+ * must never clip the subtitle in the real Obsidian host. */
+.reader-os-app.ros-library-shell:not(.is-knowledge-center)
+  .reader-library-v3-heading {
+  height: auto !important;
+  min-height: 64px !important;
+  overflow: visible !important;
+  box-sizing: border-box;
+}
+
+.reader-os-app.ros-library-shell:not(.is-knowledge-center)
+  .reader-library-v3-heading > div {
+  height: auto !important;
+  min-height: 0 !important;
+  overflow: visible !important;
+}
+
+.reader-os-app.ros-library-shell:not(.is-knowledge-center)
+  .reader-library-v3-heading p {
+  height: auto !important;
+  min-height: 0 !important;
+  max-height: none !important;
+  margin: 6px 0 0 !important;
+  padding: 0 !important;
+  overflow: visible !important;
+  white-space: normal !important;
+  line-height: 1.45 !important;
+}
+
+/* The view switcher is one fixed segmented control. None of its three modes
+ * may donate width to neighboring filters or More. */
+.reader-os-app.ros-library-shell:not(.is-knowledge-center)
+  .book-list-view {
+  display: grid !important;
+  grid-template-columns: repeat(3, var(--ros-control-icon-size));
+  grid-auto-rows: var(--ros-control-icon-size);
+  align-items: center;
+  flex: 0 0 auto;
+  width: calc((var(--ros-control-icon-size) * 3) + 14px) !important;
+  min-width: calc((var(--ros-control-icon-size) * 3) + 14px) !important;
+  max-width: calc((var(--ros-control-icon-size) * 3) + 14px) !important;
+  height: var(--ros-control-height) !important;
+  gap: 4px !important;
+  padding: 3px !important;
+  box-sizing: border-box;
+  overflow: visible !important;
+}
+
+.reader-os-app.ros-library-shell:not(.is-knowledge-center)
+  .book-list-view .card-list-mode {
+  flex: 0 0 var(--ros-control-icon-size) !important;
+  width: var(--ros-control-icon-size) !important;
+  min-width: var(--ros-control-icon-size) !important;
+  max-width: var(--ros-control-icon-size) !important;
+  height: var(--ros-control-icon-size) !important;
+  min-height: var(--ros-control-icon-size) !important;
+  max-height: var(--ros-control-icon-size) !important;
+  margin: 0 !important;
+  box-sizing: border-box;
+}
+
+/* More owns an independent fixed slot at the far right of row two. */
+.reader-os-app.ros-library-shell:not(.is-knowledge-center)
+  .reader-center-library-more-trigger {
+  flex: 0 0 var(--ros-control-icon-size) !important;
+  flex-shrink: 0;
+  width: var(--ros-control-icon-size) !important;
+  min-width: var(--ros-control-icon-size) !important;
+  max-width: var(--ros-control-icon-size) !important;
+  height: var(--ros-control-icon-size) !important;
+  min-height: var(--ros-control-icon-size) !important;
+  margin-left: auto !important;
+  box-sizing: border-box;
+}
+
+/* Wide and standard real-host panes use two explicit header rows:
+ * row 1 = heading + search/sort/import
+ * row 2 = shelf + utility cluster + fixed view segment + More. */
+@media (min-width: 1081px) {
+  .reader-os-app.ros-library-shell:not(.is-knowledge-center)
+    > .header {
+    top: var(--ros-library-header-row-1) !important;
+    left: auto !important;
+    right: var(--ros-library-header-right) !important;
+    width: min(
+      520px,
+      calc(100% - var(--ros-sidebar-width) - 520px)
+    ) !important;
+    min-width: 390px !important;
+    height: var(--ros-control-height) !important;
+    display: flex !important;
+    align-items: center !important;
+    justify-content: flex-end !important;
+    flex-wrap: nowrap !important;
+    flex: 0 0 auto;
+    flex-shrink: 0;
+    overflow: visible !important;
+    box-sizing: border-box;
+  }
+
+  .reader-os-app.ros-library-shell:not(.is-knowledge-center)
+    > .reader-center-library-topbar {
+    top: var(--ros-library-header-row-2) !important;
+    left: var(--ros-library-header-left) !important;
+    right: var(--ros-library-header-right) !important;
+    width: auto !important;
+    min-width: 0 !important;
+    height: var(--ros-control-height) !important;
+    display: flex !important;
+    align-items: center !important;
+    justify-content: flex-start !important;
+    flex-wrap: nowrap !important;
+    overflow: visible !important;
+    pointer-events: none;
+    box-sizing: border-box;
+  }
+
+  .reader-os-app.ros-library-shell:not(.is-knowledge-center)
+    > .reader-center-library-topbar > * {
+    pointer-events: auto;
+  }
+
+  .reader-os-app.ros-library-shell:not(.is-knowledge-center)
+    .book-list-header:not(:has(.book-manage-title)) {
+    top: var(--ros-library-header-row-2) !important;
+    left: calc(var(--ros-sidebar-width) + 178px) !important;
+    right: calc(
+      var(--ros-library-header-right) + var(--ros-library-header-more-slot)
+    ) !important;
+    width: auto !important;
+    max-width: none !important;
+    min-width: 0 !important;
+    height: var(--ros-control-height) !important;
+    min-height: var(--ros-control-height) !important;
+    display: flex !important;
+    align-items: center !important;
+    justify-content: flex-end !important;
+    overflow: visible !important;
+    box-sizing: border-box;
+  }
+
+  .reader-os-app.ros-library-shell:not(.is-knowledge-center)
+    .book-list-header:not(:has(.book-manage-title))
+    .book-list-header-right {
+    display: flex !important;
+    align-items: center !important;
+    justify-content: flex-end !important;
+    flex: 0 0 auto;
+    min-width: max-content !important;
+    max-width: none !important;
+    flex-wrap: nowrap !important;
+    overflow: visible !important;
+  }
+}
+
+/* Standard panes keep the same two-row ownership while allowing the search
+ * lane to contract before it can collide with the heading. */
+@media (min-width: 1081px) and (max-width: 1240px) {
+  .reader-os-app.ros-library-shell:not(.is-knowledge-center)
+    > .header {
+    width: min(460px, 42vw) !important;
+    min-width: 350px !important;
+  }
+
+  .reader-os-app.ros-library-shell:not(.is-knowledge-center)
+    .book-list-header:not(:has(.book-manage-title)) {
+    left: calc(var(--ros-sidebar-width) + 160px) !important;
+  }
+
+  .reader-os-app.ros-library-shell:not(.is-knowledge-center)
+    .book-list-header-right {
+    gap: 8px !important;
+  }
+}

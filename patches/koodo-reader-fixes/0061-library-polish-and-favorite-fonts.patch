@@ -1,0 +1,288 @@
+From 2246e8a08a32bd308bf6f93c41c243d2e9a13b72 Mon Sep 17 00:00:00 2001
+From: lucas275027 <lucas.yelei@icloud.com>
+Date: Sun, 18 Oct 2026 17:36:52 +0800
+Subject: [PATCH] feat(reader-ui): refine library controls and add favorite
+ system fonts
+
+---
+ .../readerSettings/dropdownList/component.tsx  |  4 ++--
+ src/reader-ui/ReaderUiRoot.tsx                 |  4 +++-
+ src/reader-ui/knowledge/KnowledgeThemes.tsx    |  2 +-
+ .../knowledge/KnowledgeWorkspace.module.css    |  5 +++++
+ .../library/LibraryWorkspace.module.css        |  5 +++++
+ src/reader-ui/library/LibraryWorkspace.tsx     |  4 ++--
+ .../reader/AppearancePanel.module.css          |  5 +++++
+ src/reader-ui/reader/FontChoices.test.tsx      | 14 ++++++++++++++
+ src/reader-ui/reader/FontChoices.tsx           | 18 +++++++++++-------
+ src/reader-ui/theme/scrollActivity.test.tsx    | 17 +++++++++++++++++
+ src/reader-ui/theme/scrollActivity.ts          |  7 +++++++
+ src/reader-ui/theme/tokens.module.css          |  9 +++++++++
+ src/utils/common.ts                            |  4 ++--
+ src/utils/file/fontUtil.ts                     |  6 +++++-
+ 14 files changed, 88 insertions(+), 16 deletions(-)
+ create mode 100644 src/reader-ui/theme/scrollActivity.test.tsx
+ create mode 100644 src/reader-ui/theme/scrollActivity.ts
+
+diff --git a/src/components/readerSettings/dropdownList/component.tsx b/src/components/readerSettings/dropdownList/component.tsx
+index 9c0cf96..ef7c8e4 100644
+--- a/src/components/readerSettings/dropdownList/component.tsx
++++ b/src/components/readerSettings/dropdownList/component.tsx
+@@ -65,7 +65,7 @@ class DropdownList extends React.Component<DropdownListProps, DropdownListState>
+       if (!this.mounted || request !== this.fontRequest) return;
+       this.setState({
+         fontOptions: options,
+-        fontError: "",
++        fontError: FontUtil.systemFontError || "",
+         currentFontFamilyValue: ConfigService.getReaderConfig("fontFamily") || "Built-in font",
+         currentSubFontFamilyValue: ConfigService.getReaderConfig("subFontFamily") || "Built-in font"
+       });
+@@ -203,7 +203,7 @@ class DropdownList extends React.Component<DropdownListProps, DropdownListState>
+       selectAction: this.state.currentSelectActionValue
+     };
+     const items = dropdownList.filter(item => !this.props.group || ["fontFamily", "bookLayout"].includes(item.value) === (this.props.group === "basic")).sort((a, b) => this.props.group === "basic" ? ["fontFamily", "bookLayout"].indexOf(a.value) - ["fontFamily", "bookLayout"].indexOf(b.value) : 0).filter(item => !isPDF || item.isPDF);
+-    return <div className={css.fields}>{this.state.fontError && <><Message error>{this.state.fontError}</Message><Button onClick={this.loadMergedFonts}>重新读取字体</Button></>}{items.map(item => <React.Fragment key={item.value}>{item.value === "fontFamily" ? <FontChoices value={values[item.value]} options={this.state.fontOptions.map(option=>({value:option.value,label:option.value === 'Built-in font' ? '系统字体' : option.label}))} onChange={value=>this.handleView({target:{value}},item.value)} onManage={this.handleManageFonts}/> : <PreferenceSelect label={this.props.t(item.title)} value={values[item.value] || ""} onChange={value => this.handleView({
++    return <div className={css.fields}>{this.state.fontError && <><Message error>{this.state.fontError}</Message><Button onClick={this.loadMergedFonts}>重新读取字体</Button></>}{items.map(item => <React.Fragment key={item.value}>{item.value === "fontFamily" ? <FontChoices value={values[item.value]} options={this.state.fontOptions.map(option=>({value:option.value,label:option.value === 'Built-in font' ? '系统字体' : option.label}))} onChange={value=>this.handleView({target:{value}},item.value)} onManage={this.handleManageFonts} onReadSystem={this.loadMergedFonts}/> : <PreferenceSelect label={this.props.t(item.title)} value={values[item.value] || ""} onChange={value => this.handleView({
+           target: {
+             value
+           }
+diff --git a/src/reader-ui/ReaderUiRoot.tsx b/src/reader-ui/ReaderUiRoot.tsx
+index 7a93f9c..5f5ccf7 100644
+--- a/src/reader-ui/ReaderUiRoot.tsx
++++ b/src/reader-ui/ReaderUiRoot.tsx
+@@ -3,6 +3,7 @@ import { AppearanceProvider, useAppearance } from './theme/AppearanceProvider';
+ import { OverlayProvider } from './overlays/OverlayProvider';
+ import tokens from './theme/tokens.module.css';
+ import './entry.css';
++import {useScrollActivity} from './theme/scrollActivity';
+ import { ImportTaskProvider } from './imports/ImportTaskContext';
+ function Scope({
+   children
+@@ -12,7 +13,8 @@ function Scope({
+   const {
+     mode
+   } = useAppearance();
+-  return <div data-reader-ui-root="" data-ui-mode={mode} className={tokens.scope}><ImportTaskProvider><OverlayProvider>{children}</OverlayProvider></ImportTaskProvider></div>;
++  const scrollActivity=useScrollActivity();
++  return <div onScrollCapture={scrollActivity} data-reader-ui-root="" data-ui-mode={mode} className={tokens.scope}><ImportTaskProvider><OverlayProvider>{children}</OverlayProvider></ImportTaskProvider></div>;
+ }
+ export function ReaderUiRoot({
+   children
+diff --git a/src/reader-ui/knowledge/KnowledgeThemes.tsx b/src/reader-ui/knowledge/KnowledgeThemes.tsx
+index 2834c88..789863e 100644
+--- a/src/reader-ui/knowledge/KnowledgeThemes.tsx
++++ b/src/reader-ui/knowledge/KnowledgeThemes.tsx
+@@ -56,5 +56,5 @@ export function KnowledgeThemes({
+ }: ThemeViewProps) {
+   const themes = React.useMemo(() => buildThemes(annotations, cards), [annotations, cards]);
+   if (!themes.length) return <p className={css.empty} role="status">还没有可聚合的主题。为摘录或知识卡添加标签后，这里会自动形成主题。</p>;
+-  return <div className={css.grid} aria-label="知识主题">{themes.map(theme => <article className={css.card} key={theme.tag}><div className={css.row}><h2>#{theme.tag}</h2><span className={css.tag}>{theme.count} 条内容</span></div>{theme.excerpts[0] && <blockquote>{theme.excerpts[0]}</blockquote>}{theme.cards.map(title => <p key={title}>{title}</p>)}<Button onClick={() => onSelectTheme(theme.tag)}>查看主题</Button></article>)}</div>;
++  return <div className={css.grid} aria-label="知识主题">{themes.map(theme => <article className={`${css.card} ${css.themeCard}`} key={theme.tag}><div className={css.row}><h2>#{theme.tag}</h2><span className={css.tag}>{theme.count} 条内容</span></div>{theme.excerpts[0] && <blockquote>{theme.excerpts[0]}</blockquote>}{theme.cards.map(title => <p key={title}>{title}</p>)}<Button onClick={() => onSelectTheme(theme.tag)}>查看主题</Button></article>)}</div>;
+ }
+diff --git a/src/reader-ui/knowledge/KnowledgeWorkspace.module.css b/src/reader-ui/knowledge/KnowledgeWorkspace.module.css
+index c403f0c..60be970 100644
+--- a/src/reader-ui/knowledge/KnowledgeWorkspace.module.css
++++ b/src/reader-ui/knowledge/KnowledgeWorkspace.module.css
+@@ -5,3 +5,8 @@
+ .filterControl{inline-size:min(100%,260px)}.filters{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));max-inline-size:960px}
+ 
+ .cardSummary{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:5;overflow:hidden}
++
++.content>.toolbar{justify-content:flex-start;align-items:flex-end;gap:12px;}
++.content>.toolbar>.filterControl{margin-inline-end:auto;}
++.themeCard{display:flex;flex-direction:column;}
++.themeCard>button{inline-size:100%;min-block-size:44px;block-size:44px;flex:none;margin-block-start:auto;}
+diff --git a/src/reader-ui/library/LibraryWorkspace.module.css b/src/reader-ui/library/LibraryWorkspace.module.css
+index b9a7525..ed8e382 100644
+--- a/src/reader-ui/library/LibraryWorkspace.module.css
++++ b/src/reader-ui/library/LibraryWorkspace.module.css
+@@ -21,3 +21,8 @@
+ .bookList .bookSelect{padding:14px 52px 14px 14px;gap:20px;}
+ .bookList .bookCover{margin:0;}
+ @media(max-width:650px){.brandRow{flex-direction:column;gap:8px;}.brandRow .wordmark{padding:0;}.bookSelect.bookSelect{padding:10px 8px 16px;}.bookList .bookSelect{padding:12px 42px 12px 10px;gap:12px;}.progress{padding-inline-end:26px;gap:6px;}}
++
++.viewActions{display:flex;align-items:center;gap:12px;margin-inline-start:auto;}
++.viewSwitch{border:1px solid var(--ui-border);border-radius:9px;overflow:hidden;}
++.bookCover{background:transparent;}
++.bookCover [data-slot="image"]{background:transparent;border-radius:0;}
+diff --git a/src/reader-ui/library/LibraryWorkspace.tsx b/src/reader-ui/library/LibraryWorkspace.tsx
+index ca8ab23..8c3c83a 100644
+--- a/src/reader-ui/library/LibraryWorkspace.tsx
++++ b/src/reader-ui/library/LibraryWorkspace.tsx
+@@ -121,9 +121,9 @@ export function LibraryWorkspace(p: LibraryWorkspaceProps) {
+           onSelect: p.onManage
+         }]} /></header><div className={css.toolbar}>{p.isSelectBook ? <BatchActions books={records} visibleBooks={items} selectedBooks={p.selectedBooks} searchResults={items} isSearch={!!query} handleSelectBook={p.handleSelectBook} handleSelectedBooks={p.handleSelectedBooks} handleAddDialog={p.handleAddDialog} handleDeleteDialog={p.handleDeleteDialog} t={text => text} /> : <><ToggleGroup.Root type="single" value={filter} onValueChange={v => {
+             if (v) setFilter((v as ReadingFilter));
+-          }} aria-label="阅读状态" attached variant="solid" shape="pill"><ToggleGroup.Item value="all">全部</ToggleGroup.Item><ToggleGroup.Item value="reading">在读</ToggleGroup.Item><ToggleGroup.Item value="finished">已读</ToggleGroup.Item></ToggleGroup.Root><Button onClick={p.onSort} disabled={p.section === 'recent'}>排序</Button><ToggleGroup.Root type="single" value={view} onValueChange={v => {
++          }} aria-label="阅读状态" attached variant="solid" shape="pill"><ToggleGroup.Item value="all">全部</ToggleGroup.Item><ToggleGroup.Item value="reading">在读</ToggleGroup.Item><ToggleGroup.Item value="finished">已读</ToggleGroup.Item></ToggleGroup.Root><div className={css.viewActions}><Button onClick={p.onSort} disabled={p.section === 'recent'}>排序</Button><ToggleGroup.Root type="single" value={view} onValueChange={v => {
+             if (v) setView(v);
+-          }} aria-label="书库视图" attached variant="soft" tone="neutral"><ToggleGroup.Item iconOnly value="grid" aria-label="网格视图"><ReaderIcon name="grid" /></ToggleGroup.Item><ToggleGroup.Item iconOnly value="list" aria-label="列表视图"><ReaderIcon name="list" /></ToggleGroup.Item></ToggleGroup.Root></>}</div><div className={css.libraryScroll}>{loading ? <p className={css.empty} role="status">正在读取书库…</p> : error ? <div className={css.empty}><Message error>{error}</Message><Button onClick={() => reload(old => old + 1)}>重试读取</Button></div> : <><div className={view === 'grid' ? css.books : css.bookList}>{items.map(book => {
++          }} aria-label="书库视图" className={css.viewSwitch} attached variant="soft" tone="neutral"><ToggleGroup.Item iconOnly value="grid" aria-label="网格视图"><ReaderIcon name="grid" /></ToggleGroup.Item><ToggleGroup.Item iconOnly value="list" aria-label="列表视图"><ReaderIcon name="list" /></ToggleGroup.Item></ToggleGroup.Root></div></>}</div><div className={css.libraryScroll}>{loading ? <p className={css.empty} role="status">正在读取书库…</p> : error ? <div className={css.empty}><Message error>{error}</Message><Button onClick={() => reload(old => old + 1)}>重试读取</Button></div> : <><div className={view === 'grid' ? css.books : css.bookList}>{items.map(book => {
+               const active = p.isSelectBook ? p.selectedBooks.includes(book.key) : selected?.key === book.key;
+               return <article className={`${css.book}${active ? ' ' + css.selected : ''}`} key={book.key}><Button asChild variant="ghost" className={css.bookSelect}><button type="button" aria-label={`${p.isSelectBook ? '选择图书' : '查看详情'}：${book.name}`} aria-pressed={active} onClick={event => {
+                     if (p.isSelectBook) p.handleSelectedBooks(toggleNativeSelection(p.selectedBooks, book.key));else {
+diff --git a/src/reader-ui/reader/AppearancePanel.module.css b/src/reader-ui/reader/AppearancePanel.module.css
+index 21fb337..f0dfbcd 100644
+--- a/src/reader-ui/reader/AppearancePanel.module.css
++++ b/src/reader-ui/reader/AppearancePanel.module.css
+@@ -8,3 +8,8 @@
+ .fields { display:grid; gap:18px; min-width:0; }
+ .fontGrid.fontGrid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(140px,100%),1fr)); gap:10px; max-block-size:min(52vh,560px); overflow-y:auto; overscroll-behavior:contain; }
+ .fontGrid > * { min-height:54px; overflow-wrap:anywhere; white-space:normal; }
++
++.fontTools{display:flex;align-items:center;gap:4px;flex-wrap:wrap;}
++.fontChoice{display:flex;position:relative;min-inline-size:0;}
++.fontName.fontName{inline-size:100%;min-block-size:54px;white-space:normal;overflow-wrap:anywhere;padding-inline-end:36px;}
++.fontFavorite.fontFavorite{position:absolute;inset-inline-end:2px;inset-block-start:50%;transform:translateY(-50%);min-block-size:32px;}
+diff --git a/src/reader-ui/reader/FontChoices.test.tsx b/src/reader-ui/reader/FontChoices.test.tsx
+index 36c8c5a..412d43d 100644
+--- a/src/reader-ui/reader/FontChoices.test.tsx
++++ b/src/reader-ui/reader/FontChoices.test.tsx
+@@ -12,3 +12,17 @@ it('lists only available fonts, keeps the chosen value and offers font managemen
+  await act(async()=>el.querySelector('button[aria-label="导入或管理字体"]')!.dispatchEvent(new MouseEvent('click',{bubbles:true})));
+  expect(manage).toHaveBeenCalledTimes(1);await act(async()=>root.unmount());
+ });
++it('persists favorites and filters them without changing the selected reading font',async()=>{
++ localStorage.clear();const el=document.createElement('div'),root=createRoot(el),change=jest.fn();
++ const props={value:'a',options:[{value:'a',label:'字体A'},{value:'b',label:'字体B'}],onChange:change,onManage:()=>{}};
++ await act(async()=>root.render(<FontChoices {...props}/>));
++ await act(async()=>el.querySelector('button[aria-label="收藏字体：字体B"]')!.dispatchEvent(new MouseEvent('click',{bubbles:true})));
++ expect(change).not.toHaveBeenCalled();
++ await act(async()=>Array.from(el.querySelectorAll('button')).find(b=>b.textContent==='常用字体')!.click());
++ expect(el.querySelector('[aria-label="正文字体"]')!.textContent).toContain('字体B');
++ expect(el.querySelector('[aria-label="正文字体"]')!.textContent).not.toContain('字体A');
++ await act(async()=>root.unmount());const next=createRoot(el);
++ await act(async()=>next.render(<FontChoices {...props}/>));
++ expect(el.querySelector('button[aria-label="取消收藏：字体B"]')).not.toBeNull();
++ await act(async()=>next.unmount());localStorage.clear();
++});
+diff --git a/src/reader-ui/reader/FontChoices.tsx b/src/reader-ui/reader/FontChoices.tsx
+index a323c21..7172d0e 100644
+--- a/src/reader-ui/reader/FontChoices.tsx
++++ b/src/reader-ui/reader/FontChoices.tsx
+@@ -1,13 +1,17 @@
+ import React from 'react';
+-import { ToggleGroup } from '@flowstack-ui/brick';
+-import { Button, Input } from '../primitives/Controls';
++import { Button, Input, Message } from '../primitives/Controls';
+ import css from './AppearancePanel.module.css';
+-export function FontChoices({value,options,onChange,onManage}:{value:string;options:{value:string;label:string}[];onChange:(value:string)=>void;onManage:()=>void}) {
+- const [query,setQuery]=React.useState('');
+- const visible=options.filter(item=>item.label.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()));
++const FAVORITES_KEY='reader-ui:favorite-fonts:v1';
++function readFavorites():string[]{try{const value=JSON.parse(localStorage.getItem(FAVORITES_KEY)||'[]');return Array.isArray(value)?value.filter(v=>typeof v==='string'):[];}catch{return [];}}
++export function FontChoices({value,options,onChange,onManage,onReadSystem}:{value:string;options:{value:string;label:string}[];onChange:(value:string)=>void;onManage:()=>void;onReadSystem?:()=>void}) {
++ const [query,setQuery]=React.useState(''),[favorites,setFavorites]=React.useState(readFavorites),[onlyFavorites,setOnlyFavorites]=React.useState(false),[error,setError]=React.useState('');
++ const visible=options.filter(item=>(!onlyFavorites||favorites.includes(item.value))&&item.label.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())).sort((a,b)=>Number(favorites.includes(b.value))-Number(favorites.includes(a.value)));
++ const toggle=(font:string)=>{const next=favorites.includes(font)?favorites.filter(v=>v!==font):[...favorites,font];try{localStorage.setItem(FAVORITES_KEY,JSON.stringify(next));setFavorites(next);setError('');}catch{setError('常用字体保存失败，请检查存储空间。');}};
+  return <section className={css.fields} aria-label="字体选择"><div className={css.numericHeading}><h3>字体</h3><Button size="sm" variant="ghost" aria-label="导入或管理字体" onClick={onManage}>管理字体</Button></div>
++  <div className={css.fontTools}><Button size="sm" variant="ghost" tone="neutral" aria-pressed={!onlyFavorites} onClick={()=>setOnlyFavorites(false)}>全部字体</Button><Button size="sm" variant="ghost" tone="neutral" aria-pressed={onlyFavorites} onClick={()=>setOnlyFavorites(true)}>常用字体</Button>{onReadSystem&&<Button size="sm" variant="ghost" onClick={onReadSystem}>读取系统字体</Button>}</div>
+   <Input type="search" aria-label="搜索可用字体" placeholder="搜索可用字体" value={query} onChange={event=>setQuery(event.target.value)}/>
+-  <ToggleGroup.Root type="single" variant="outline" value={value} onValueChange={next=>{if(next)onChange(next);}} className={css.fontGrid} aria-label="正文字体">{visible.map(font=><ToggleGroup.Item value={font.value} key={font.value} style={font.value==='Built-in font'?undefined:{fontFamily:font.value}}>{font.label}</ToggleGroup.Item>)}</ToggleGroup.Root>
+-  {!visible.length && <p>没有匹配的可用字体。</p>}
++  <div className={css.fontGrid} role="group" aria-label="正文字体">{visible.map(font=><div className={css.fontChoice} key={font.value}><Button className={css.fontName} aria-pressed={value===font.value} onClick={()=>onChange(font.value)} style={font.value==='Built-in font'?undefined:{fontFamily:font.value}}>{font.label}</Button>{font.value!=='Built-in font'&&<Button className={css.fontFavorite} size="xs" variant="ghost" tone="neutral" aria-pressed={favorites.includes(font.value)} aria-label={`${favorites.includes(font.value)?'取消收藏':'收藏字体'}：${font.label}`} onClick={()=>toggle(font.value)}>{favorites.includes(font.value)?'★':'☆'}</Button>}</div>)}</div>
++  {!visible.length&&<p>{onlyFavorites?'还没有匹配的常用字体，点击字体旁的星标收藏。':'没有匹配的可用字体。'}</p>}
++  {options.length<=1&&<p>尚未读取到系统字体，可点击“读取系统字体”重试，或通过管理字体导入。</p>}{error&&<Message error>{error}</Message>}
+  </section>;
+ }
+diff --git a/src/reader-ui/theme/scrollActivity.test.tsx b/src/reader-ui/theme/scrollActivity.test.tsx
+new file mode 100644
+index 0000000..7737d7f
+--- /dev/null
++++ b/src/reader-ui/theme/scrollActivity.test.tsx
+@@ -0,0 +1,17 @@
++import React,{act} from 'react';
++import {createRoot} from 'react-dom/client';
++import {useScrollActivity} from './scrollActivity';
++declare const jest:any,it:any,expect:any;
++(globalThis as any).IS_REACT_ACT_ENVIRONMENT=true;
++it('shows scroll feedback during activity, delays hiding on repeat scroll and clears timers on unmount',()=>{
++ jest.useFakeTimers();const el=document.createElement('div'),root=createRoot(el);
++ function View(){const handle=useScrollActivity();return <div onScrollCapture={handle}><div data-testid="scroll"/></div>;}
++ act(()=>root.render(<View/>));const node=el.querySelector('[data-testid="scroll"]')!;
++ act(()=>node.dispatchEvent(new Event('scroll',{bubbles:false})));
++ expect(node.hasAttribute('data-reader-scrolling')).toBe(true);
++ act(()=>jest.advanceTimersByTime(800));act(()=>node.dispatchEvent(new Event('scroll',{bubbles:false})));
++ act(()=>jest.advanceTimersByTime(800));expect(node.hasAttribute('data-reader-scrolling')).toBe(true);
++ act(()=>jest.advanceTimersByTime(100));expect(node.hasAttribute('data-reader-scrolling')).toBe(false);
++ act(()=>node.dispatchEvent(new Event('scroll',{bubbles:false})));
++ act(()=>root.unmount());expect(node.hasAttribute('data-reader-scrolling')).toBe(false);expect(jest.getTimerCount()).toBe(0);jest.useRealTimers();
++});
+diff --git a/src/reader-ui/theme/scrollActivity.ts b/src/reader-ui/theme/scrollActivity.ts
+new file mode 100644
+index 0000000..869fe71
+--- /dev/null
++++ b/src/reader-ui/theme/scrollActivity.ts
+@@ -0,0 +1,7 @@
++import React from 'react';
++/** Keep scrollbar geometry stable; only the thumb fades after scrolling stops. */
++export function useScrollActivity(){
++ const timers=React.useRef(new Map<HTMLElement,ReturnType<typeof setTimeout>>());
++ React.useEffect(()=>{const pending=timers.current;return()=>{pending.forEach((timer,node)=>{clearTimeout(timer);node.removeAttribute('data-reader-scrolling');});pending.clear();};},[]);
++ return React.useCallback((event:React.UIEvent)=>{const node=event.target;if(!(node instanceof HTMLElement))return;const previous=timers.current.get(node);if(previous)clearTimeout(previous);node.setAttribute('data-reader-scrolling','');timers.current.set(node,setTimeout(()=>{node.removeAttribute('data-reader-scrolling');timers.current.delete(node);},900));},[]);
++}
+diff --git a/src/reader-ui/theme/tokens.module.css b/src/reader-ui/theme/tokens.module.css
+index 9a1d559..02f6f41 100644
+--- a/src/reader-ui/theme/tokens.module.css
++++ b/src/reader-ui/theme/tokens.module.css
+@@ -139,3 +139,12 @@
+   --ui-shadow: 0 18px 52px rgba(0,0,0,.45);
+   --ui-scrim: rgba(0,0,0,.56);
+ }
++
++/* Thin, quiet scrollbars; geometry stays stable while the thumb is hidden. */
++.scope *{scrollbar-width:thin;scrollbar-color:transparent transparent;}
++.scope *::-webkit-scrollbar{width:7px;height:7px;}
++.scope *::-webkit-scrollbar-track{background:transparent;}
++.scope *::-webkit-scrollbar-thumb{background:transparent;border-radius:999px;border:2px solid transparent;background-clip:padding-box;}
++.scope [data-reader-scrolling],.scope *:focus-visible{scrollbar-color:var(--ui-muted) transparent;}
++.scope [data-reader-scrolling]::-webkit-scrollbar-thumb,.scope *::-webkit-scrollbar-thumb:hover{background-color:var(--ui-muted);}
++@media(forced-colors:active){.scope *{scrollbar-color:auto;}}
+diff --git a/src/utils/common.ts b/src/utils/common.ts
+index b017870..21836a2 100644
+--- a/src/utils/common.ts
++++ b/src/utils/common.ts
+@@ -699,7 +699,7 @@ export const getPageWidth = (
+ };
+ export const loadFontData = async () => {
+   try {
+-    if (!window.queryLocalFonts) return [];
++    if (!window.queryLocalFonts) throw new Error("当前环境不支持读取系统字体，请通过管理字体导入。");
+     const availableFonts = await window.queryLocalFonts();
+     return availableFonts.map((font: any) => {
+       return {
+@@ -708,7 +708,7 @@ export const loadFontData = async () => {
+       };
+     });
+   } catch (error) {
+-    console.error(error);
++    throw new Error(error instanceof Error ? `系统字体读取失败：${error.message}` : "系统字体读取失败，请允许字体访问后重试。");
+   }
+ };
+ 
+diff --git a/src/utils/file/fontUtil.ts b/src/utils/file/fontUtil.ts
+index 055cf9a..c882e2f 100644
+--- a/src/utils/file/fontUtil.ts
++++ b/src/utils/file/fontUtil.ts
+@@ -208,6 +208,7 @@ class FontUtil {
+     }
+   }
+ 
++  static systemFontError = "";
+   static async getMergedFontOptions(): Promise<
+     { label: string; value: string }[]
+   > {
+@@ -216,7 +217,10 @@ class FontUtil {
+       .filter((meta): meta is FontItem => !!meta)
+       .map((meta) => ({ label: meta.label, value: meta.value }));
+ 
+-    const systemFonts = (await loadFontData()) || [];
++    let systemFonts: {label:string;value:string}[] = [];
++    this.systemFontError = "";
++    try {systemFonts = (await loadFontData()) || [];}
++    catch (reason) {this.systemFontError = reason instanceof Error ? reason.message : "系统字体读取失败，请重试。";}
+ 
+     return [
+       { label: "Built-in font", value: "Built-in font" },
+-- 
+2.50.1 (Apple Git-155)
+

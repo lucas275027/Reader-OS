@@ -1,0 +1,56 @@
+From f922918fb612face6b47a439a76b2cc7513a7e9b Mon Sep 17 00:00:00 2001
+From: lucas275027 <lucas.yelei@icloud.com>
+Date: Thu, 15 Oct 2026 04:46:39 +0800
+Subject: [PATCH] Make search context and library title types explicit
+
+---
+ src/containers/lists/noteList/component.tsx               | 5 +++--
+ src/pages/manager/libraryV3/libraryPresentationAdapter.ts | 2 +-
+ 2 files changed, 4 insertions(+), 3 deletions(-)
+
+diff --git a/src/containers/lists/noteList/component.tsx b/src/containers/lists/noteList/component.tsx
+index 488048e..a8e9f96 100644
+--- a/src/containers/lists/noteList/component.tsx
++++ b/src/containers/lists/noteList/component.tsx
+@@ -15,6 +15,7 @@ import Note from "../../../models/Note";
+ 
+ class NoteList extends React.Component<NoteListProps, NoteListState> {
+   static contextType = KnowledgeSearchContext;
++  private get searchQuery(): string { return typeof this.context === "string" ? this.context : ""; }
+   constructor(props: NoteListProps) {
+     super(props);
+     this.state = {
+@@ -93,7 +94,7 @@ class NoteList extends React.Component<NoteListProps, NoteListState> {
+       mode: this.props.tabMode,
+       bookNamesMap: this.state.bookNamesMap,
+     };
+-    noteProps.cards = (noteProps.cards as Note[]).filter(note => matchesKnowledgeSearch(this.context || "", note, this.state.bookNamesMap[note.bookKey]));
++    noteProps.cards = (noteProps.cards as Note[]).filter(note => matchesKnowledgeSearch(this.searchQuery, note, this.state.bookNamesMap[note.bookKey]));
+     const excerptProps = {
+       cards: noteProps.cards,
+       bookNamesMap: this.state.bookNamesMap,
+@@ -171,7 +172,7 @@ class NoteList extends React.Component<NoteListProps, NoteListState> {
+ 
+         {noteProps.cards.length === 0 ? (
+           <div className="reader-center-note-empty-state">
+-            {this.context?.trim() || this.state.tag.length > 0 ? <p role="status">没有符合当前搜索或标签条件的内容。</p> : <Empty />}
++            {this.searchQuery.trim() || this.state.tag.length > 0 ? <p role="status">没有符合当前搜索或标签条件的内容。</p> : <Empty />}
+           </div>
+         ) : this.props.tabMode === "highlight" ? (
+           <ExcerptList {...(excerptProps as any)} />
+diff --git a/src/pages/manager/libraryV3/libraryPresentationAdapter.ts b/src/pages/manager/libraryV3/libraryPresentationAdapter.ts
+index 2a2d61c..3ff0102 100644
+--- a/src/pages/manager/libraryV3/libraryPresentationAdapter.ts
++++ b/src/pages/manager/libraryV3/libraryPresentationAdapter.ts
+@@ -8,7 +8,7 @@ export interface LibraryV3Actions {
+ }
+ 
+ export interface LibraryV3ViewModel {
+-  title: "书架";
++  title: string;
+   subtitle: "阅读 · 思考 · 构建你的长期知识资产";
+   shelfTitle: string;
+   bookCount: number;
+-- 
+2.50.1 (Apple Git-155)
+

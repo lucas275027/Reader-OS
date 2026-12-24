@@ -1,0 +1,1039 @@
+From 2bb14423ac9a5f1ed2006615651497699c22b09d Mon Sep 17 00:00:00 2001
+From: Reader OS <reader-os@local.invalid>
+Date: Wed, 14 Oct 2026 21:49:05 +0800
+Subject: [PATCH] feat: prioritize live reading history on the V4.2 bookshelf
+
+---
+ src/containers/header/component.tsx           |  13 +-
+ src/containers/header/header.css              |   2 +-
+ src/containers/lists/bookList/component.tsx   |  24 +-
+ src/pages/manager/ReaderOsSidebar.tsx         |   4 +
+ .../bookshelfV42/BookshelfVisualFixture.tsx   |  34 ++
+ .../RecentReadingOverview.test.tsx            |  35 ++
+ .../bookshelfV42/RecentReadingOverview.tsx    |  55 +++
+ .../bookshelfV42/RecentReadingPanel.tsx       |  53 +++
+ .../bookshelfV42/recentReadingModel.test.ts   |  26 ++
+ .../bookshelfV42/recentReadingModel.ts        |  11 +
+ src/pages/manager/component.tsx               | 375 +++++++++---------
+ .../libraryV3/LibraryVisualFixture.tsx        |   3 +-
+ .../libraryV3/libraryPresentationAdapter.ts   |   4 +-
+ src/pages/manager/readerUiLibraryV4.css       | 130 ++++++
+ 14 files changed, 568 insertions(+), 201 deletions(-)
+ create mode 100644 src/pages/manager/bookshelfV42/BookshelfVisualFixture.tsx
+ create mode 100644 src/pages/manager/bookshelfV42/RecentReadingOverview.test.tsx
+ create mode 100644 src/pages/manager/bookshelfV42/RecentReadingOverview.tsx
+ create mode 100644 src/pages/manager/bookshelfV42/RecentReadingPanel.tsx
+ create mode 100644 src/pages/manager/bookshelfV42/recentReadingModel.test.ts
+ create mode 100644 src/pages/manager/bookshelfV42/recentReadingModel.ts
+
+diff --git a/src/containers/header/component.tsx b/src/containers/header/component.tsx
+index 9c1daa5..b518210 100644
+--- a/src/containers/header/component.tsx
++++ b/src/containers/header/component.tsx
+@@ -637,19 +637,22 @@ class Header extends React.Component<HeaderProps, HeaderState> {
+     return (
+       <div
+         className="header"
+-        style={this.props.isCollapsed ? { marginLeft: "40px" } : {}}
++        style={this.props.isCollapsed && !["home", "shelf", "favorite"].includes(this.props.mode) ? { marginLeft: "40px" } : {}}
+       >
+         <div
+           className="header-search-container"
+-          style={this.props.isCollapsed ? { width: "369px" } : {}}
++          style={this.props.isCollapsed && !["home", "shelf", "favorite"].includes(this.props.mode) ? { width: "369px" } : {}}
+         >
+           <SearchBox />
+         </div>
+         <div
+           className="setting-icon-parrent"
+-          style={this.props.isCollapsed ? { marginLeft: "430px" } : {}}
++          style={this.props.isCollapsed && !["home", "shelf", "favorite"].includes(this.props.mode) ? { marginLeft: "430px" } : {}}
+         >
+-          <div
++          <button
++            type="button"
++            aria-label={this.props.t("Sort by")}
++            title={this.props.t("Sort by")}
+             className="setting-icon-container"
+             onClick={() => {
+               this.props.handleSortDisplay(!this.props.isSortDisplay);
+@@ -666,7 +669,7 @@ class Header extends React.Component<HeaderProps, HeaderState> {
+             >
+               <span className="icon-sort-desc header-sort-icon"></span>
+             </span>
+-          </div>
++          </button>
+         </div>
+ 
+         <ImportLocal
+diff --git a/src/containers/header/header.css b/src/containers/header/header.css
+index 2f02f23..934fdd3 100644
+--- a/src/containers/header/header.css
++++ b/src/containers/header/header.css
+@@ -93,7 +93,7 @@
+     top: calc(100vh - 110px);
+     width: 138px;
+   }
+-  .import-from-local {
++  .manager:not(.is-bookshelf-v42) .import-from-local {
+     position: fixed !important;
+     left: 15px;
+     top: calc(100vh - 80px) !important;
+diff --git a/src/containers/lists/bookList/component.tsx b/src/containers/lists/bookList/component.tsx
+index a81d121..73abf50 100644
+--- a/src/containers/lists/bookList/component.tsx
++++ b/src/containers/lists/bookList/component.tsx
+@@ -33,6 +33,9 @@ function getBookCountPerPage() {
+ 
+ class BookList extends React.Component<BookListProps, BookListState> {
+   private scrollContainer: React.RefObject<HTMLUListElement>;
++  private get scrollElement(): HTMLElement | null {
++    return this.scrollContainer.current?.closest<HTMLElement>(".ros-bookshelf-stage") || this.scrollContainer.current;
++  }
+   private visibilityChangeHandler: ((event: Event) => void) | null = null;
+   private resizeHandler: (() => void) | null = null;
+   private readingFinishedHandler:
+@@ -142,8 +145,8 @@ class BookList extends React.Component<BookListProps, BookListState> {
+       });
+       this.props.handleLoadMore(false);
+       // 滚动到顶部
+-      if (this.scrollContainer.current) {
+-        this.scrollContainer.current.scrollTop = 0;
++      if (this.scrollElement) {
++        this.scrollElement.scrollTop = 0;
+       }
+       // 重新加载完整的书籍数据
+       this.loadFullBooksData();
+@@ -173,10 +176,10 @@ class BookList extends React.Component<BookListProps, BookListState> {
+     this.setState({ fullBooksData });
+   };
+   handleFinishReading = async () => {
+-    if (!this.scrollContainer.current) return;
++    if (!this.scrollElement) return;
+     if (
+-      this.scrollContainer.current &&
+-      this.scrollContainer.current.scrollTop > 100
++      this.scrollElement &&
++      this.scrollElement.scrollTop > 100
+     ) {
+       //ignore if the scroll is not at top
+     } else {
+@@ -185,21 +188,21 @@ class BookList extends React.Component<BookListProps, BookListState> {
+   };
+ 
+   setupScrollListener = () => {
+-    const scrollContainer = this.scrollContainer.current;
++    const scrollContainer = this.scrollElement;
+     if (scrollContainer) {
+       scrollContainer.addEventListener("scroll", this.handleScroll);
+     }
+   };
+ 
+   cleanupScrollListener = () => {
+-    const scrollContainer = this.scrollContainer.current;
++    const scrollContainer = this.scrollElement;
+     if (scrollContainer) {
+       scrollContainer.removeEventListener("scroll", this.handleScroll);
+     }
+   };
+ 
+   handleScroll = () => {
+-    const scrollContainer = this.scrollContainer.current;
++    const scrollContainer = this.scrollElement;
+     if (!scrollContainer || this.state.isLoadingMore) return;
+ 
+     const { scrollTop, scrollHeight, clientHeight } = scrollContainer;
+@@ -418,11 +421,12 @@ class BookList extends React.Component<BookListProps, BookListState> {
+         <div
+           className="book-list-header"
+           style={
+-            this.props.isCollapsed
++            this.props.isCollapsed && !["home", "shelf", "favorite"].includes(this.props.mode)
+               ? { width: "calc(100% - 70px)", left: "70px" }
+               : {}
+           }
+         >
++          {!this.props.isSelectBook && <div className="book-manage-title"><h2 className="ros-bookshelf-library-title">{this.props.isSearch ? "搜索结果" : this.props.shelfTitle || (this.props.mode === "favorite" ? "收藏" : "全部图书")}</h2></div>}
+           <SelectBook />
+ 
+           <div
+@@ -497,7 +501,7 @@ class BookList extends React.Component<BookListProps, BookListState> {
+         <div
+           className="book-list-container-parent"
+           style={
+-            this.props.isCollapsed
++            this.props.isCollapsed && !["home", "shelf", "favorite"].includes(this.props.mode)
+               ? { width: "calc(100vw - 70px)", left: "70px" }
+               : {}
+           }
+diff --git a/src/pages/manager/ReaderOsSidebar.tsx b/src/pages/manager/ReaderOsSidebar.tsx
+index fc6069e..5c48bd3 100644
+--- a/src/pages/manager/ReaderOsSidebar.tsx
++++ b/src/pages/manager/ReaderOsSidebar.tsx
+@@ -38,6 +38,8 @@ const ReaderOsSidebar: React.FC<ReaderOsSidebarProps> = ({
+       <button
+         type="button"
+         className={isLibraryActive ? "is-active" : ""}
++        aria-label="书架"
++        title="书架"
+         aria-current={isLibraryActive ? "page" : undefined}
+         onClick={onOpenLibrary}
+       >
+@@ -47,6 +49,8 @@ const ReaderOsSidebar: React.FC<ReaderOsSidebarProps> = ({
+       <button
+         type="button"
+         className={isKnowledgeCenter ? "is-active" : ""}
++        aria-label="知识中心"
++        title="知识中心"
+         aria-current={isKnowledgeCenter ? "page" : undefined}
+         onClick={onOpenKnowledgeCenter}
+       >
+diff --git a/src/pages/manager/bookshelfV42/BookshelfVisualFixture.tsx b/src/pages/manager/bookshelfV42/BookshelfVisualFixture.tsx
+new file mode 100644
+index 0000000..ee5f9d2
+--- /dev/null
++++ b/src/pages/manager/bookshelfV42/BookshelfVisualFixture.tsx
+@@ -0,0 +1,34 @@
++import React from "react";
++import "../manager.css";
++import ReaderOsSidebar from "../ReaderOsSidebar";
++import LibraryHeader from "../libraryV3/LibraryHeader";
++import { createLibraryV3ViewModel } from "../libraryV3/libraryPresentationAdapter";
++import RecentReadingOverview, { RecentReadingItem } from "./RecentReadingOverview";
++import type Book from "../../../models/Book";
++
++const noop = () => undefined;
++const names = ["深度工作", "思考，快与慢", "金字塔原理", "原则", "系统之美", "设计心理学", "事实", "第五项修炼"];
++const tones = ["#243a52", "#d9d6cd", "#ccb58f", "#494d51", "#7d9990", "#caa696", "#8099af", "#a5a481"];
++function cover(name: string, index: number) {
++  return `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="130" height="184"><rect width="130" height="184" rx="4" fill="${tones[index % tones.length]}"/><path d="M10 0v184" stroke="#ffffff" opacity=".25"/><text x="65" y="68" text-anchor="middle" fill="white" font-family="sans-serif" font-size="14">${name}</text><text x="65" y="146" text-anchor="middle" fill="white" opacity=".6" font-family="sans-serif" font-size="9">READING LIBRARY</text></svg>`)}`;
++}
++
++export default function BookshelfVisualFixture() {
++  const query = new URLSearchParams(window.location.search);
++  const theme = query.get("theme") === "dark" ? "dark" : "light";
++  const count = Math.max(0, Math.min(8, Number(query.get("count") ?? 8)));
++  const books: RecentReadingItem[] = names.slice(0, count).map((name, index) => ({ book: { key: `fixture-${index}`, name, author: ["卡尔·纽波特", "丹尼尔·卡尼曼", "芭芭拉·明托", "瑞·达利欧"][index % 4] } as Book, cover: cover(name, index), progress: [42, 68, 32, 15][index % 4], chapter: "第六章 · 阅读与思考" }));
++  const viewModel = createLibraryV3ViewModel({ shelfTitle: "全部图书", bookCount: count, actions: { onOpenLibrary: noop, onOpenKnowledgeCenter: noop, onSelectShelf: noop, onOpenTrash: noop, onOpenSettings: noop, onRefreshBooks: noop } });
++  return <div className={`manager reader-center-library-shell reader-os-app ros-library-shell is-bookshelf-v42 ${theme === "dark" ? "is-dark" : "is-light"}`} data-reader-ui-theme={theme} style={{ height: "100vh" }}>
++    <ReaderOsSidebar isLibraryActive isKnowledgeCenter={false} onOpenLibrary={noop} onOpenKnowledgeCenter={noop} onOpenSettings={noop} />
++    <LibraryHeader viewModel={viewModel} />
++    <div className="ros-bookshelf-tools"><div className="header"><div className="header-search-container"><input aria-label="搜索书名、作者" placeholder="搜索书名、作者" style={{ width: "100%", height: "100%", padding: "0 12px", boxSizing: "border-box" }} /></div><div className="setting-icon-parrent"><button type="button" className="setting-icon-container" aria-label="排序"><span className="icon-sort-desc" aria-hidden="true" /></button></div><button className="import-from-local ros-button" type="button">导入图书</button></div>
++    <div className="reader-center-library-topbar ros-library-utility-toolbar"><button className="reader-center-library-shelf-trigger ros-button" type="button" aria-label="书架筛选"><span className="icon-folder" aria-hidden="true" /></button><button className="reader-center-library-more-trigger ros-button" type="button" aria-label="更多">···</button></div></div>
++    <div className="ros-bookshelf-stage"><RecentReadingOverview items={books.slice(0, 4)} onOpen={noop} />
++      <div className="book-list-header"><div className="book-manage-title"><h2 className="ros-bookshelf-library-title" style={{ margin: 0 }}>全部图书</h2></div><div className="book-list-header-right"><span className="book-list-total-page">{count} 本</span><button className="ros-button" type="button">全部状态</button><button className="ros-button" type="button">最近阅读</button></div></div>
++      <div className="book-list-container-parent"><div className="book-list-container"><ul className="book-list-item-box">
++        {books.map(item => <li className="book-list-item reader-book-card-v3" key={item.book.key} style={{ listStyle: "none", minWidth: 0 }}><img className="reader-book-cover-v3" src={item.cover} alt="" style={{ width: "100%", height: 190, objectFit: "contain" }} /><p className="reader-book-title-v3">{item.book.name}</p><p className="reader-book-author-v3">{item.book.author}</p></li>)}
++      </ul></div></div>
++    </div>
++  </div>;
++}
+diff --git a/src/pages/manager/bookshelfV42/RecentReadingOverview.test.tsx b/src/pages/manager/bookshelfV42/RecentReadingOverview.test.tsx
+new file mode 100644
+index 0000000..8336935
+--- /dev/null
++++ b/src/pages/manager/bookshelfV42/RecentReadingOverview.test.tsx
+@@ -0,0 +1,35 @@
++import React, { act } from "react";
++import { createRoot, Root } from "react-dom/client";
++import RecentReadingOverview, { RecentReadingItem } from "./RecentReadingOverview";
++declare const describe: any, it: any, expect: any, jest: any, beforeEach: any, afterEach: any;
++
++describe("Bookshelf reading overview", () => {
++  let container: HTMLDivElement, root: Root, onOpen: any;
++  const item = (key: string): RecentReadingItem => ({ book: { key, name: `书名 ${key}`, author: "作者" } as any, cover: "", progress: 0, chapter: "第一章" });
++  beforeEach(() => {
++    (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
++    container = document.createElement("div"); document.body.append(container); root = createRoot(container); onOpen = jest.fn();
++  });
++  afterEach(() => { act(() => root.unmount()); container.remove(); });
++  function render(items: RecentReadingItem[], extra: any = {}) { act(() => root.render(<RecentReadingOverview items={items} onOpen={onOpen} {...extra} />)); }
++  it("shows useful empty history without fake books or progress", () => {
++    render([]); expect(container.textContent).toContain("还没有阅读记录"); expect(container.querySelector("progress")).toBeNull(); expect(container.querySelector(".ros-reading-recent")).toBeNull();
++  });
++  it("opens the recorded primary book through the supplied callback", () => {
++    const book = item("a"); render([book]); const button = container.querySelector("button")!; button.focus(); expect(document.activeElement).toBe(button); act(() => button.click()); expect(onOpen).toHaveBeenCalledWith(book.book); expect(container.querySelector("progress")?.value).toBe(0);
++  });
++  it("keeps the primary book out of the recent grid in 2 and 4 item states", () => {
++    render([item("a"), item("b")]); expect(container.querySelectorAll(".ros-reading-recent-book")).toHaveLength(1);
++    render([item("a"), item("b"), item("c"), item("d")]); const recent = container.querySelectorAll(".ros-reading-recent-book"); expect(recent).toHaveLength(3); expect(recent[0].getAttribute("aria-label")).toBe("继续阅读：书名 b"); act(() => (recent[0] as HTMLButtonElement).click()); expect(onOpen).toHaveBeenCalledWith(expect.objectContaining({ key: "b" }));
++  });
++  it("keeps missing covers readable and handles a broken image", () => {
++    render([item("a")]); expect(container.querySelector(".ros-reading-cover--empty")?.textContent).toBe("书名 a");
++    render([{ ...item("a"), cover: "missing.png" }]); act(() => container.querySelector("img")!.dispatchEvent(new Event("error"))); expect(container.querySelector(".ros-reading-cover--empty")?.textContent).toBe("书名 a");
++  });
++  it("announces loading and supports retry without inventing data", () => {
++    render([], { loading: true }); expect(container.querySelector('[role="status"]')).not.toBeNull(); const onRetry = jest.fn(); render([], { error: "无法读取", onRetry }); expect(container.querySelector('[role="alert"]')?.textContent).toContain("无法读取"); act(() => container.querySelector("button")!.click()); expect(onRetry).toHaveBeenCalledTimes(1);
++  });
++  it("omits unavailable chapter and labels unknown progress", () => {
++    render([{ ...item("a"), progress: null, chapter: "" }]); expect(container.querySelector("progress")).toBeNull(); expect(container.textContent).toContain("进度暂不可用"); expect(container.querySelector(".ros-reading-chapter")).toBeNull();
++  });
++});
+diff --git a/src/pages/manager/bookshelfV42/RecentReadingOverview.tsx b/src/pages/manager/bookshelfV42/RecentReadingOverview.tsx
+new file mode 100644
+index 0000000..9651ac9
+--- /dev/null
++++ b/src/pages/manager/bookshelfV42/RecentReadingOverview.tsx
+@@ -0,0 +1,55 @@
++import React, { useEffect, useState } from "react";
++import type Book from "../../../models/Book";
++
++export interface RecentReadingItem {
++  book: Book;
++  cover: string;
++  progress: number | null;
++  chapter: string;
++}
++
++export interface RecentReadingOverviewProps {
++  items: RecentReadingItem[];
++  loading?: boolean;
++  error?: string;
++  onRetry?: () => void;
++  onOpen: (book: Book) => void;
++}
++
++function Cover({ item }: { item: RecentReadingItem }) {
++  const [failed, setFailed] = useState(false);
++  useEffect(() => setFailed(false), [item.cover]);
++  return item.cover && !failed ? <img className="ros-reading-cover" src={item.cover} alt="" onError={() => setFailed(true)} /> :
++    <span className="ros-reading-cover ros-reading-cover--empty" aria-hidden="true">{item.book.name}</span>;
++}
++
++function Progress({ value }: { value: number | null }) {
++  return value === null ? <span className="ros-reading-progress-label">进度暂不可用</span> :
++    <div className="ros-reading-progress"><progress value={value} max={100} aria-label={`阅读进度 ${value}%`} /><span>{value}%</span></div>;
++}
++
++export default function RecentReadingOverview({ items, loading, error, onRetry, onOpen }: RecentReadingOverviewProps) {
++  const [current, ...recent] = items;
++  return <section className="ros-reading-overview" aria-label="阅读概览" aria-busy={loading || undefined}>
++    <div className="ros-reading-current">
++      <h2>继续阅读</h2>
++      {error ? <div className="ros-reading-empty" role="alert"><p>{error}</p><button type="button" className="ros-button ros-button--neutral ros-button--md" onClick={onRetry}>重试</button></div> : loading && !current ?
++        <div className="ros-reading-empty" role="status">正在读取阅读记录…</div> : current ?
++        <article className="ros-reading-main-card">
++          <Cover item={current} />
++          <div className="ros-reading-main-copy">
++            <h3 title={current.book.name}>{current.book.name}</h3>
++            {current.book.author && <p className="ros-reading-author">{current.book.author}</p>}
++            {current.chapter && <p className="ros-reading-chapter">{current.chapter}</p>}
++            <Progress value={current.progress} />
++            <button type="button" className="ros-button ros-button--primary ros-button--md" onClick={() => onOpen(current.book)}>继续阅读</button>
++          </div>
++        </article> : <div className="ros-reading-empty"><p>还没有阅读记录</p><span>从下方打开一本书，阅读进度会保存在这里。</span></div>}
++    </div>
++    {!!recent.length && !error && <div className="ros-reading-recent"><h2>最近阅读</h2><div className="ros-reading-recent-grid">
++      {recent.map(item => <button type="button" className="ros-reading-recent-book" key={item.book.key} onClick={() => onOpen(item.book)} title={`继续阅读：${item.book.name}`} aria-label={`继续阅读：${item.book.name}`}>
++        <Cover item={item} /><strong>{item.book.name}</strong><Progress value={item.progress} />
++      </button>)}
++    </div></div>}
++  </section>;
++}
+diff --git a/src/pages/manager/bookshelfV42/RecentReadingPanel.tsx b/src/pages/manager/bookshelfV42/RecentReadingPanel.tsx
+new file mode 100644
+index 0000000..a071545
+--- /dev/null
++++ b/src/pages/manager/bookshelfV42/RecentReadingPanel.tsx
+@@ -0,0 +1,53 @@
++import React, { useEffect, useState } from "react";
++import { connect } from "react-redux";
++import type Book from "../../../models/Book";
++import type { stateType } from "../../../store";
++import { handleReadingBook } from "../../../store/actions";
++import { ConfigService } from "../../../assets/lib/kookit-extra-browser.min";
++import DatabaseService from "../../../utils/storage/databaseService";
++import CoverUtil from "../../../utils/file/coverUtil";
++import BookUtil from "../../../utils/file/bookUtil";
++import RecentReadingOverview, { RecentReadingItem } from "./RecentReadingOverview";
++import { readingProgress, selectRecentKeys } from "./recentReadingModel";
++
++function RecentReadingPanel({ books, isSearch, handleReadingBook }: { books: Book[]; isSearch: boolean; handleReadingBook: (book: Book) => void }) {
++  const [items, setItems] = useState<RecentReadingItem[]>([]);
++  const [loading, setLoading] = useState(true);
++  const [error, setError] = useState("");
++  const [revision, setRevision] = useState(0);
++  useEffect(() => {
++    const refresh = () => { if (document.visibilityState === "visible") setRevision(value => value + 1); };
++    document.addEventListener("visibilitychange", refresh);
++    return () => document.removeEventListener("visibilitychange", refresh);
++  }, []);
++  useEffect(() => {
++    let cancelled = false;
++    const objectUrls: string[] = [];
++    setLoading(true);
++    setError("");
++    const keys = selectRecentKeys(ConfigService.getAllListConfig("recentBooks") || [], (books || []).map(book => book.key));
++    Promise.allSettled(keys.map(async key => {
++      const book: Book | null = await DatabaseService.getRecord(key, "books");
++      if (!book) return null;
++      const location = ConfigService.getObjectConfig(key, "recordLocation", {});
++      let cover = "";
++      try { cover = await CoverUtil.getCover(book) || ""; } catch { /* Metadata and the existing open-book path remain usable without a cover. */ }
++      if (cover.startsWith("blob:") && cover !== book.cover) objectUrls.push(cover);
++      return { book, cover, progress: readingProgress(location?.percentage), chapter: typeof location?.chapterTitle === "string" ? location.chapterTitle : "" };
++    })).then(result => {
++      if (result.some(item => item.status === "rejected")) throw new Error("Reading metadata unavailable");
++      if (!cancelled) setItems(result.map(item => item.status === "fulfilled" ? item.value : null).filter((item): item is RecentReadingItem => item !== null));
++    }).catch(() => { if (!cancelled) setError("暂时无法读取阅读记录，请重试。"); }).finally(() => {
++      if (!cancelled) setLoading(false);
++      else objectUrls.forEach(url => URL.revokeObjectURL(url));
++    });
++    return () => { cancelled = true; objectUrls.forEach(url => URL.revokeObjectURL(url)); objectUrls.length = 0; };
++  }, [books, revision]);
++  if (isSearch) return null;
++  return <RecentReadingOverview items={items} loading={loading} error={error} onRetry={() => setRevision(value => value + 1)} onOpen={book => {
++    handleReadingBook(book);
++    BookUtil.redirectBook(book);
++  }} />;
++}
++
++export default connect((state: stateType) => ({ books: state.manager.books, isSearch: state.manager.isSearch }), { handleReadingBook })(RecentReadingPanel);
+diff --git a/src/pages/manager/bookshelfV42/recentReadingModel.test.ts b/src/pages/manager/bookshelfV42/recentReadingModel.test.ts
+new file mode 100644
+index 0000000..050b69d
+--- /dev/null
++++ b/src/pages/manager/bookshelfV42/recentReadingModel.test.ts
+@@ -0,0 +1,26 @@
++declare const describe: any, it: any, expect: any;
++import { selectRecentKeys, readingProgress } from './recentReadingModel';
++
++describe('bookshelf reading history', () => {
++  it('keeps history order, removes deleted keys and duplicates and reads at most four books', () => {
++    const history = ['missing', 'b', 'b', 'a', 'e', 'd', 'c'];
++    expect(selectRecentKeys(history, ['a', 'b', 'c', 'd', 'e'])).toEqual(['b', 'a', 'e', 'd']);
++    expect(history).toEqual(['missing', 'b', 'b', 'a', 'e', 'd', 'c']);
++  });
++  it('handles 0, 1 and 2 available books without filling placeholder books', () => {
++    expect(selectRecentKeys([], ['a'])).toEqual([]);
++    expect(selectRecentKeys(['a'], ['a'])).toEqual(['a']);
++    expect(selectRecentKeys(['b', 'a'], ['a', 'b'])).toEqual(['b', 'a']);
++  });
++  it('does not invent progress and preserves recorded zero and completion', () => {
++    expect(readingProgress(undefined)).toBeNull();
++    expect(readingProgress('')).toBeNull();
++    expect(readingProgress('invalid')).toBeNull();
++    expect(readingProgress('0')).toBe(0);
++    expect(readingProgress('1')).toBe(100);
++    expect(readingProgress('0.425')).toBe(43);
++  });
++  it('rejects out-of-range or nonnumeric location data', () => {
++    for (const value of [-1, 2, Infinity, null, false, {}, '0.2garbage']) expect(readingProgress(value)).toBeNull();
++  });
++});
+diff --git a/src/pages/manager/bookshelfV42/recentReadingModel.ts b/src/pages/manager/bookshelfV42/recentReadingModel.ts
+new file mode 100644
+index 0000000..8192099
+--- /dev/null
++++ b/src/pages/manager/bookshelfV42/recentReadingModel.ts
+@@ -0,0 +1,11 @@
++/** Reading history owns order; the library owns which records are still available. */
++export function selectRecentKeys(history: readonly string[], available: readonly string[]): string[] {
++  const library = new Set(available);
++  return Array.from(new Set(history)).filter(key => library.has(key)).slice(0, 4);
++}
++
++export function readingProgress(value: unknown): number | null {
++  if ((typeof value !== 'number' && typeof value !== 'string') || (typeof value === 'string' && !value.trim())) return null;
++  const percentage = Number(value);
++  return Number.isFinite(percentage) && percentage >= 0 && percentage <= 1 ? Math.round(percentage * 100) : null;
++}
+diff --git a/src/pages/manager/component.tsx b/src/pages/manager/component.tsx
+index cdbb7c5..21bbfc5 100644
+--- a/src/pages/manager/component.tsx
++++ b/src/pages/manager/component.tsx
+@@ -1,3 +1,4 @@
++import RecentReadingPanel from "./bookshelfV42/RecentReadingPanel";
+ import React from "react";
+ import { DropdownMenu, Popover, Toolbar } from "@flowstack-ui/brick";
+ import Header from "../../containers/header";
+@@ -431,6 +432,7 @@ class Manager extends React.Component<ManagerProps, ManagerState> {
+         : "light";
+     const readerUiTheme = resolveReaderUiTheme(readerUiAppearance, readSystemPrefersDark());
+     const isKnowledgeCenter = ["note", "highlight"].includes(this.props.mode);
++    const isBookshelfV42 = ["home", "shelf", "favorite"].includes(this.props.mode);
+     const managerRoutes =
+       (!books || books.length === 0) && this.state.totalBooks ? null : (
+         <Switch>
+@@ -572,184 +574,7 @@ class Manager extends React.Component<ManagerProps, ManagerState> {
+         </div>
+       );
+     }
+-    return (
+-      <div
+-        className={`manager reader-center-library-shell reader-os-app ${isLibraryDark ? "is-dark" : "is-light"}${isKnowledgeCenter ? " is-knowledge-center ros-knowledge-shell" : " ros-library-shell"}`}
+-        data-reader-ui-theme={readerUiTheme}
+-        onDragEnter={(e) => {
+-          if (isExternalFileDragEvent(e)) {
+-            this.handleDrag(true);
+-          }
+-        }}
+-      >
+-        <ProtectionOverlay />
+-        <Tooltip id="my-tooltip" style={{ zIndex: 25 }} />
+-        {this.props.isShowPopupNote && (
+-          <div
+-            className="popup-box-container"
+-            style={{
+-              marginLeft: 0,
+-              height: "360px",
+-            }}
+-          >
+-            <PopupNote {...(PopupProps as any)} />
+-          </div>
+-        )}
+-
+-        <div
+-          className={`drag-background${this.state.isDrag ? " drag-active" : ""}`}
+-          onDragOver={(e) => {
+-            e.preventDefault();
+-            e.stopPropagation();
+-          }}
+-          onDrop={async (e) => {
+-            e.preventDefault();
+-            e.stopPropagation();
+-            this.handleDrag(false);
+-            const collectFiles = (entry: FileSystemEntry): Promise<File[]> => {
+-              return new Promise((resolve) => {
+-                if (entry.isFile) {
+-                  (entry as FileSystemFileEntry).file(
+-                    (file) => resolve([file]),
+-                    () => resolve([])
+-                  );
+-                } else if (entry.isDirectory) {
+-                  const reader = (
+-                    entry as FileSystemDirectoryEntry
+-                  ).createReader();
+-                  const readAll = (
+-                    collected: FileSystemEntry[] = []
+-                  ): Promise<FileSystemEntry[]> =>
+-                    new Promise((res) => {
+-                      reader.readEntries(
+-                        (results) => {
+-                          if (results.length === 0) {
+-                            res(collected);
+-                          } else {
+-                            readAll([
+-                              ...collected,
+-                              ...Array.from(results),
+-                            ]).then(res);
+-                          }
+-                        },
+-                        () => res(collected)
+-                      );
+-                    });
+-                  readAll().then((entries) =>
+-                    Promise.all(entries.map(collectFiles)).then((arrays) =>
+-                      resolve(([] as File[]).concat(...arrays))
+-                    )
+-                  );
+-                } else {
+-                  resolve([]);
+-                }
+-              });
+-            };
+-            const items = e.dataTransfer.items;
+-            let allFiles: File[] = [];
+-            if (items && items.length > 0) {
+-              const entries: FileSystemEntry[] = [];
+-              for (let i = 0; i < items.length; i++) {
+-                const entry = items[i].webkitGetAsEntry();
+-                if (entry) entries.push(entry);
+-              }
+-              const fileArrays = await Promise.all(entries.map(collectFiles));
+-              allFiles = ([] as File[]).concat(...fileArrays);
+-            }
+-            for (const file of allFiles) {
+-              const ext = "." + file.name.split(".").pop()?.toLowerCase();
+-              if (!supportedFormats.includes(ext)) {
+-                toast.error(
+-                  this.props.t("Unsupported file format") + ": " + ext
+-                );
+-                continue;
+-              }
+-              await this.props.importBookFunc(file);
+-            }
+-            if (
+-              ConfigService.getReaderConfig("isDisableAutoSync") !== "yes" &&
+-              ConfigService.getItem("defaultSyncOption")
+-            ) {
+-              await this.props.cloudSyncFunc();
+-            }
+-          }}
+-          onClick={() => {
+-            this.props.handleEditDialog(false);
+-            this.props.handleDeleteDialog(false);
+-            this.props.handleAddDialog(false);
+-            this.props.handleDetailDialog(false);
+-            this.props.handleLoadingDialog(false);
+-            if (!this.props.isAuthed) {
+-              this.props.handleNewDialog(false);
+-              this.props.handleShowSupport(false);
+-            }
+-            this.props.handleLocalFileDialog(false);
+-            this.props.handleImportDialog(false);
+-            this.props.handleShowPopupNote(false);
+-            this.props.handleSortShelfDialog(false);
+-            this.props.handleSetting(false);
+-            this.handleDrag(false);
+-          }}
+-          style={
+-            this.props.isSettingOpen ||
+-            this.props.isOpenImportDialog ||
+-            this.props.isOpenOPDSDialog ||
+-            this.props.isOpenSortShelfDialog ||
+-            this.props.isShowNew ||
+-            this.props.isShowSupport ||
+-            this.props.isOpenDeleteDialog ||
+-            this.props.isOpenEditDialog ||
+-            this.props.isOpenLocalFileDialog ||
+-            this.props.isDetailDialog ||
+-            this.props.isShowPopupNote ||
+-            this.props.isOpenAddDialog ||
+-            this.props.isShowLoading ||
+-            this.state.isDrag
+-              ? {}
+-              : {
+-                  display: "none",
+-                }
+-          }
+-        >
+-          {this.state.isDrag && (
+-            <div className="drag-info">
+-              <p className="arrow-text">
+-                <Trans>Drop your books here</Trans>
+-              </p>
+-            </div>
+-          )}
+-        </div>
+-        <ReaderOsSidebar
+-          isLibraryActive={["home", "shelf", "favorite"].includes(this.props.mode)}
+-          isKnowledgeCenter={isKnowledgeCenter}
+-          onOpenLibrary={() => this.handleLibraryMode("home")}
+-          onOpenKnowledgeCenter={this.handleKnowledgeCenter}
+-          onOpenSettings={() => this.props.handleSetting(true)}
+-        />
+-        {!isKnowledgeCenter && (
+-          <LibraryV3Heading
+-            viewModel={createLibraryV3ViewModel({
+-              shelfTitle:
+-                this.props.shelfTitle ||
+-                (this.props.mode === "favorite" ? "喜爱" : "全部图书"),
+-              bookCount: books ? books.length : this.state.totalBooks,
+-              actions: {
+-                onOpenLibrary: () => this.handleLibraryMode("home"),
+-                onOpenKnowledgeCenter: this.handleKnowledgeCenter,
+-                onSelectShelf: (shelfTitle) => {
+-                  this.props.handleShelf(shelfTitle);
+-                  this.props.handleMode(shelfTitle ? "shelf" : "home");
+-                  this.props.history.push(
+-                    shelfTitle ? "/manager/shelf" : "/manager/home"
+-                  );
+-                },
+-                onOpenTrash: () => this.handleLibraryMode("trash"),
+-                onOpenSettings: () => this.props.handleSetting(true),
+-                onRefreshBooks: this.props.handleFetchBooks,
+-              },
+-            })}
+-          />
+-        )}
++    const libraryTools = (<>
+         <Toolbar.Root
+           className="reader-center-library-topbar ros-library-utility-toolbar"
+           aria-label="资料库工具栏"
+@@ -943,6 +768,189 @@ class Manager extends React.Component<ManagerProps, ManagerState> {
+             </DropdownMenu.Portal>
+           </DropdownMenu.Root>
+         </Toolbar.Root>
++        {!isKnowledgeCenter && (
++          <Header {...({ handleDrag: this.handleDrag } as any)} />
++        )}
++    </>);
++    return (
++      <div
++        className={`manager reader-center-library-shell reader-os-app ${isLibraryDark ? "is-dark" : "is-light"}${isKnowledgeCenter ? " is-knowledge-center ros-knowledge-shell" : " ros-library-shell"}${isBookshelfV42 ? " is-bookshelf-v42" : ""}`}
++        data-reader-ui-theme={readerUiTheme}
++        onDragEnter={(e) => {
++          if (isExternalFileDragEvent(e)) {
++            this.handleDrag(true);
++          }
++        }}
++      >
++        <ProtectionOverlay />
++        <Tooltip id="my-tooltip" style={{ zIndex: 25 }} />
++        {this.props.isShowPopupNote && (
++          <div
++            className="popup-box-container"
++            style={{
++              marginLeft: 0,
++              height: "360px",
++            }}
++          >
++            <PopupNote {...(PopupProps as any)} />
++          </div>
++        )}
++
++        <div
++          className={`drag-background${this.state.isDrag ? " drag-active" : ""}`}
++          onDragOver={(e) => {
++            e.preventDefault();
++            e.stopPropagation();
++          }}
++          onDrop={async (e) => {
++            e.preventDefault();
++            e.stopPropagation();
++            this.handleDrag(false);
++            const collectFiles = (entry: FileSystemEntry): Promise<File[]> => {
++              return new Promise((resolve) => {
++                if (entry.isFile) {
++                  (entry as FileSystemFileEntry).file(
++                    (file) => resolve([file]),
++                    () => resolve([])
++                  );
++                } else if (entry.isDirectory) {
++                  const reader = (
++                    entry as FileSystemDirectoryEntry
++                  ).createReader();
++                  const readAll = (
++                    collected: FileSystemEntry[] = []
++                  ): Promise<FileSystemEntry[]> =>
++                    new Promise((res) => {
++                      reader.readEntries(
++                        (results) => {
++                          if (results.length === 0) {
++                            res(collected);
++                          } else {
++                            readAll([
++                              ...collected,
++                              ...Array.from(results),
++                            ]).then(res);
++                          }
++                        },
++                        () => res(collected)
++                      );
++                    });
++                  readAll().then((entries) =>
++                    Promise.all(entries.map(collectFiles)).then((arrays) =>
++                      resolve(([] as File[]).concat(...arrays))
++                    )
++                  );
++                } else {
++                  resolve([]);
++                }
++              });
++            };
++            const items = e.dataTransfer.items;
++            let allFiles: File[] = [];
++            if (items && items.length > 0) {
++              const entries: FileSystemEntry[] = [];
++              for (let i = 0; i < items.length; i++) {
++                const entry = items[i].webkitGetAsEntry();
++                if (entry) entries.push(entry);
++              }
++              const fileArrays = await Promise.all(entries.map(collectFiles));
++              allFiles = ([] as File[]).concat(...fileArrays);
++            }
++            for (const file of allFiles) {
++              const ext = "." + file.name.split(".").pop()?.toLowerCase();
++              if (!supportedFormats.includes(ext)) {
++                toast.error(
++                  this.props.t("Unsupported file format") + ": " + ext
++                );
++                continue;
++              }
++              await this.props.importBookFunc(file);
++            }
++            if (
++              ConfigService.getReaderConfig("isDisableAutoSync") !== "yes" &&
++              ConfigService.getItem("defaultSyncOption")
++            ) {
++              await this.props.cloudSyncFunc();
++            }
++          }}
++          onClick={() => {
++            this.props.handleEditDialog(false);
++            this.props.handleDeleteDialog(false);
++            this.props.handleAddDialog(false);
++            this.props.handleDetailDialog(false);
++            this.props.handleLoadingDialog(false);
++            if (!this.props.isAuthed) {
++              this.props.handleNewDialog(false);
++              this.props.handleShowSupport(false);
++            }
++            this.props.handleLocalFileDialog(false);
++            this.props.handleImportDialog(false);
++            this.props.handleShowPopupNote(false);
++            this.props.handleSortShelfDialog(false);
++            this.props.handleSetting(false);
++            this.handleDrag(false);
++          }}
++          style={
++            this.props.isSettingOpen ||
++            this.props.isOpenImportDialog ||
++            this.props.isOpenOPDSDialog ||
++            this.props.isOpenSortShelfDialog ||
++            this.props.isShowNew ||
++            this.props.isShowSupport ||
++            this.props.isOpenDeleteDialog ||
++            this.props.isOpenEditDialog ||
++            this.props.isOpenLocalFileDialog ||
++            this.props.isDetailDialog ||
++            this.props.isShowPopupNote ||
++            this.props.isOpenAddDialog ||
++            this.props.isShowLoading ||
++            this.state.isDrag
++              ? {}
++              : {
++                  display: "none",
++                }
++          }
++        >
++          {this.state.isDrag && (
++            <div className="drag-info">
++              <p className="arrow-text">
++                <Trans>Drop your books here</Trans>
++              </p>
++            </div>
++          )}
++        </div>
++        <ReaderOsSidebar
++          isLibraryActive={["home", "shelf", "favorite"].includes(this.props.mode)}
++          isKnowledgeCenter={isKnowledgeCenter}
++          onOpenLibrary={() => this.handleLibraryMode("home")}
++          onOpenKnowledgeCenter={this.handleKnowledgeCenter}
++          onOpenSettings={() => this.props.handleSetting(true)}
++        />
++        {!isKnowledgeCenter && (
++          <LibraryV3Heading
++            viewModel={createLibraryV3ViewModel({
++              shelfTitle:
++                this.props.shelfTitle ||
++                (this.props.mode === "favorite" ? "喜爱" : "全部图书"),
++              bookCount: books ? books.length : this.state.totalBooks,
++              actions: {
++                onOpenLibrary: () => this.handleLibraryMode("home"),
++                onOpenKnowledgeCenter: this.handleKnowledgeCenter,
++                onSelectShelf: (shelfTitle) => {
++                  this.props.handleShelf(shelfTitle);
++                  this.props.handleMode(shelfTitle ? "shelf" : "home");
++                  this.props.history.push(
++                    shelfTitle ? "/manager/shelf" : "/manager/home"
++                  );
++                },
++                onOpenTrash: () => this.handleLibraryMode("trash"),
++                onOpenSettings: () => this.props.handleSetting(true),
++                onRefreshBooks: this.props.handleFetchBooks,
++              },
++            })}
++          />
++        )}
++        {isBookshelfV42 ? <div className="ros-bookshelf-tools">{libraryTools}</div> : libraryTools}
+         <Toaster
+           toastOptions={{
+             style: {
+@@ -953,9 +961,7 @@ class Manager extends React.Component<ManagerProps, ManagerState> {
+             },
+           }}
+         />
+-        {!isKnowledgeCenter && (
+-          <Header {...({ handleDrag: this.handleDrag } as any)} />
+-        )}
++
+         {this.props.isOpenDeleteDialog && <DeleteDialog />}
+         {this.props.isOpenEditDialog && <EditDialog />}
+         {this.props.isOpenAddDialog && <AddDialog />}
+@@ -988,7 +994,12 @@ class Manager extends React.Component<ManagerProps, ManagerState> {
+             {knowledgeContent}
+           </KnowledgeCenterShell>
+         ) : (
+-          managerRoutes
++          ["home", "shelf", "favorite"].includes(this.props.mode) ? (
++            <div className="ros-bookshelf-stage">
++              {this.props.mode === "home" && <RecentReadingPanel />}
++              {managerRoutes}
++            </div>
++          ) : managerRoutes
+         )}
+         <Footer />
+       </div>
+diff --git a/src/pages/manager/libraryV3/LibraryVisualFixture.tsx b/src/pages/manager/libraryV3/LibraryVisualFixture.tsx
+index 17f8683..3230f80 100644
+--- a/src/pages/manager/libraryV3/LibraryVisualFixture.tsx
++++ b/src/pages/manager/libraryV3/LibraryVisualFixture.tsx
+@@ -1,3 +1,4 @@
++import BookshelfVisualFixture from "../bookshelfV42/BookshelfVisualFixture";
+ import React from "react";
+ import ReaderOsSidebar from "../ReaderOsSidebar";
+ import LibraryPage from "./LibraryPage";
+@@ -77,7 +78,7 @@ const visualViewModel = createLibraryV3ViewModel({
+   },
+ });
+ 
+-const LibraryVisualFixture: React.FC = () => (
++const LibraryVisualFixture: React.FC = () => window.location.search.includes("readerVisualFixture=library-v42") ? <BookshelfVisualFixture /> : (
+   <div
+     className="reader-v3-visual-fixture reader-os-app ros-library-shell is-hostile-legacy-style-fixture"
+     data-reader-ui-theme="light"
+diff --git a/src/pages/manager/libraryV3/libraryPresentationAdapter.ts b/src/pages/manager/libraryV3/libraryPresentationAdapter.ts
+index 6303b17..2a2d61c 100644
+--- a/src/pages/manager/libraryV3/libraryPresentationAdapter.ts
++++ b/src/pages/manager/libraryV3/libraryPresentationAdapter.ts
+@@ -8,7 +8,7 @@ export interface LibraryV3Actions {
+ }
+ 
+ export interface LibraryV3ViewModel {
+-  title: "我的书架";
++  title: "书架";
+   subtitle: "阅读 · 思考 · 构建你的长期知识资产";
+   shelfTitle: string;
+   bookCount: number;
+@@ -25,7 +25,7 @@ export function createLibraryV3ViewModel(
+   input: CreateLibraryV3ViewModelInput
+ ): LibraryV3ViewModel {
+   return {
+-    title: "我的书架",
++    title: "书架",
+     subtitle: "阅读 · 思考 · 构建你的长期知识资产",
+     shelfTitle: input.shelfTitle,
+     bookCount: input.bookCount,
+diff --git a/src/pages/manager/readerUiLibraryV4.css b/src/pages/manager/readerUiLibraryV4.css
+index 7741db7..373f5bd 100644
+--- a/src/pages/manager/readerUiLibraryV4.css
++++ b/src/pages/manager/readerUiLibraryV4.css
+@@ -805,3 +805,133 @@
+   transform: none;
+ }
+ }
++
++/* Reader OS V4.2 Bookshelf — existing tools and data, one scrollable content stage. */
++.reader-os-app.ros-library-shell.is-bookshelf-v42:not(.is-knowledge-center) {
++  --ros-v3-brand: #0969e8;
++  --ros-v3-brand-soft: color-mix(in srgb, var(--ros-v3-brand) 12%, transparent);
++  --ros-accent: var(--ros-v3-brand);
++  --interactive-accent: var(--ros-accent);
++  --text-on-accent: #ffffff;
++  --ros-accent-soft: var(--ros-v3-brand-soft);
++  --ros-bg-app: #ffffff;
++  --ros-v3-bg-app: var(--ros-bg-app);
++  --ros-v42-gutter: 32px;
++  --ros-v42-stage-top: 110px;
++}
++.reader-os-app.ros-library-shell.is-bookshelf-v42:not(.is-knowledge-center)[data-reader-ui-theme="dark"] {
++  --ros-bg-app: #171a20;
++  --ros-v3-brand: #7eb3ff;
++  --text-on-accent: #111a29;
++}
++.reader-os-app.ros-library-shell.is-bookshelf-v42:not(.is-knowledge-center) .reader-library-v3-heading { top: 28px; }
++.reader-os-app.ros-library-shell.is-bookshelf-v42:not(.is-knowledge-center) .reader-library-v3-heading h1 { font-size: 26px; }
++.reader-os-app.ros-library-shell.is-bookshelf-v42:not(.is-knowledge-center) .reader-library-v3-heading p { display: none; }
++ .reader-os-app.ros-library-shell.is-bookshelf-v42:not(.is-knowledge-center) .ros-bookshelf-tools { position: absolute; top: 28px; left: calc(var(--ros-sidebar-width) + 160px); right: var(--ros-v42-gutter); display: flex; align-items: center; gap: 16px; }
++.reader-os-app.ros-library-shell.is-bookshelf-v42:not(.is-knowledge-center) .ros-bookshelf-tools > .header { position: static; inset: auto; width: auto; height: 40px; min-height: 40px; max-height: 40px; margin: 0; min-width: 0; flex: 1; display: flex; align-items: center; gap: 8px; }
++.reader-os-app.ros-library-shell.is-bookshelf-v42:not(.is-knowledge-center) .ros-bookshelf-tools > .reader-center-library-topbar.ros-library-utility-toolbar { position: static; inset: auto; width: 88px; min-height: 40px; height: 40px; padding: 0; flex: 0 0 88px; order: 2; display: flex; gap: 8px; }
++.reader-os-app.ros-library-shell.is-bookshelf-v42:not(.is-knowledge-center) .ros-bookshelf-tools .reader-center-library-more-trigger { position: relative; inset: 0; margin: 0; }
++.reader-os-app.ros-library-shell.is-bookshelf-v42:not(.is-knowledge-center) .ros-bookshelf-tools .header-search-container { position: relative; inset: auto; width: auto; flex: 1; min-width: 0; max-width: 460px; }
++
++.reader-os-app.ros-library-shell.is-bookshelf-v42:not(.is-knowledge-center) .ros-bookshelf-tools .header-search-container { height: 40px; margin: 0; border: 1px solid var(--ros-border-soft); border-radius: 10px; background: var(--ros-surface-1); color: var(--ros-text-primary); }
++.reader-os-app.ros-library-shell.is-bookshelf-v42:not(.is-knowledge-center) .ros-bookshelf-tools .header-search-container input { width: 100%; height: 40px; border: 0; background: transparent; color: inherit; padding: 0 12px; box-sizing: border-box; }
++.reader-os-app.ros-library-shell.is-bookshelf-v42:not(.is-knowledge-center) .ros-bookshelf-tools .import-from-local { position: static; inset: auto; width: 116px; height: 40px; flex: 0 0 116px; margin: 0; border: 0; border-radius: 10px; background: var(--ros-accent); color: var(--text-on-accent); }
++.reader-os-app.ros-library-shell.is-bookshelf-v42:not(.is-knowledge-center) .ros-bookshelf-tools .setting-icon-parrent { position: static; inset: auto; width: auto; height: 40px; margin: 0; display: flex; }
++.reader-os-app.ros-library-shell.is-bookshelf-v42:not(.is-knowledge-center) .ros-bookshelf-tools .setting-icon-container { position: static; inset: auto; width: 40px; height: 40px; margin: 0; display: grid; place-items: center; border: 1px solid var(--ros-border-soft); border-radius: 10px; background: var(--ros-surface-1); color: var(--ros-text-secondary); }
++.reader-os-app.ros-library-shell.is-bookshelf-v42:not(.is-knowledge-center) .ros-reading-main-copy .ros-button--primary { background: var(--ros-accent); border-color: var(--ros-accent); color: var(--text-on-accent); padding: 0 16px; }
++.reader-os-app.ros-library-shell.is-bookshelf-v42:not(.is-knowledge-center) .ros-bookshelf-stage .book-list-header .book-manage-title { font-size: 20px; line-height: 1.4; font-weight: 650; margin: 0; padding: 0; }
++
++.reader-os-app.ros-library-shell.is-bookshelf-v42:not(.is-knowledge-center) .ros-bookshelf-stage {
++  position: absolute;
++  top: var(--ros-v42-stage-top);
++  left: calc(var(--ros-sidebar-width) + var(--ros-v42-gutter));
++  right: var(--ros-v42-gutter);
++  bottom: 20px;
++  display: flex;
++  flex-direction: column;
++  gap: 24px;
++  min-width: 0;
++  overflow-x: hidden;
++  overflow-y: auto;
++  overscroll-behavior: contain;
++  padding-bottom: 20px;
++}
++.reader-os-app.ros-library-shell.is-bookshelf-v42:not(.is-knowledge-center) .ros-bookshelf-stage .book-list-header {
++  position: static;
++  inset: auto;
++  width: 100%;
++  height: auto;
++  justify-content: space-between;
++  min-height: 44px;
++  flex: 0 0 auto;
++  flex-wrap: wrap;
++  gap: 12px;
++}
++.reader-os-app.ros-library-shell.is-bookshelf-v42:not(.is-knowledge-center) .ros-bookshelf-stage .book-list-header-right { width: auto; flex: 1 1 auto; flex-wrap: wrap; height: auto; }
++.reader-os-app.ros-library-shell.is-bookshelf-v42:not(.is-knowledge-center) .ros-bookshelf-stage .book-list-container-parent {
++  position: static;
++  inset: auto;
++  width: 100%;
++  height: auto;
++  min-height: 240px;
++  flex: 1 0 auto;
++  overflow: visible;
++}
++.reader-os-app.ros-library-shell.is-bookshelf-v42:not(.is-knowledge-center) .ros-bookshelf-stage .book-list-item-box:not(:has(.book-list-cover-item)):not(:has(.book-list-item-container)) {
++  grid-template-columns: repeat(auto-fill, minmax(144px, 1fr));
++  gap: 24px;
++}
++.reader-os-app.ros-library-shell.is-bookshelf-v42:not(.is-knowledge-center) .ros-bookshelf-stage .book-list-item-box { max-height: none; height: auto; }
++.reader-os-app.ros-library-shell.is-bookshelf-v42:not(.is-knowledge-center) .ros-bookshelf-stage .book-list-container { height: auto; }
++.reader-os-app.ros-library-shell.is-bookshelf-v42:not(.is-knowledge-center) .book-manage-title { font-size: 20px; color: var(--ros-text-primary); }
++.reader-os-app.ros-library-shell.is-bookshelf-v42:not(.is-knowledge-center) .reader-os-sidebar { background: var(--ros-bg-sidebar); box-shadow: none; }
++.reader-os-app.ros-library-shell.is-bookshelf-v42:not(.is-knowledge-center) .ros-bookshelf-stage .ros-bookshelf-library-title { position: static; inset: auto; cursor: default; margin: 0; font-size: 20px; line-height: 1.4; font-weight: 650; color: var(--ros-text-primary); }
++.is-bookshelf-v42 .ros-bookshelf-stage .booklist-manage-container:empty { display: none; }
++.reader-os-app.ros-library-shell.is-bookshelf-v42:not(.is-knowledge-center) .ros-bookshelf-stage > .book-list-header > .book-manage-title { position: static; inset: auto; margin: 0; padding: 0; display: block; cursor: default; }
++.ros-reading-overview { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 28px; color: var(--ros-text-primary); }
++.ros-reading-overview:not(:has(.ros-reading-recent)) { grid-template-columns: minmax(0, 1fr); }
++.ros-reading-overview h2 { margin: 0 0 16px; font-size: 20px; font-weight: 650; }
++.ros-reading-main-card { display: flex; gap: 24px; padding: 24px; border: 1px solid var(--ros-border-soft); border-radius: 14px; background: var(--ros-surface-1); min-width: 0; }
++.ros-reading-cover { width: 130px; height: 184px; flex: 0 0 130px; object-fit: contain; border-radius: 5px; background: var(--ros-surface-2); }
++.ros-reading-cover--empty { display: grid; place-items: center; box-sizing: border-box; padding: 16px; text-align: center; font-size: 16px; color: var(--ros-text-secondary); overflow-wrap: anywhere; }
++.ros-reading-main-copy { display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 12px; min-width: 0; flex: 1; }
++.ros-reading-main-copy h3 { margin: 0; font-size: 22px; line-height: 1.4; overflow-wrap: anywhere; }
++.ros-reading-main-copy p { margin: 0; color: var(--ros-text-secondary); font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
++.ros-reading-main-copy .ros-button { min-height: 40px; align-self: flex-end; }
++.ros-reading-progress { display: flex; align-items: center; gap: 10px; width: 100%; color: var(--ros-text-secondary); font-size: 13px; }
++.ros-reading-progress progress { display: block; appearance: none; width: 100%; min-width: 0; height: 6px; flex: 1; border: none; border-radius: 6px; overflow: hidden; accent-color: var(--ros-accent); background: var(--ros-surface-2); }
++.ros-reading-progress progress::-webkit-progress-bar { background: var(--ros-surface-2); }
++.ros-reading-progress progress::-webkit-progress-value { background: var(--ros-accent); border-radius: 6px; }
++.ros-reading-progress progress::-moz-progress-bar { background: var(--ros-accent); }
++.ros-reading-progress-label { font-size: 13px; color: var(--ros-text-secondary); }
++.ros-reading-recent-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
++.ros-reading-recent-book { display: flex; flex-direction: column; align-items: stretch; gap: 12px; min-width: 0; padding: 8px; border: none; border-radius: 8px; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
++.ros-reading-recent-book:hover { background: var(--ros-surface-2); }
++.ros-reading-recent-book .ros-reading-cover { width: 100%; height: 176px; flex-basis: auto; }
++.ros-reading-recent-book strong { font-size: 14px; font-weight: 600; line-height: 1.5; overflow-wrap: anywhere; }
++.ros-reading-empty { display: flex; flex-direction: column; justify-content: center; gap: 12px; min-height: 160px; padding: 24px; border: 1px dashed var(--ros-border-soft); border-radius: 14px; color: var(--ros-text-secondary); font-size: 14px; }
++.ros-reading-empty p { margin: 0; font-size: 16px; color: var(--ros-text-primary); }
++@container reader-os (max-width: 1100px) {
++  .reader-os-app.ros-library-shell.is-bookshelf-v42:not(.is-knowledge-center) .ros-reading-overview { grid-template-columns: minmax(0, 1fr); }
++  .reader-os-app.ros-library-shell.is-bookshelf-v42:not(.is-knowledge-center) .ros-reading-recent-grid { grid-template-columns: repeat(3, minmax(0, 150px)); }
++}
++@container reader-os (max-width: 760px) {
++  .reader-os-app.ros-library-shell.is-bookshelf-v42:not(.is-knowledge-center) > * { --ros-v42-gutter: 20px; --ros-v42-stage-top: 190px; }
++  .reader-os-app.ros-library-shell.is-bookshelf-v42:not(.is-knowledge-center) .ros-bookshelf-tools { top: 78px; left: calc(var(--ros-sidebar-width) + 20px); right: 20px; flex-wrap: wrap; justify-content: flex-end; }
++  .reader-os-app.ros-library-shell.is-bookshelf-v42:not(.is-knowledge-center) .ros-bookshelf-tools > .header { flex-basis: 100%; }
++
++  .reader-os-app.ros-library-shell.is-bookshelf-v42:not(.is-knowledge-center) .ros-reading-main-card { gap: 16px; padding: 16px; }
++  .reader-os-app.ros-library-shell.is-bookshelf-v42:not(.is-knowledge-center) .ros-reading-main-card .ros-reading-cover { width: 96px; height: 140px; flex-basis: 96px; }
++  .reader-os-app.ros-library-shell.is-bookshelf-v42:not(.is-knowledge-center) .ros-reading-main-copy h3 { font-size: 18px; }
++}
++@container reader-os (max-width: 640px) {
++  .reader-os-app.ros-library-shell.is-bookshelf-v42:not(.is-knowledge-center) > * { --ros-sidebar-width: 56px; }
++  .reader-os-app.ros-library-shell.is-bookshelf-v42:not(.is-knowledge-center) .reader-os-sidebar { left: 0; width: 56px; padding: 16px 6px; }
++  .reader-os-app.ros-library-shell.is-bookshelf-v42:not(.is-knowledge-center) .reader-os-sidebar::after { display: none; }
++  .reader-os-app.ros-library-shell.is-bookshelf-v42:not(.is-knowledge-center) .ros-reading-main-card { flex-direction: column; }
++  .reader-os-app.ros-library-shell.is-bookshelf-v42:not(.is-knowledge-center) .ros-bookshelf-stage .empty-page-container { position: relative; inset: auto; width: 100%; height: auto; min-height: 240px; }
++  .reader-os-app.ros-library-shell.is-bookshelf-v42:not(.is-knowledge-center) .ros-reading-main-copy { gap: 12px; }
++  .reader-os-app.ros-library-shell.is-bookshelf-v42:not(.is-knowledge-center) .ros-reading-recent-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
++  .reader-os-app.ros-library-shell.is-bookshelf-v42:not(.is-knowledge-center) .ros-reading-recent-book .ros-reading-cover { height: 130px; }
++  .reader-os-app.ros-library-shell.is-bookshelf-v42:not(.is-knowledge-center) .ros-bookshelf-stage .book-list-header-right { justify-content: flex-start; }
++}
+-- 
+2.50.1 (Apple Git-155)
+

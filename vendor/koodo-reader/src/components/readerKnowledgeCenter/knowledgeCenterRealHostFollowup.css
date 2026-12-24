@@ -1,0 +1,65 @@
+/* Reader OS 0147 · real-host Knowledge Center follow-up.
+ * The legacy note surface still pays an absolute 160/174px top offset after
+ * the new shell has already reserved header space. Retire that second offset
+ * only for the NoteList-backed excerpt/note views. */
+
+.reader-os-app.manager.reader-center-library-shell.is-knowledge-center
+  .reader-center-knowledge-content {
+  display: block;
+  min-width: 0;
+  min-height: 0;
+}
+
+.reader-os-app.manager.reader-center-library-shell.is-knowledge-center
+  .note-list-container-parent {
+  position: static !important;
+  inset: auto !important;
+  top: auto !important;
+  left: auto !important;
+  right: auto !important;
+  bottom: auto !important;
+  width: 100% !important;
+  height: auto !important;
+  min-width: 0 !important;
+  min-height: 0 !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  overflow: visible !important;
+  box-sizing: border-box;
+}
+
+.reader-os-app.manager.reader-center-library-shell.is-knowledge-center
+  .note-list-container-parent .note-list-header {
+  position: static !important;
+  min-height: 0 !important;
+  margin: 0 0 12px !important;
+  padding: 0 !important;
+}
+
+.reader-os-app.manager.reader-center-library-shell.is-knowledge-center
+  .note-list-container-parent .note-tags,
+.reader-os-app.manager.reader-center-library-shell.is-knowledge-center
+  .note-list-container-parent .note-tag-container {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+}
+
+.reader-os-app.manager.reader-center-library-shell.is-knowledge-center
+  .note-list-container-parent .card-list-container-box,
+.reader-os-app.manager.reader-center-library-shell.is-knowledge-center
+  .note-list-container-parent .card-list-container {
+  position: static !important;
+  width: 100% !important;
+  height: auto !important;
+  min-height: 0 !important;
+  margin-top: 0 !important;
+  overflow: visible !important;
+}
+
+@media (max-width: 760px) {
+  .reader-os-app.manager.reader-center-library-shell.is-knowledge-center
+    .note-list-container-parent .note-list-header {
+    margin-bottom: 10px !important;
+  }
+}

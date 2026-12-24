@@ -1,0 +1,23 @@
+From 0c774e7017a2522c5bdce7dcbfe30996b40b5c2d Mon Sep 17 00:00:00 2001
+From: lucas275027 <lucas.yelei@icloud.com>
+Date: Sun, 18 Oct 2026 11:27:17 +0800
+Subject: [PATCH] Fit font tiles to the available reader panel width
+
+---
+ src/reader-ui/reader/AppearancePanel.module.css | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/src/reader-ui/reader/AppearancePanel.module.css b/src/reader-ui/reader/AppearancePanel.module.css
+index dbec186..21fb337 100644
+--- a/src/reader-ui/reader/AppearancePanel.module.css
++++ b/src/reader-ui/reader/AppearancePanel.module.css
+@@ -6,5 +6,5 @@
+ .numericHeading output { color:var(--ui-secondary); font-variant-numeric:tabular-nums; }
+ .exact { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:10px; align-items:end; }
+ .fields { display:grid; gap:18px; min-width:0; }
+-.fontGrid.fontGrid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; max-block-size:360px; overflow-y:auto; overscroll-behavior:contain; }
++.fontGrid.fontGrid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(140px,100%),1fr)); gap:10px; max-block-size:min(52vh,560px); overflow-y:auto; overscroll-behavior:contain; }
+ .fontGrid > * { min-height:54px; overflow-wrap:anywhere; white-space:normal; }
+-- 
+2.50.1 (Apple Git-155)
+

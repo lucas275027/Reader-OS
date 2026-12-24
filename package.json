@@ -1,0 +1,30 @@
+{
+  "name": "obsidian-reader-center",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Reader Center integration for Obsidian",
+  "type": "module",
+  "scripts": {
+    "build": "node esbuild.config.mjs production",
+    "build:reader-runtime": "node scripts/build-reader-runtime.mjs",
+    "bootstrap:upstreams": "node scripts/bootstrap-upstreams.mjs",
+    "build:test-vault": "npm run build:reader-runtime && npm run build && node scripts/sync-test-vault.mjs",
+    "dev": "node esbuild.config.mjs",
+    "test": "vitest",
+    "typecheck": "tsc --noEmit",
+    "verify:upstreams": "node scripts/verify-upstream-pins.mjs",
+    "audit:runtime": "node scripts/audit-reader-runtime.mjs",
+    "verify:baseline": "node scripts/verify-verified-baseline.mjs",
+    "audit:ui": "node scripts/audit-ui-ownership.mjs",
+    "package:local": "node scripts/local-verify-package.mjs"
+  },
+  "devDependencies": {
+    "@types/jsdom": "30.0.0",
+    "@types/node": "22.18.6",
+    "esbuild": "0.28.2",
+    "jsdom": "30.0.1",
+    "obsidian": "1.13.1",
+    "typescript": "5.9.3",
+    "vitest": "4.1.11"
+  }
+}

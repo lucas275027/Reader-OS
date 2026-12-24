@@ -1,0 +1,47 @@
+/* Reader OS 0129 · Export appearance variants share one editorial layout. */
+.reader-center-knowledge-export-controls {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.reader-center-knowledge-export-theme {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  border: 1px solid var(--rc-library-border);
+  border-radius: 10px;
+  background: var(--rc-library-control);
+}
+
+.reader-center-knowledge-export-theme button {
+  min-width: 54px;
+  height: 30px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.reader-center-knowledge-export-theme button[aria-pressed="true"] {
+  background: var(--rc-library-active);
+  font-weight: 650;
+}
+
+.reader-center-knowledge-export-theme button:focus-visible {
+  outline: 2px solid #508acb;
+  outline-offset: 1px;
+}
+
+@media (max-width: 760px) {
+  .reader-center-knowledge-export-controls {
+    width: 100%;
+    justify-content: space-between;
+  }
+}

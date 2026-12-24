@@ -1,0 +1,63 @@
+From e9af3fb97cef32b89a72b925c3ec9111fb555f87 Mon Sep 17 00:00:00 2001
+From: lucas275027 <lucas.yelei@icloud.com>
+Date: Sat, 17 Oct 2026 08:14:17 +0800
+Subject: [PATCH] Set AI pending UI from reactive request state
+
+---
+ src/components/popups/popupAssist/component.test.tsx | 4 ++--
+ src/components/popups/popupAssist/component.tsx      | 8 +-------
+ 2 files changed, 3 insertions(+), 9 deletions(-)
+
+diff --git a/src/components/popups/popupAssist/component.test.tsx b/src/components/popups/popupAssist/component.test.tsx
+index 555cf74..958fc9c 100644
+--- a/src/components/popups/popupAssist/component.test.tsx
++++ b/src/components/popups/popupAssist/component.test.tsx
+@@ -8,10 +8,10 @@ jest.mock('../../../utils/reader/readerCenterHostBridge',()=>({requestReaderCent
+ jest.mock('../../../utils/request/reader',()=>({getAnswerStream:()=>{}}));
+ jest.mock('../../../utils/request/common',()=>({chatStream:()=>{}}));
+ jest.mock('file-saver',()=>({saveAs:()=>{}}));
+-function create(){const p:any={embedded:true,currentBook:{key:'a',name:'测试书'},chapter:'第一章',originalText:'正文',quoteText:'',plugins:[],t:(s:string)=>s,handleQuoteText:()=>{}};const instance=new (PopupAssist as any)(p);instance.mounted=true;instance.setState=(next:any,done:any)=>{instance.state={...instance.state,...(typeof next==='function'?next(instance.state):next)};done?.();};instance.state.hostAiConfigured=true;return instance;}
++function create(){const p:any={embedded:true,currentBook:{key:'a',name:'测试书'},chapter:'第一章',originalText:'正文',quoteText:'',plugins:[],t:(s:string)=>s,handleQuoteText:()=>{}};const instance=new (PopupAssist as any)(p);instance.mounted=true;instance.setState=(next:any,done:any)=>{instance.state={...instance.state,...(typeof next==='function'?next(instance.state):next)};instance.lastRendered=instance.render();done?.();};instance.state.hostAiConfigured=true;return instance;}
+ it('retains a failed question, retries without duplicate history and rejects duplicate in-flight sends',async()=>{
+  const panel=create();(requestReaderCenterAi as any).mockRejectedValueOnce(new Error('服务暂不可用')).mockResolvedValueOnce('真实回答');
+- await panel.handleEmbeddedQuestion('原来的问题');expect(panel.state.inputQuestion).toBe('原来的问题');expect(panel.state.hostAiError).toBe('服务暂不可用');
++ await panel.handleEmbeddedQuestion('原来的问题');expect(panel.state.inputQuestion).toBe('原来的问题');expect(panel.state.hostAiError).toBe('服务暂不可用');expect(panel.lastRendered.props.children[0].props.busy).toBe(false);
+  await panel.retryQuestion();expect(panel.state.askHistory).toEqual([{role:'user',content:'原来的问题'},{role:'assistant',content:'真实回答'}]);
+  let finish:any;(requestReaderCenterAi as any).mockImplementationOnce(()=>new Promise(r=>finish=r));const pending=panel.handleEmbeddedQuestion('下一问');await panel.handleEmbeddedQuestion('不应发送');expect(requestReaderCenterAi).toHaveBeenCalledTimes(3);finish('第二个回答');await pending;panel.componentWillUnmount();
+ });
+diff --git a/src/components/popups/popupAssist/component.tsx b/src/components/popups/popupAssist/component.tsx
+index 3804bcd..49e1a57 100644
+--- a/src/components/popups/popupAssist/component.tsx
++++ b/src/components/popups/popupAssist/component.tsx
+@@ -475,9 +475,6 @@ class PopupAssist extends React.Component<PopupAssistProps, PopupAssistState> {
+               return;
+             }
+             if (result && result.text) {
+-              if (!this.answerTextAccumulator) {
+-                this.setState({ isWaiting: false });
+-              }
+               this.answerTextAccumulator += result.text;
+             }
+           }
+@@ -534,9 +531,6 @@ class PopupAssist extends React.Component<PopupAssistProps, PopupAssistState> {
+           (result) => {
+             if(!this.mounted||!this.aiRequestGate.isCurrent(token))return;
+             if (result && result.text) {
+-              if (!this.answerTextAccumulator) {
+-                this.setState({ isWaiting: false });
+-              }
+               this.answerTextAccumulator += result.text;
+             }
+           }
+@@ -636,7 +630,7 @@ class PopupAssist extends React.Component<PopupAssistProps, PopupAssistState> {
+   render() {
+     const messages=this.state.mode==='ask'?this.state.askHistory:this.state.chatHistory;
+     const configured=this.props.embedded?this.state.hostAiConfigured:(!this.state.isAddNew&&!!this.state.aiService);
+-    return <><AiPanel key={this.props.currentBook?.key} bookTitle={this.props.currentBook?.name||""} chapter={this.props.chapter} selectedText={this.state.selectedContext} messages={messages} answer={this.state.answer} configured={configured} configurationError={this.props.embedded?this.state.hostAiError:undefined} busy={this.state.isWaiting || this.requestPending} error={this.state.hostAiError} question={this.state.inputQuestion} embedded={!!this.props.embedded} canConfigure={!this.props.embedded||window.parent!==window} service={this.state.aiService} services={this.getAssistantPlugins().map(plugin=>({value:plugin.key,label:plugin.displayName}))} failedQuestion={this.state.failedQuestion} conversationRef={this.chatBoxRef} inputRef={this.textareaRef} onQuestion={inputQuestion=>this.setState({inputQuestion})} onSend={this.submitQuestion} onRetry={()=>{void this.retryQuestion();}} onStop={this.stopWaiting} onRefresh={()=>{void this.refreshEmbeddedAiStatus();}} onConfigure={this.openAiSettings} onService={this.handleChangeAiService} onRemoveSelection={()=>this.setState({selectedContext:""})} onCopy={this.copyLatestEmbeddedAnswer} onExport={this.handleExportChatHistory} onPoster={this.openAnswerPoster} hasAnswer={!!this.getLatestEmbeddedAnswer()}/>{this.state.posterContent&&<AiSharePanel poster={this.state.posterContent} onClose={this.closeAnswerPoster}/>}</>;
++    return <><AiPanel key={this.props.currentBook?.key} bookTitle={this.props.currentBook?.name||""} chapter={this.props.chapter} selectedText={this.state.selectedContext} messages={messages} answer={this.state.answer} configured={configured} configurationError={this.props.embedded?this.state.hostAiError:undefined} busy={this.state.isWaiting} error={this.state.hostAiError} question={this.state.inputQuestion} embedded={!!this.props.embedded} canConfigure={!this.props.embedded||window.parent!==window} service={this.state.aiService} services={this.getAssistantPlugins().map(plugin=>({value:plugin.key,label:plugin.displayName}))} failedQuestion={this.state.failedQuestion} conversationRef={this.chatBoxRef} inputRef={this.textareaRef} onQuestion={inputQuestion=>this.setState({inputQuestion})} onSend={this.submitQuestion} onRetry={()=>{void this.retryQuestion();}} onStop={this.stopWaiting} onRefresh={()=>{void this.refreshEmbeddedAiStatus();}} onConfigure={this.openAiSettings} onService={this.handleChangeAiService} onRemoveSelection={()=>this.setState({selectedContext:""})} onCopy={this.copyLatestEmbeddedAnswer} onExport={this.handleExportChatHistory} onPoster={this.openAnswerPoster} hasAnswer={!!this.getLatestEmbeddedAnswer()}/>{this.state.posterContent&&<AiSharePanel poster={this.state.posterContent} onClose={this.closeAnswerPoster}/>}</>;
+   }
+ }
+ export default PopupAssist;
+-- 
+2.50.1 (Apple Git-155)
+

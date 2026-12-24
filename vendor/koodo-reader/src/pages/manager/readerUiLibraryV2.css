@@ -1,0 +1,396 @@
+/* Lucas Reader OS · UI Foundation V2 · Library */
+/* reader-library-v2 is a presentation-only semantic layer over the real library routes. */
+.reader-library-v2,
+.reader-os-app:not(.is-knowledge-center) {
+  color: var(--ros-text-primary);
+}
+
+/* Keep the real library toolbar and controls; only restyle their presentation. */
+.reader-library-toolbar,
+.reader-os-app:not(.is-knowledge-center) > .reader-center-library-topbar {
+  border-bottom: 1px solid var(--ros-border-soft);
+  background: transparent;
+  color: var(--ros-text-primary);
+}
+
+.reader-os-app:not(.is-knowledge-center) .reader-center-library-shelf-trigger,
+.reader-os-app:not(.is-knowledge-center) .reader-center-library-more-trigger {
+  border: 1px solid var(--ros-border-soft);
+  background: var(--ros-surface-2);
+  color: var(--ros-text-secondary);
+  box-shadow: none;
+  transition: background 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.reader-os-app:not(.is-knowledge-center) .reader-center-library-shelf-trigger:hover,
+.reader-os-app:not(.is-knowledge-center) .reader-center-library-more-trigger:hover {
+  border-color: var(--ros-border-strong);
+  background: var(--ros-surface-1);
+  color: var(--ros-text-primary);
+}
+
+.reader-os-app:not(.is-knowledge-center)
+  .reader-center-library-shelf-trigger[aria-expanded="true"],
+.reader-os-app:not(.is-knowledge-center)
+  .reader-center-library-more-trigger[aria-expanded="true"] {
+  border-color: transparent;
+  background: var(--ros-accent-soft);
+  color: var(--ros-accent);
+}
+
+.reader-os-app:not(.is-knowledge-center)
+  .reader-center-library-shelf-trigger:focus-visible,
+.reader-os-app:not(.is-knowledge-center)
+  .reader-center-library-more-trigger:focus-visible,
+.reader-os-app:not(.is-knowledge-center)
+  .reader-center-library-more-item:focus-visible,
+.reader-os-app:not(.is-knowledge-center) .book-item-cover:focus-visible {
+  outline: 2px solid var(--ros-focus-ring);
+  outline-offset: 2px;
+}
+
+/* Rehome the existing Koodo Header inside the Reader OS shell. */
+.reader-os-app:not(.is-knowledge-center) > .header {
+  left: calc(var(--ros-sidebar-width) + 180px);
+  right: 72px;
+  height: 80px;
+  color: var(--ros-text-primary);
+}
+
+.reader-os-app:not(.is-knowledge-center) > .header .header-search-container {
+  border: 1px solid var(--ros-border-soft);
+  border-radius: 11px;
+  background: var(--ros-surface-1);
+  color: var(--ros-text-primary);
+  box-shadow: var(--ros-shadow-sm);
+}
+
+.reader-os-app:not(.is-knowledge-center)
+  > .header .header-search-container:focus-within {
+  border-color: var(--ros-border-strong);
+  outline: 2px solid var(--ros-focus-ring);
+  outline-offset: 1px;
+}
+
+.reader-os-app:not(.is-knowledge-center)
+  > .header .header-search-container input {
+  background: transparent;
+  color: var(--ros-text-primary);
+}
+
+.reader-os-app:not(.is-knowledge-center)
+  > .header .header-search-container input::placeholder {
+  color: var(--ros-text-tertiary);
+  opacity: 1;
+}
+
+.reader-os-app:not(.is-knowledge-center) > .header .setting-icon-container {
+  border: 1px solid var(--ros-border-soft);
+  background: var(--ros-surface-2);
+  color: var(--ros-text-secondary);
+}
+
+.reader-os-app:not(.is-knowledge-center)
+  > .header .setting-icon-container:hover {
+  border-color: var(--ros-border-strong);
+  background: var(--ros-surface-1);
+  color: var(--ros-text-primary);
+}
+
+.reader-os-app:not(.is-knowledge-center) > .header .import-from-local {
+  border: 1px solid transparent;
+  background: var(--ros-accent);
+  color: #ffffff;
+  box-shadow: var(--ros-shadow-sm);
+  font-weight: 650;
+}
+
+/* Shelf and more-menu surfaces remain wired to the existing handlers. */
+.reader-os-app:not(.is-knowledge-center) .reader-center-library-shelf-surface,
+.reader-os-app:not(.is-knowledge-center) .reader-center-library-more-surface {
+  border: 1px solid var(--ros-border-soft);
+  background: var(--ros-surface-raised);
+  color: var(--ros-text-primary);
+  box-shadow: var(--ros-shadow-md);
+}
+
+.reader-os-app:not(.is-knowledge-center) .reader-center-library-surface-title,
+.reader-os-app:not(.is-knowledge-center)
+  .reader-center-library-maintenance-title {
+  color: var(--ros-text-tertiary);
+  opacity: 1;
+}
+
+.reader-os-app:not(.is-knowledge-center)
+  .reader-center-library-shelf-surface .side-menu-selector,
+.reader-os-app:not(.is-knowledge-center) .reader-center-library-more-item {
+  color: var(--ros-text-secondary);
+}
+
+.reader-os-app:not(.is-knowledge-center)
+  .reader-center-library-shelf-surface .side-menu-selector:hover,
+.reader-os-app:not(.is-knowledge-center) .reader-center-library-more-item:hover {
+  background: var(--ros-surface-2);
+  color: var(--ros-text-primary);
+}
+
+.reader-os-app:not(.is-knowledge-center) .reader-center-library-maintenance {
+  border-top-color: var(--ros-border-soft);
+}
+
+/* Existing book stage: layout/data/handlers stay untouched. */
+.reader-os-app:not(.is-knowledge-center) .book-list-container-parent {
+  overflow: hidden;
+  color: var(--ros-text-primary);
+}
+
+.reader-os-app:not(.is-knowledge-center) .book-list-container {
+  min-width: 0;
+  min-height: 0;
+  padding: 14px 4px 24px;
+}
+
+.reader-os-app:not(.is-knowledge-center) .book-list-item-box {
+  box-sizing: border-box;
+  padding: 2px 4px 28px;
+  scrollbar-gutter: stable;
+}
+
+/* reader-book-card is the semantic alias for the real BookCardItem surface. */
+.reader-book-card,
+.reader-os-app:not(.is-knowledge-center) .book-list-item {
+  box-sizing: border-box;
+  border: 1px solid transparent;
+  border-radius: 13px;
+  background: transparent;
+  color: var(--ros-text-primary);
+  transition:
+    background 140ms ease,
+    border-color 140ms ease,
+    box-shadow 140ms ease,
+    transform 140ms ease;
+}
+
+.reader-os-app:not(.is-knowledge-center) .book-list-item:hover {
+  border-color: var(--ros-border-soft);
+  background: var(--ros-surface-1);
+  box-shadow: var(--ros-shadow-sm);
+  transform: translateY(-1px);
+}
+
+.reader-os-app:not(.is-knowledge-center) .book-item-cover,
+.reader-os-app:not(.is-knowledge-center) .book-cover-item-cover,
+.reader-os-app:not(.is-knowledge-center) .book-item-list-cover {
+  overflow: hidden;
+  border-radius: 8px;
+  background: var(--ros-surface-2);
+  box-shadow: var(--ros-shadow-sm);
+}
+
+.reader-os-app:not(.is-knowledge-center) .book-item-image {
+  border-radius: 8px;
+}
+
+.reader-os-app:not(.is-knowledge-center) .book-item-title,
+.reader-os-app:not(.is-knowledge-center) .book-cover-item-title,
+.reader-os-app:not(.is-knowledge-center) .book-item-list-subtitle {
+  color: var(--ros-text-primary);
+  font-weight: 620;
+}
+
+.reader-os-app:not(.is-knowledge-center) .book-cover-item-author,
+.reader-os-app:not(.is-knowledge-center) .book-cover-item-desc,
+.reader-os-app:not(.is-knowledge-center) .book-item-list-author {
+  color: var(--ros-text-tertiary);
+  opacity: 1;
+}
+
+/* reader-book-progress is the semantic alias for the real progress percentage. */
+.reader-book-progress,
+.reader-os-app:not(.is-knowledge-center) .reading-progress-icon {
+  min-height: 20px;
+  display: inline-flex;
+  align-items: center;
+  padding: 0 7px;
+  border-radius: 999px;
+  background: var(--ros-accent-soft);
+  color: var(--ros-accent);
+  font-size: 10px;
+  line-height: 20px;
+  font-weight: 680;
+}
+
+.reader-os-app:not(.is-knowledge-center) .reading-progress-icon > div {
+  left: 0 !important;
+}
+
+.reader-os-app:not(.is-knowledge-center) .book-more-action {
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  margin: 2px 8px 0 0;
+  border-radius: 7px;
+  color: var(--ros-text-tertiary);
+  opacity: 1;
+}
+
+.reader-os-app:not(.is-knowledge-center) .book-more-action:hover {
+  background: var(--ros-surface-2);
+  color: var(--ros-text-primary);
+}
+
+.reader-os-app:not(.is-knowledge-center) .book-heart-action,
+.reader-os-app:not(.is-knowledge-center) .book-item-list-favorite {
+  color: var(--ros-accent);
+}
+
+.reader-os-app:not(.is-knowledge-center) .book-top-action,
+.reader-os-app:not(.is-knowledge-center) .book-item-list-top {
+  color: var(--ros-text-secondary);
+}
+
+/* Cover-detail and compact-list modes use the same existing records. */
+.reader-os-app:not(.is-knowledge-center) .book-list-cover-item,
+.reader-os-app:not(.is-knowledge-center) .book-list-item-container {
+  box-sizing: border-box;
+  border: 1px solid var(--ros-border-soft);
+  border-radius: 14px;
+  background: var(--ros-surface-1);
+  color: var(--ros-text-primary);
+  box-shadow: var(--ros-shadow-sm);
+  transition:
+    border-color 140ms ease,
+    background 140ms ease,
+    box-shadow 140ms ease,
+    transform 140ms ease;
+}
+
+.reader-os-app:not(.is-knowledge-center) .book-list-cover-item {
+  margin: 5px;
+  padding: 10px;
+}
+
+.reader-os-app:not(.is-knowledge-center) .book-list-item-container {
+  width: calc(100% - 12px);
+  min-height: 68px;
+  margin: 0 6px 8px;
+  padding: 10px;
+}
+
+.reader-os-app:not(.is-knowledge-center) .book-list-cover-item:hover,
+.reader-os-app:not(.is-knowledge-center) .book-list-item-container:hover {
+  border-color: var(--ros-border-strong);
+  background: var(--ros-surface-2);
+  box-shadow: var(--ros-shadow-md);
+  transform: translateY(-1px);
+}
+
+.reader-os-app:not(.is-knowledge-center) .book-item-list-percentage {
+  color: var(--ros-accent);
+  font-weight: 650;
+}
+
+/* Bottom utility row retains the real count/filter/scale/view controls. */
+.reader-os-app:not(.is-knowledge-center) .book-list-header {
+  min-height: 44px;
+  padding: 6px 0;
+  box-sizing: border-box;
+  border-top: 1px solid var(--ros-border-soft);
+  background: var(--ros-bg-app);
+  color: var(--ros-text-secondary);
+}
+
+.reader-os-app:not(.is-knowledge-center) .book-list-header-right {
+  gap: 8px;
+  min-width: 0;
+}
+
+.reader-os-app:not(.is-knowledge-center) .book-list-total-page {
+  color: var(--ros-text-tertiary);
+  font-size: 11px;
+}
+
+.reader-os-app:not(.is-knowledge-center)
+  .book-list-header .lang-setting-dropdown {
+  min-height: 32px;
+  padding: 0 8px;
+  border: 1px solid var(--ros-border-soft) !important;
+  border-radius: 9px;
+  background: var(--ros-surface-2);
+  color: var(--ros-text-secondary);
+}
+
+.reader-os-app:not(.is-knowledge-center) .book-card-scale-slider {
+  background: var(--ros-border-strong);
+  accent-color: var(--ros-accent);
+}
+
+.reader-os-app:not(.is-knowledge-center) .book-list-view {
+  color: var(--ros-text-secondary);
+}
+
+@media (max-width: 980px) {
+  .reader-os-app:not(.is-knowledge-center) > .header {
+    left: calc(var(--ros-sidebar-width) + 150px);
+  }
+
+  .reader-os-app:not(.is-knowledge-center)
+    > .header .header-search-container {
+    width: 170px !important;
+  }
+
+  .reader-os-app:not(.is-knowledge-center) .book-list-cover-item {
+    width: min(360px, calc(100% - 10px));
+  }
+}
+
+@media (max-width: 760px) {
+  .reader-os-app:not(.is-knowledge-center)
+    > .reader-center-library-topbar {
+    height: 116px;
+    align-items: flex-start;
+    padding-top: 10px;
+  }
+
+  .reader-os-app:not(.is-knowledge-center) > .header {
+    top: 48px;
+    left: calc(var(--ros-sidebar-width) + 16px);
+    right: 16px;
+    height: 60px;
+  }
+
+  .reader-os-app:not(.is-knowledge-center)
+    > .header .header-search-container {
+    width: min(42vw, 210px) !important;
+  }
+
+  .reader-os-app:not(.is-knowledge-center) .book-list-container-parent {
+    top: 132px;
+    height: calc(100% - 188px);
+  }
+
+  .reader-os-app:not(.is-knowledge-center) .book-list-cover-item {
+    width: calc(100% - 8px);
+    margin-inline: 4px;
+  }
+
+  .reader-os-app:not(.is-knowledge-center) .book-item-list-author,
+  .reader-os-app:not(.is-knowledge-center) .book-list-total-page {
+    display: none;
+  }
+
+  .reader-os-app:not(.is-knowledge-center) .book-item-list-subtitle {
+    width: calc(100% - 90px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .reader-os-app:not(.is-knowledge-center) .book-list-item,
+  .reader-os-app:not(.is-knowledge-center) .book-list-cover-item,
+  .reader-os-app:not(.is-knowledge-center) .book-list-item-container,
+  .reader-os-app:not(.is-knowledge-center) .reader-center-library-shelf-trigger,
+  .reader-os-app:not(.is-knowledge-center) .reader-center-library-more-trigger {
+    transition: none;
+  }
+}

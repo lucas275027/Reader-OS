@@ -1,0 +1,32 @@
+
+.appearance, .fields, .fontSection, .group { display:grid; min-width:0; }
+.appearanceTabs { margin-block-end:12px; }
+.appearanceTabs button { min-height:34px; }
+.fields { gap:12px; }
+.group { gap:10px; padding-block-end:12px; border-bottom:1px solid var(--ui-border-subtle); }
+.numeric { display:grid; gap:2px; min-width:0; font-size:13px; }
+.numericHeading { display:flex; align-items:center; justify-content:space-between; gap:10px; }
+.numericHeading h3 { margin:0; font-size:14px; font-weight:600; }
+.numericHeading output { color:var(--ui-secondary); font-variant-numeric:tabular-nums; }
+.numeric :global(.brick-slider) { --brick-slider-track-size:3px; --brick-slider-thumb-size:14px; }
+.exact { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:8px; align-items:end; }
+.fontSection { gap:7px; padding-block-start:9px; border-top:1px solid var(--ui-border-subtle); }
+.fontTools { display:flex; gap:3px; flex-wrap:wrap; }
+.fontTools button { border-radius:7px; font-size:12px; }
+.fontTools button[aria-pressed=true] { background:var(--ui-accent-soft); color:var(--ui-accent-text); }
+.fontGrid { display:grid; grid-template-columns:minmax(0,1fr); gap:2px; max-height:min(30dvh, 245px); overflow:auto; overscroll-behavior:contain; padding:2px; }
+.fontChoice { display:grid; grid-template-columns:minmax(0,1fr) 32px; align-items:center; gap:2px; min-width:0; }
+.fontName.fontName { justify-content:space-between; text-align:start; min-width:0; min-height:34px; padding:0 8px; font-size:13px; --brick-button-radius:7px; }
+.fontName.fontName[aria-pressed=true] { background:var(--ui-accent-soft); color:var(--ui-accent-text); }
+.fontName svg { flex:none; width:15px; height:15px; }
+.fontLabel { min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.fontFavorite.fontFavorite { min-width:32px; min-height:32px; padding:0; color:var(--ui-secondary); }
+.fontSection p { margin:2px 0; color:var(--ui-secondary); font-size:13px; }
+.precision summary { font-size:12px; color:var(--ui-secondary); cursor:pointer; }
+.precision[open] .exact { margin-top:8px; }
+.advancedOptions { padding:10px; border:1px solid var(--ui-border-subtle); border-radius:8px; }
+.advancedOptions>summary { cursor:pointer; font-size:13px; font-weight:600; }
+.advancedOptions[open]>div { margin-top:10px; display:grid; gap:12px; }
+@media (pointer:coarse) {
+  .fontName.fontName, .fontFavorite.fontFavorite, .fontTools button { min-height:44px; }
+}

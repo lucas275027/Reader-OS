@@ -1,0 +1,86 @@
++    return this.aiReaderCredentials?.getApiKey() ?? null;
++  }
++
++  setAiReaderApiKey(value: string): void {
++    if (!this.aiReaderCredentials) throw new Error("AI问书密钥库尚未就绪");
++    this.aiReaderCredentials.setApiKey(value);
++  }
++
++  getAiReaderSettings(): AiReaderSettings {
++    return { ...this.aiReaderSettings };
++  }
++
++  async updateAiReaderSettings(patch: Partial<AiReaderSettings>): Promise<void> {
++    this.aiReaderSettings = loadAiReaderSettings({
++      aiReader: { ...this.aiReaderSettings, ...patch },
++    });
++    this.pluginData = { ...this.pluginData, aiReader: this.aiReaderSettings };
++    await this.saveData(this.pluginData);
++  }
++
++  async testAiReaderConnection(): Promise<string> {
++    if (!this.aiReaderSettings.model.trim()) {
++      throw new Error("请先填写 AI问书模型");
++    }
++    return askReaderAssistant({
++      input: {
++        bookKey: "settings-test",
++        bookTitle: "连接测试",
++        chapter: "连接测试",
++        question: "请只回复：连接成功",
++        selectedText: "",
++        context: "这是 Reader OS AI问书连接测试。",
++        history: [],
++      },
++      ...this.aiReaderSettings,
++      apiKey: this.aiReaderCredentials?.getApiKey() ?? "",
++    });
++  }
++
++  private openAiReaderSettings(): void {
++    const setting = (this.app as unknown as {
++      setting?: { open(): void; openTabById(id: string): void };
++    }).setting;
++    setting?.open();
++    setting?.openTabById(this.manifest.id);
++  }
++
+   getAiTagApiKey(): string | null {
+     return this.aiTagCredentials?.getApiKey() ?? null;
+   }
+diff --git a/src/settings/ReaderCenterSettingTab.ts b/src/settings/ReaderCenterSettingTab.ts
+index a18d8b2..2366dbc 100644
+--- a/src/settings/ReaderCenterSettingTab.ts
++++ b/src/settings/ReaderCenterSettingTab.ts
+@@ -10,6 +10,7 @@ import type { WeReadImportResult } from "../weread/WeReadImportService";
+ import type { DoubaoTtsSettings } from "../tts/DoubaoTtsSettings";
+ import { playTtsPreview } from "../tts/TtsPreviewPlayer";
+ import type { AiTagSettings } from "../ai/AiTagSettings";
++import type { AiReaderSettings } from "../ai/AiReaderSettings";
+ 
+ export interface ReaderCenterSettingsHost extends Plugin {
+   getWeReadApiKey(): string | null;
+@@ -29,6 +30,11 @@ export interface ReaderCenterSettingsHost extends Plugin {
+   getAiTagSettings(): AiTagSettings;
+   updateAiTagSettings(patch: Partial<AiTagSettings>): Promise<void>;
+   getAiTagRegistryStats(): { active: number; candidate: number };
++  getAiReaderApiKey(): string | null;
++  setAiReaderApiKey(value: string): void;
++  getAiReaderSettings(): AiReaderSettings;
++  updateAiReaderSettings(patch: Partial<AiReaderSettings>): Promise<void>;
++  testAiReaderConnection(): Promise<string>;
+ }
+ 
+ function connectionSummary(summary: WeReadShelfSummary): string {
+@@ -95,6 +101,64 @@ export class ReaderCenterSettingTab extends PluginSettingTab {
+         }),
+       );
+ 
++    new Setting(containerEl).setName("AI问书 · 阅读助手").setHeading();
++    containerEl.createEl("p", {
++      text: "用于阅读页右侧 AI 与划词后的“AI问书”。会结合当前书名、章节、阅读上下文和选中文字回答；API Key 仅保存在 Obsidian 密钥库。",
++      cls: "setting-item-description",
++    });
++    const aiReader = this.host.getAiReaderSettings();
++    new Setting(containerEl)
++      .setName("接口地址")

@@ -1,0 +1,101 @@
+From 915dcf5c4acaeda18e75f90cda1cfb8348741a9e Mon Sep 17 00:00:00 2001
+From: lucas275027 <lucas.yelei@icloud.com>
+Date: Fri, 16 Oct 2026 13:27:50 +0800
+Subject: [PATCH] fix(reader-ui): deduplicate related knowledge and qualify
+ export callbacks
+
+---
+ src/reader-ui/adapters/relatedKnowledge.test.ts       | 4 ++++
+ src/reader-ui/adapters/relatedKnowledge.ts            | 6 ++++++
+ src/reader-ui/knowledge/KnowledgeCards.tsx            | 2 +-
+ src/reader-ui/knowledge/KnowledgeInspector.tsx        | 7 +++----
+ src/reader-ui/knowledge/KnowledgeSharePanel.test.tsx  | 1 +
+ src/reader-ui/knowledge/KnowledgeWorkspace.module.css | 2 ++
+ 6 files changed, 17 insertions(+), 5 deletions(-)
+ create mode 100644 src/reader-ui/adapters/relatedKnowledge.test.ts
+
+diff --git a/src/reader-ui/adapters/relatedKnowledge.test.ts b/src/reader-ui/adapters/relatedKnowledge.test.ts
+new file mode 100644
+index 0000000..298c941
+--- /dev/null
++++ b/src/reader-ui/adapters/relatedKnowledge.test.ts
+@@ -0,0 +1,4 @@
++import {visibleRelatedCards} from './relatedKnowledge';
++declare const it:any,expect:any;
++const base:any={id:'current',title:'same',statement:'text',tags:['tag'],sourceBookKeys:[],relatedCardIds:['linked'],updatedAt:1};
++it('shows explicitly linked cards once, even with no ranking overlap',()=>{const linked={...base,id:'linked',title:'unrelated',statement:'other',tags:[]};const candidate={...base,id:'candidate'};const rows=visibleRelatedCards(base,[base,linked,candidate]);expect(rows.map(row=>row.candidate.id)).toEqual(['linked','candidate']);expect(new Set(rows.map(row=>row.candidate.id)).size).toBe(rows.length)});
+diff --git a/src/reader-ui/adapters/relatedKnowledge.ts b/src/reader-ui/adapters/relatedKnowledge.ts
+index 8479b51..c66b59f 100644
+--- a/src/reader-ui/adapters/relatedKnowledge.ts
++++ b/src/reader-ui/adapters/relatedKnowledge.ts
+@@ -34,3 +34,9 @@ export function rankedRelatedCards(card: KnowledgeCardSummary, allCards: Knowled
+     };
+   }).filter(item => item.score > 0).sort((a, b) => b.score - a.score || b.candidate.updatedAt - a.candidate.updatedAt || a.candidate.id.localeCompare(b.candidate.id)).slice(0, 5);
+ }
++/** Explicit relations remain reachable even when they have no recommendation overlap. */
++export function visibleRelatedCards(card:KnowledgeCardSummary,allCards:KnowledgeCardSummary[]){
++ const linked=card.relatedCardIds.map(id=>allCards.find(candidate=>candidate.id===id&&candidate.id!==card.id)).filter((candidate):candidate is KnowledgeCardSummary=>!!candidate);
++ const ids=new Set(linked.map(candidate=>candidate.id));
++ return [...linked.map(candidate=>({candidate,score:0})),...rankedRelatedCards(card,allCards).filter(row=>!ids.has(row.candidate.id))];
++}
+diff --git a/src/reader-ui/knowledge/KnowledgeCards.tsx b/src/reader-ui/knowledge/KnowledgeCards.tsx
+index 7cccd13..d717b7e 100644
+--- a/src/reader-ui/knowledge/KnowledgeCards.tsx
++++ b/src/reader-ui/knowledge/KnowledgeCards.tsx
+@@ -20,6 +20,6 @@ export function KnowledgeCards({
+   return <div className={layout === 'grid' ? css.grid : css.list} aria-label={layout === 'grid' ? '知识卡画廊' : '知识卡列表'}>{cards.map(card => {
+       const source = card.sourceBookKeys.map(key => sourceBookNames[key]).filter(Boolean).slice(0, 2).join(' · ');
+       const date = safeKnowledgeDate(card.updatedAt);
+-      return <article className={css.card} key={card.id} aria-current={selectedCardId === card.id ? 'true' : undefined}><div className={css.row}><span className={css.tag}>{formatKnowledgeType(card.cardType)}</span><time className={css.metadata} dateTime={date?.iso}>{date?.label || '日期未知'}</time></div><h2>{card.title}</h2><p>{card.statement}</p><div className={css.tags}>{card.tags.slice(0, 3).map(tag => <span key={tag} className={css.tag}>#{tag}</span>)}</div><p className={css.metadata}>{source ? `来源 · ${source}` : card.sourceAnnotationIds.length ? `${card.sourceAnnotationIds.length} 条关联摘录` : '未关联来源'}</p><Button onClick={event => onOpenCard(card.id, event.currentTarget)} aria-label={`打开知识卡：${card.title}`}>打开知识卡</Button></article>;
++      return <article className={css.card} key={card.id} aria-current={selectedCardId === card.id ? 'true' : undefined}><div className={css.row}><span className={css.tag}>{formatKnowledgeType(card.cardType)}</span><time className={css.metadata} dateTime={date?.iso}>{date?.label || '日期未知'}</time></div><h2>{card.title}</h2><p className={css.cardSummary}>{card.statement}</p><div className={css.tags}>{card.tags.slice(0, 3).map(tag => <span key={tag} className={css.tag}>#{tag}</span>)}</div><p className={css.metadata}>{source ? `来源 · ${source}` : card.sourceAnnotationIds.length ? `${card.sourceAnnotationIds.length} 条关联摘录` : '未关联来源'}</p><Button onClick={event => onOpenCard(card.id, event.currentTarget)} aria-label={`打开知识卡：${card.title}`}>打开知识卡</Button></article>;
+     })}</div>;
+ }
+diff --git a/src/reader-ui/knowledge/KnowledgeInspector.tsx b/src/reader-ui/knowledge/KnowledgeInspector.tsx
+index 1f6bbaa..59ac71e 100644
+--- a/src/reader-ui/knowledge/KnowledgeInspector.tsx
++++ b/src/reader-ui/knowledge/KnowledgeInspector.tsx
+@@ -2,7 +2,7 @@ import React from 'react';
+ import type { KnowledgeCardSummary } from '../../components/readerKnowledgeCenter/CreateCardPanel';
+ import { formatKnowledgeType, safeKnowledgeDate } from '../../components/readerKnowledgeCenter/knowledgePresentation';
+ import { createKnowledgeCommands, KnowledgeSourceAnnotation } from '../adapters/knowledgeCommands';
+-import { rankedRelatedCards } from '../adapters/relatedKnowledge';
++import { visibleRelatedCards } from '../adapters/relatedKnowledge';
+ import BookUtil from '../../utils/file/bookUtil';
+ import DatabaseService from '../../utils/storage/databaseService';
+ import { ConfigService } from '../../assets/lib/kookit-extra-browser.min';
+@@ -124,11 +124,10 @@ export function KnowledgeInspector({
+     bookTitle: sources[0].bookTitle,
+     chapter: sources[0].chapter
+   } : undefined;
+-  const related = rankedRelatedCards(card, allCards),
+-    explicit = card.relatedCardIds.map(id => allCards.find(c => c.id === id)).filter((c): c is KnowledgeCardSummary => !!c);
++  const related = visibleRelatedCards(card, allCards);
+   return <><Dialog open label="知识卡详情" description={`${formatKnowledgeType(card.cardType)} · ${safeKnowledgeDate(card.updatedAt)?.label || '日期未知'}`} triggerRef={trigger} onClose={() => {
+       if (!saving) onClose();
+-    }} footer={<><Button disabled={saving} onClick={() => setEditing(true)}>编辑知识卡</Button><Button ref={shareTrigger} disabled={loading || saving} variant="solid" tone="accent" onClick={() => setShare(true)}>分享知识卡</Button></>}><div className={css.content}><h2>{card.title}</h2><section className={css.section}><h3>核心知识</h3><p className={css.statement}>{card.statement}</p></section><section className={css.section}><h3>来源摘录</h3>{loading && <Message>正在读取来源…</Message>}{!loading && !sources.length && !error && <Message>未关联可用来源</Message>}{sources.map(item => <div className={css.source} key={item.id}><blockquote>{item.quote}</blockquote><p>《{item.bookTitle}》 · {item.chapter || '未标章节'}</p><Button onClick={() => jump(item)}>回到原文</Button></div>)}{!!missing.length && <Message>{missing.length} 条历史来源当前不可用</Message>}</section><section className={css.section}><h3>我的理解</h3><p>{card.reflection || '尚未补充个人理解。'}</p></section>{card.aiInsight && <section className={css.section}><h3>AI 洞察</h3><p>{card.aiInsight}</p></section>}{!!card.tags.length && <div className={css.tags} aria-label="知识卡标签">{card.tags.map(tag => <span className={css.tag} key={tag}>#{tag}</span>)}</div>}<section className={css.section}><h3>相关知识</h3><div className={css.tags}>{explicit.map(c => <Button key={c.id} onClick={() => onSelectCard(c.id)}>{c.title}</Button>)}</div>{!related.length && <Message>暂未发现高相关知识卡。</Message>}{related.map(({
++    }} footer={<><Button disabled={saving} onClick={() => setEditing(true)}>编辑知识卡</Button><Button ref={shareTrigger} disabled={loading || saving} variant="solid" tone="accent" onClick={() => setShare(true)}>分享知识卡</Button></>}><div className={css.content}><h2>{card.title}</h2><section className={css.section}><h3>核心知识</h3><p className={css.statement}>{card.statement}</p></section><section className={css.section}><h3>来源摘录</h3>{loading && <Message>正在读取来源…</Message>}{!loading && !sources.length && !error && <Message>未关联可用来源</Message>}{sources.map(item => <div className={css.source} key={item.id}><blockquote>{item.quote}</blockquote><p>《{item.bookTitle}》 · {item.chapter || '未标章节'}</p><Button onClick={() => jump(item)}>回到原文</Button></div>)}{!!missing.length && <Message>{missing.length} 条历史来源当前不可用</Message>}</section><section className={css.section}><h3>我的理解</h3><p>{card.reflection || '尚未补充个人理解。'}</p></section>{card.aiInsight && <section className={css.section}><h3>AI 洞察</h3><p>{card.aiInsight}</p></section>}{!!card.tags.length && <div className={css.tags} aria-label="知识卡标签">{card.tags.map(tag => <span className={css.tag} key={tag}>#{tag}</span>)}</div>}<section className={css.section}><h3>相关知识</h3>{!related.length && <Message>暂未发现高相关知识卡。</Message>}{related.map(({
+             candidate
+           }) => <div className={css.row} key={candidate.id}><Button variant="ghost" onClick={() => onSelectCard(candidate.id)}>{candidate.title}</Button><Button disabled={saving} onClick={() => toggle(candidate.id)}>{card.relatedCardIds.includes(candidate.id) ? '取消关联' : '关联'}</Button></div>)}</section>{error && <><Message error>{error}</Message><Button onClick={() => setRetry(old => old + 1)}>重试读取来源</Button></>}</div></Dialog>{share && <KnowledgeSharePanel card={card} source={source} triggerRef={shareTrigger} onClose={() => setShare(false)} />} {editing && <KnowledgeCardEditor initialCard={card} source={source} relatedCards={allCards} onSave={saveCard} onClose={() => setEditing(false)} onSuggest={card.sourceAnnotationIds.length ? () => commands.suggest(card.sourceAnnotationIds, card.tags) : undefined} />}</>;
+ }
+diff --git a/src/reader-ui/knowledge/KnowledgeSharePanel.test.tsx b/src/reader-ui/knowledge/KnowledgeSharePanel.test.tsx
+index c1a2631..9aa56c7 100644
+--- a/src/reader-ui/knowledge/KnowledgeSharePanel.test.tsx
++++ b/src/reader-ui/knowledge/KnowledgeSharePanel.test.tsx
+@@ -106,3 +106,4 @@ it('does not show a previous card completion after switching cards during export
+   expect(host.textContent).not.toContain('Markdown 已复制');
+   expect(host.querySelector('img')?.getAttribute('alt')).toBe('Other 知识卡预览');
+ });
++it('exports the PNG blob with the existing filename contract and cleans up its URL',async()=>{const create=Object.defineProperty(URL,'createObjectURL',{configurable:true,value:jest.fn(()=> 'blob:card-export')});Object.defineProperty(URL,'revokeObjectURL',{configurable:true,value:jest.fn()});let filename='';const click=jest.spyOn(HTMLAnchorElement.prototype,'click').mockImplementation(function(this:HTMLAnchorElement){filename=this.download;expect(this.href).toContain('blob:card-export')});await render();await act(async()=>{Simulate.click(Array.from(host.querySelectorAll('button')).find(button=>button.textContent==='导出 PNG')!)});expect(filename).toBe('card.png');expect(URL.createObjectURL).toHaveBeenCalledWith(expect.any(Blob));expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:card-export');expect(host.textContent).toContain('PNG 已导出');click.mockRestore()});
+diff --git a/src/reader-ui/knowledge/KnowledgeWorkspace.module.css b/src/reader-ui/knowledge/KnowledgeWorkspace.module.css
+index 6d315e7..c403f0c 100644
+--- a/src/reader-ui/knowledge/KnowledgeWorkspace.module.css
++++ b/src/reader-ui/knowledge/KnowledgeWorkspace.module.css
+@@ -3,3 +3,5 @@
+ .tagFilter{display:flex;gap:8px;flex-wrap:wrap;max-block-size:200px;overflow:auto;padding:4px}.content>h2{font-size:24px;line-height:1.4;overflow-wrap:anywhere;margin:0}
+ 
+ .filterControl{inline-size:min(100%,260px)}.filters{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));max-inline-size:960px}
++
++.cardSummary{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:5;overflow:hidden}
+-- 
+2.50.1 (Apple Git-155)
+

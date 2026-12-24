@@ -1,0 +1,84 @@
+From a4c8b4c6d5c59210c88e24019d68ba1d381c63d7 Mon Sep 17 00:00:00 2001
+From: lucas275027 <lucas.yelei@icloud.com>
+Date: Thu, 15 Oct 2026 22:43:01 +0800
+Subject: [PATCH] fix: distinguish completed reading from rounded progress
+
+---
+ src/pages/manager/NativeLibrary.tsx          |  7 ++++---
+ src/pages/manager/nativeLibraryModel.test.ts |  5 +++++
+ src/pages/manager/nativeLibraryModel.ts      | 10 +++++++---
+ 3 files changed, 16 insertions(+), 6 deletions(-)
+
+diff --git a/src/pages/manager/NativeLibrary.tsx b/src/pages/manager/NativeLibrary.tsx
+index aa407de..e770fa6 100644
+--- a/src/pages/manager/NativeLibrary.tsx
++++ b/src/pages/manager/NativeLibrary.tsx
+@@ -14,7 +14,7 @@ import ReaderBookActionMenu from "../../components/dialogs/readerBookActionMenu/
+ import { readingProgress } from "./bookshelfV42/recentReadingModel";
+ import { getReaderAppearance, setReaderAppearance } from "./readerAppearance";
+ import { observeReaderUiTheme } from "./readerUiTheme";
+-import { NativeLibrarySection, ReadingFilter, selectNativeBooks, resolveNativeBooks, toggleNativeSelection } from "./nativeLibraryModel";
++import { NativeLibrarySection, ReadingFilter, selectNativeBooks, resolveNativeBooks, toggleNativeSelection, nativeReadingFraction } from "./nativeLibraryModel";
+ 
+ 
+ const Icon = ({name}: {name:string}) => <span className={`icon-${name}`} aria-hidden="true" />;
+@@ -33,7 +33,8 @@ function Cover({book}: {book:Book}) {
+   return cover ? <img className="native-cover-image" src={cover} alt="" draggable={false} onError={()=>setCover("")}/> : <div className="native-missing-cover"><span>{book.format}</span><strong>{book.name}</strong></div>;
+ }
+ function Progress({value}: {value:unknown}) {
+-  const percent=readingProgress(value);
++  const fraction=nativeReadingFraction(value);
++  const percent=fraction===null?null:fraction===1?100:Math.min(99,Math.round(fraction*100));
+   return percent===null?null:<div className="native-progress"><span className="native-progress-track"><span style={{width:`${percent}%`}}/></span><span>{percent}%</span></div>;
+ }
+ interface Props {isSelectBook:boolean;selectedBooks:string[];handleSelectBook:(value:boolean)=>void;handleSelectedBooks:(keys:string[])=>void;handleAddDialog:(value:boolean)=>void;handleDeleteDialog:(value:boolean)=>void;books:Book[];notes:Note[];section:NativeLibrarySection;handleReadingBook:(book:Book)=>void;onOpenNotes:(book:Book)=>void;shelfTitle?:string;onImport:()=>void;onImportCloud:()=>void;onImportOPDS:()=>void;onManage:()=>void;}
+@@ -61,7 +62,7 @@ function NativeLibrary({isSelectBook,selectedBooks,handleSelectBook,handleSelect
+     <div className="native-library-main"><header className="native-library-heading"><div><h1>{title}</h1><p>{loading?(books||[]).length:items.length} 本图书</p></div><label className="native-search"><Icon name="search"/><input type="search" aria-label="搜索书名、作者" placeholder="搜索书名、作者或关键词" value={query} onChange={e=>setQuery(e.target.value)}/></label><details className="native-import"><summary>导入图书</summary><div className="native-import-menu" onClick={event=>event.currentTarget.closest("details")?.removeAttribute("open")}><button type="button" onClick={e=>{e.currentTarget.closest('details')?.removeAttribute('open');onImport();}}>导入本地图书</button><button type="button" onClick={onImportCloud}>从云端导入</button><button type="button" onClick={onImportOPDS}>从 OPDS 导入</button><button type="button" onClick={onManage}>管理书架</button></div></details></header>
+     <div className="native-library-toolbar">{isSelectBook?<ReaderSelectionActionBarV4 books={records} visibleBooks={items} selectedBooks={selectedBooks} searchResults={items} isSearch={Boolean(query)} handleSelectBook={handleSelectBook} handleSelectedBooks={handleSelectedBooks} handleAddDialog={handleAddDialog} handleDeleteDialog={handleDeleteDialog} t={key=>String(t(key))}/>:<><div className="native-segments" role="group" aria-label="阅读状态">{([["all","全部"],["reading","在读"],["finished","已读"]] as const).map(([value,label])=><button type="button" key={value} aria-pressed={filter===value} onClick={()=>setFilter(value)}>{label}</button>)}</div><div className="native-view-modes" role="group" aria-label="书库视图"><button type="button" aria-label="网格视图" aria-pressed={view==="grid"} onClick={()=>setView("grid")}><Icon name="grid"/></button><button type="button" aria-label="列表视图" aria-pressed={view==="list"} onClick={()=>setView("list")}><Icon name="list"/></button></div></>}</div>
+     <div className="native-library-scroll">{loading?<div className="native-empty" role="status">正在读取书库…</div>:loadError?<div className="native-empty" role="alert">书库读取失败。<button type="button" onClick={()=>reload(value=>value+1)}>重试</button></div>:<><div className={`native-books native-books--${view}`}>{items.map(book=><article className={`native-book${(isSelectBook?selectedBooks.includes(book.key):selected?.key===book.key)?" is-selected":""}`} key={book.key}><button type="button" className="native-book-select" aria-label={`${isSelectBook?"选择图书":"查看详情"}：${book.name}`} aria-pressed={isSelectBook?selectedBooks.includes(book.key):selected?.key===book.key} onClick={()=>{if(isSelectBook)handleSelectedBooks(toggleNativeSelection(selectedBooks,book.key));else{setSelectedKey(book.key);setDetailOpen(true);}}} onDoubleClick={()=>{if(!isSelectBook)read(book);}}><div className="native-book-cover"><Cover book={book}/></div><div className="native-book-copy"><h2 title={book.name}>{book.name}</h2><p title={book.author}>{book.author||"未知作者"}</p><Progress value={locations[book.key]?.percentage}/></div></button>{isSelectBook?<input type="checkbox" className="native-selection-checkbox" aria-label={`选择：${book.name}`} checked={selectedBooks.includes(book.key)} onChange={()=>handleSelectedBooks(toggleNativeSelection(selectedBooks,book.key))}/>:<ReaderBookActionMenu book={book}><button type="button" className="native-book-more" aria-label={`更多操作：${book.name}`}><Icon name="more"/></button></ReaderBookActionMenu>}</article>)}</div>{!loading&&!loadError&&items.length===0&&<div className="native-empty"><h2>{query?"没有找到图书":filter==="finished"?"还没有已读图书":filter==="reading"?"还没有在读图书":section==="favorite"?"收藏喜欢的图书":section==="recent"?"从一本书开始":"你的书库，从这里开始"}</h2><p>{query?"试试其他书名或作者。":"导入图书后，选中封面即可查看详情并开始阅读。"}</p>{(query||filter!=="all")?<button type="button" onClick={()=>{setQuery("");setFilter("all");}}>清除筛选</button>:<button type="button" onClick={onImport}>导入图书</button>}</div>}</>}</div></div>
+-    <aside className="native-inspector" aria-label="图书详情">{selected?<><button type="button" className="native-detail-close" onClick={()=>setDetailOpen(false)}>关闭详情</button><div className="native-inspector-scroll"><div className="native-inspector-overview"><div className="native-inspector-cover"><Cover book={selected}/></div><div><h2>{selected.name}</h2><p className="native-inspector-author">{selected.author||"未知作者"}</p><p className="native-last-label">{location.chapterTitle?"上次读到":"准备开始阅读"}</p>{location.chapterTitle&&<p className="native-last-chapter">{location.chapterTitle}</p>}<Progress value={location.percentage}/></div></div><div className="native-read-actions"><button type="button" className="native-primary" onClick={()=>read(selected)}>{readingProgress(location.percentage)!>0?"继续阅读":"开始阅读"}</button><ReaderBookActionMenu book={selected}><button type="button" className="native-secondary" aria-label="当前图书更多操作"><Icon name="more"/></button></ReaderBookActionMenu></div><div className="native-detail-tabs" role="tablist" aria-label="图书信息"><button type="button" role="tab" aria-selected={tab==="details"} onClick={()=>setTab("details")}>详情</button><button type="button" role="tab" aria-selected={tab==="notes"} onClick={()=>setTab("notes")}>笔记{selectedNotes.length>0?` · ${selectedNotes.length}`:""}</button></div><div className="native-detail-content" role="tabpanel">{tab==="details"&&<><p className="native-description">{selected.description?selected.description.replace(/<[^>]*>/g,""):"这本书还没有简介。"}</p><dl className="native-book-facts"><div><dt>作者</dt><dd>{selected.author||"未知作者"}</dd></div>{selected.publisher&&<div><dt>出版社</dt><dd>{selected.publisher}</dd></div>}<div><dt>格式</dt><dd>{selected.format}</dd></div>{selected.page>0&&<div><dt>页数</dt><dd>{selected.page}</dd></div>}</dl></>}<div className="native-notes-heading"><h3>{tab==="details"?"最近笔记":"本书笔记"}</h3>{selectedNotes.length>0&&<button type="button" onClick={()=>onOpenNotes(selected)}>查看全部</button>}</div>{selectedNotes.length===0?<p className="native-note-empty">阅读时留下的摘录与想法，会保存在这里。</p>:selectedNotes.slice(0,tab==="details"?2:50).map(note=><blockquote className="native-note" key={note.key}><p>{note.notes||note.text}</p><footer>{note.chapter||"本书摘录"}</footer></blockquote>)}</div></div></>:<div className="native-inspector-placeholder">选中一本书，查看详情与笔记</div>}</aside>
++    <aside className="native-inspector" aria-label="图书详情">{selected?<><button type="button" className="native-detail-close" onClick={()=>setDetailOpen(false)}>关闭详情</button><div className="native-inspector-scroll"><div className="native-inspector-overview"><div className="native-inspector-cover"><Cover book={selected}/></div><div><h2>{selected.name}</h2><p className="native-inspector-author">{selected.author||"未知作者"}</p><p className="native-last-label">{location.chapterTitle?"上次读到":"准备开始阅读"}</p>{location.chapterTitle&&<p className="native-last-chapter">{location.chapterTitle}</p>}<Progress value={location.percentage}/></div></div><div className="native-read-actions"><button type="button" className="native-primary" onClick={()=>read(selected)}>{location.chapterTitle || (nativeReadingFraction(location.percentage)||0)>0?"继续阅读":"开始阅读"}</button><ReaderBookActionMenu book={selected}><button type="button" className="native-secondary" aria-label="当前图书更多操作"><Icon name="more"/></button></ReaderBookActionMenu></div><div className="native-detail-tabs" role="tablist" aria-label="图书信息"><button type="button" role="tab" aria-selected={tab==="details"} onClick={()=>setTab("details")}>详情</button><button type="button" role="tab" aria-selected={tab==="notes"} onClick={()=>setTab("notes")}>笔记{selectedNotes.length>0?` · ${selectedNotes.length}`:""}</button></div><div className="native-detail-content" role="tabpanel">{tab==="details"&&<><p className="native-description">{selected.description?selected.description.replace(/<[^>]*>/g,""):"这本书还没有简介。"}</p><dl className="native-book-facts"><div><dt>作者</dt><dd>{selected.author||"未知作者"}</dd></div>{selected.publisher&&<div><dt>出版社</dt><dd>{selected.publisher}</dd></div>}<div><dt>格式</dt><dd>{selected.format}</dd></div>{selected.page>0&&<div><dt>页数</dt><dd>{selected.page}</dd></div>}</dl></>}<div className="native-notes-heading"><h3>{tab==="details"?"最近笔记":"本书笔记"}</h3>{selectedNotes.length>0&&<button type="button" onClick={()=>onOpenNotes(selected)}>查看全部</button>}</div>{selectedNotes.length===0?<p className="native-note-empty">阅读时留下的摘录与想法，会保存在这里。</p>:selectedNotes.slice(0,tab==="details"?2:50).map(note=><blockquote className="native-note" key={note.key}><p>{note.notes||note.text}</p><footer>{note.chapter||"本书摘录"}</footer></blockquote>)}</div></div></>:<div className="native-inspector-placeholder">选中一本书，查看详情与笔记</div>}</aside>
+   </section>;
+ }
+ export default connect((state:stateType)=>({isSelectBook:state.manager.isSelectBook,selectedBooks:state.manager.selectedBooks||[]}),{handleReadingBook,handleSelectBook,handleSelectedBooks,handleAddDialog,handleDeleteDialog})(NativeLibrary);
+diff --git a/src/pages/manager/nativeLibraryModel.test.ts b/src/pages/manager/nativeLibraryModel.test.ts
+index 4a2db34..2e3c14b 100644
+--- a/src/pages/manager/nativeLibraryModel.test.ts
++++ b/src/pages/manager/nativeLibraryModel.test.ts
+@@ -25,3 +25,8 @@ test('pinned books lead the library while recent reading keeps its chronology',(
+  expect(selectNativeBooks(books,'','all','library',locations,[],[],['c']).map(b=>b.key)).toEqual(['c','a','b','d']);
+  expect(selectNativeBooks(books,'','all','recent',locations,['a','c'],[],['c']).map(b=>b.key)).toEqual(['a','c']);
+ });
++test('reading status uses the stored fraction rather than the rounded display percent',()=>{
++ const nearEdges={a:{percentage:.001},b:{percentage:.999},c:{percentage:1},d:{percentage:'invalid'}};
++ expect(selectNativeBooks(books,'','reading','library',nearEdges,[],[]).map(b=>b.key)).toEqual(['a','b']);
++ expect(selectNativeBooks(books,'','finished','library',nearEdges,[],[]).map(b=>b.key)).toEqual(['c']);
++});
+diff --git a/src/pages/manager/nativeLibraryModel.ts b/src/pages/manager/nativeLibraryModel.ts
+index 946dd0e..2608e58 100644
+--- a/src/pages/manager/nativeLibraryModel.ts
++++ b/src/pages/manager/nativeLibraryModel.ts
+@@ -6,9 +6,9 @@ export function selectNativeBooks(books: Book[], query: string, filter: ReadingF
+   const search = query.trim().toLocaleLowerCase();
+   const result = books.filter(book => {
+     if (search && !`${book.name} ${book.author}`.toLocaleLowerCase().includes(search)) return false;
+-    const progress = readingProgress(locations[book.key]?.percentage);
+-    if (filter === "reading" && !(progress !== null && progress > 0 && progress < 100)) return false;
+-    if (filter === "finished" && progress !== 100) return false;
++    const progress = nativeReadingFraction(locations[book.key]?.percentage);
++    if (filter === "reading" && !(progress !== null && progress > 0 && progress < 1)) return false;
++    if (filter === "finished" && progress !== 1) return false;
+     return section === "favorite" ? favorites.includes(book.key) : section !== "recent" || recent.includes(book.key);
+   });
+   return section === "recent" ? result.sort((a,b) => recent.indexOf(a.key) - recent.indexOf(b.key)) : [...result.filter(book => pinned.includes(book.key)), ...result.filter(book => !pinned.includes(book.key))];
+@@ -21,3 +21,7 @@ export function resolveNativeBooks(order: {key:string}[], records: Book[]): Book
+ export function toggleNativeSelection(selected: string[], key: string): string[] {
+   return selected.includes(key) ? selected.filter(value=>value!==key) : [...selected,key];
+ }
++
++export function nativeReadingFraction(value: unknown): number | null {
++  return readingProgress(value) === null ? null : Number(value);
++}
+-- 
+2.50.1 (Apple Git-155)
+

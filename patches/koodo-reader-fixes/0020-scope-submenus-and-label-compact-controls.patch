@@ -1,0 +1,191 @@
+From dabdffd6a80a03f2952fc7993a9865d200f64491 Mon Sep 17 00:00:00 2001
+From: lucas275027 <lucas.yelei@icloud.com>
+Date: Thu, 15 Oct 2026 22:23:51 +0800
+Subject: [PATCH] fix: preserve submenu appearance and compact navigation
+ accessibility
+
+---
+ public/assets/styles/dark.css                      |  3 ++-
+ public/assets/styles/default.css                   |  4 ++--
+ .../dialogs/readerBookActionMenu/component.tsx     | 14 +++++++++-----
+ src/components/dialogs/settingDialog/component.tsx |  6 +++---
+ .../dialogs/settingDialog/settingDialog.css        |  5 +++++
+ src/pages/manager/NativeLibrary.tsx                |  2 +-
+ src/pages/manager/readerApplicationTheme.css       |  4 ++--
+ 7 files changed, 24 insertions(+), 14 deletions(-)
+
+diff --git a/public/assets/styles/dark.css b/public/assets/styles/dark.css
+index 8eac0fc..297edba 100644
+--- a/public/assets/styles/dark.css
++++ b/public/assets/styles/dark.css
+@@ -192,7 +192,8 @@ a {
+   border-right: 1px solid rgba(255, 255, 255, 0.07);
+ }
+ .setting-dialog-sidebar-item.active {
+-  background: rgba(255, 255, 255, 0.1);
++  background: var(--ros-accent-soft, rgba(255, 255, 255, 0.1));
++  color: var(--ros-accent, white);
+ }
+ .plugin-tab-bar {
+   background: var(--ros-surface-raised, rgba(47, 52, 55, 1));
+diff --git a/public/assets/styles/default.css b/public/assets/styles/default.css
+index f21043d..dfcb107 100644
+--- a/public/assets/styles/default.css
++++ b/public/assets/styles/default.css
+@@ -193,7 +193,8 @@ a {
+   border-right: 1px solid rgba(0, 0, 0, 0.07);
+ }
+ .setting-dialog-sidebar-item.active {
+-  background: var(--ros-accent, rgba(75, 75, 75, 1));
++  background: var(--ros-accent-soft, rgba(75, 75, 75, 1));
++  color: var(--ros-accent, white);
+ }
+ .plugin-tab-bar,
+ .pin-keypad-container {
+@@ -284,7 +285,6 @@ a {
+ .enter-fullscreen-icon,
+ .icon-popup,
+ .delete-dialog-uncheck-icon,
+-.setting-dialog-sidebar-item.active,
+ .book-bookmark-link {
+   color: var(--text-on-accent, rgba(255, 255, 255, 1));
+ }
+diff --git a/src/components/dialogs/readerBookActionMenu/component.tsx b/src/components/dialogs/readerBookActionMenu/component.tsx
+index 24ca96c..32d988b 100644
+--- a/src/components/dialogs/readerBookActionMenu/component.tsx
++++ b/src/components/dialogs/readerBookActionMenu/component.tsx
+@@ -1,3 +1,5 @@
++import { getReaderAppearance } from "../../../pages/manager/readerAppearance";
++import { observeReaderUiTheme } from "../../../pages/manager/readerUiTheme";
+ import { ensureReaderOverlayRoot } from "../../../pages/manager/readerOverlayFoundationV4";
+ import React from "react";
+ import { DropdownMenu } from "@flowstack-ui/brick";
+@@ -52,6 +54,8 @@ interface ReaderBookActionMenuOwnProps {
+ 
+ const ReaderBookActionMenu: React.FC<any> = (props) => {
+   const book = props.book;
++  const [appearance, setAppearance] = React.useState(getReaderAppearance);
++  React.useEffect(() => observeReaderUiTheme(() => setAppearance(getReaderAppearance())), []);
+   const [portalContainer, setPortalContainer] = React.useState<HTMLElement | null>(null);
+ 
+   const closeMenu = () => {
+@@ -324,7 +328,7 @@ const ReaderBookActionMenu: React.FC<any> = (props) => {
+       <DropdownMenu.Portal container={portalContainer}>
+         <DropdownMenu.Content
+           className="reader-book-action-menu-content"
+-          data-ros-overlay-surface="true" data-ros-overlay-layer="dropdown"
++          data-reader-ui-theme={appearance} data-ros-overlay-surface="true" data-ros-overlay-layer="dropdown"
+           align="end"
+           sideOffset={6}
+         >
+@@ -406,7 +410,7 @@ const ReaderBookActionMenu: React.FC<any> = (props) => {
+                   <span className="icon-dropdown reader-book-action-menu-chevron" />
+                 </DropdownMenu.SubTrigger>
+                 <DropdownMenu.Portal>
+-                  <DropdownMenu.SubContent className="reader-book-action-menu-content reader-book-action-subcontent" data-ros-overlay-surface="true" data-ros-overlay-layer="dropdown">
++                  <DropdownMenu.SubContent className="reader-book-action-menu-content reader-book-action-subcontent" data-reader-ui-theme={appearance} data-ros-overlay-surface="true" data-ros-overlay-layer="dropdown">
+                     <DropdownMenu.Item
+                       className="reader-book-action-menu-item" value="mark-finished"
+                       onSelect={handleMarkFinished}
+@@ -440,7 +444,7 @@ const ReaderBookActionMenu: React.FC<any> = (props) => {
+                   <span className="icon-dropdown reader-book-action-menu-chevron" />
+                 </DropdownMenu.SubTrigger>
+                 <DropdownMenu.Portal>
+-                  <DropdownMenu.SubContent className="reader-book-action-menu-content reader-book-action-subcontent" data-ros-overlay-surface="true" data-ros-overlay-layer="dropdown">
++                  <DropdownMenu.SubContent className="reader-book-action-menu-content reader-book-action-subcontent" data-reader-ui-theme={appearance} data-ros-overlay-surface="true" data-ros-overlay-layer="dropdown">
+                     <DropdownMenu.Item
+                       className="reader-book-action-menu-item" value="export-book"
+                       onSelect={() => void exportBook()}
+@@ -460,7 +464,7 @@ const ReaderBookActionMenu: React.FC<any> = (props) => {
+                         <span className="icon-dropdown reader-book-action-menu-chevron" />
+                       </DropdownMenu.SubTrigger>
+                       <DropdownMenu.Portal>
+-                        <DropdownMenu.SubContent className="reader-book-action-menu-content reader-book-action-subcontent" data-ros-overlay-surface="true" data-ros-overlay-layer="dropdown">
++                        <DropdownMenu.SubContent className="reader-book-action-menu-content reader-book-action-subcontent" data-reader-ui-theme={appearance} data-ros-overlay-surface="true" data-ros-overlay-layer="dropdown">
+                           {renderFormatItems("notes")}
+                         </DropdownMenu.SubContent>
+                       </DropdownMenu.Portal>
+@@ -472,7 +476,7 @@ const ReaderBookActionMenu: React.FC<any> = (props) => {
+                         <span className="icon-dropdown reader-book-action-menu-chevron" />
+                       </DropdownMenu.SubTrigger>
+                       <DropdownMenu.Portal>
+-                        <DropdownMenu.SubContent className="reader-book-action-menu-content reader-book-action-subcontent" data-ros-overlay-surface="true" data-ros-overlay-layer="dropdown">
++                        <DropdownMenu.SubContent className="reader-book-action-menu-content reader-book-action-subcontent" data-reader-ui-theme={appearance} data-ros-overlay-surface="true" data-ros-overlay-layer="dropdown">
+                           {renderFormatItems("highlights")}
+                         </DropdownMenu.SubContent>
+                       </DropdownMenu.Portal>
+diff --git a/src/components/dialogs/settingDialog/component.tsx b/src/components/dialogs/settingDialog/component.tsx
+index 46ded7b..ffe9641 100644
+--- a/src/components/dialogs/settingDialog/component.tsx
++++ b/src/components/dialogs/settingDialog/component.tsx
+@@ -131,15 +131,15 @@ class SettingDialog extends React.Component<
+             <Trans>{this.getCurrentPageTitle()}</Trans>
+           </div>
+ 
+-          <div
++          <button type="button" aria-label="关闭设置"
+             className="setting-close-container"
+             onClick={() => {
+               this.props.handleSetting(false);
+               this.props.handleSettingMode("reading");
+             }}
+           >
+-            <span className="icon-close setting-close"></span>
+-          </div>
++            <span className="icon-close setting-close" aria-hidden="true"></span>
++          </button>
+ 
+           <div className="setting-dialog-info" ref={this.contentRef}>
+             {this.props.settingMode === "reading" ? (
+diff --git a/src/components/dialogs/settingDialog/settingDialog.css b/src/components/dialogs/settingDialog/settingDialog.css
+index 678ef5b..ab71f0e 100644
+--- a/src/components/dialogs/settingDialog/settingDialog.css
++++ b/src/components/dialogs/settingDialog/settingDialog.css
+@@ -226,6 +226,11 @@
+ }
+ 
+ .setting-close-container {
++  appearance: none;
++  border: 0;
++  background: transparent;
++  color: inherit;
++  padding: 0;
+   position: absolute;
+   top: 10px;
+   right: 10px;
+diff --git a/src/pages/manager/NativeLibrary.tsx b/src/pages/manager/NativeLibrary.tsx
+index 984794b..8bfc87f 100644
+--- a/src/pages/manager/NativeLibrary.tsx
++++ b/src/pages/manager/NativeLibrary.tsx
+@@ -22,7 +22,7 @@ export function ReaderAppearanceSwitch() {
+ }
+ export function NativeSidebar({section, onSelect, onSettings}: {section:string;onSelect:(section:string)=>void;onSettings:()=>void}) {
+   const shelves=Object.keys(ConfigService.getAllMapConfig("shelfList")||{});
+-  return <aside className="native-sidebar" aria-label="Reader OS 主导航"><strong className="native-wordmark">Reader OS</strong><nav>{[["library","书库","bookshelf-line"],["recent","最近阅读","recent"],["favorite","收藏","heart"],["knowledge","知识中心","note"]].map(([key,label,icon])=><button type="button" key={key} aria-current={section===key?"page":undefined} onClick={()=>onSelect(key)}><Icon name={icon}/><span>{label}</span></button>)}{shelves.length>0&&<div className="native-collections"><span>我的书架</span>{shelves.map(name=><button type="button" key={name} aria-current={section===`shelf:${name}`?"page":undefined} onClick={()=>onSelect(`shelf:${name}`)}><Icon name="folder"/><span>{name}</span></button>)}</div>}</nav><div className="native-sidebar-bottom"><ReaderAppearanceSwitch/><button type="button" className="native-settings" onClick={onSettings}><Icon name="setting"/><span>设置</span></button></div></aside>;
++  return <aside className="native-sidebar" aria-label="Reader OS 主导航"><strong className="native-wordmark">Reader OS</strong><nav>{[["library","书库","bookshelf-line"],["recent","最近阅读","recent"],["favorite","收藏","heart"],["knowledge","知识中心","note"]].map(([key,label,icon])=><button type="button" key={key} aria-label={label} aria-current={section===key?"page":undefined} onClick={()=>onSelect(key)}><Icon name={icon}/><span>{label}</span></button>)}{shelves.length>0&&<div className="native-collections"><span>我的书架</span>{shelves.map(name=><button type="button" key={name} aria-label={`书架：${name}`} aria-current={section===`shelf:${name}`?"page":undefined} onClick={()=>onSelect(`shelf:${name}`)}><Icon name="folder"/><span>{name}</span></button>)}</div>}</nav><div className="native-sidebar-bottom"><ReaderAppearanceSwitch/><button type="button" className="native-settings" aria-label="设置" onClick={onSettings}><Icon name="setting"/><span>设置</span></button></div></aside>;
+ }
+ function Cover({book}: {book:Book}) {
+   const [cover,setCover]=useState("");
+diff --git a/src/pages/manager/readerApplicationTheme.css b/src/pages/manager/readerApplicationTheme.css
+index 012610e..2a84914 100644
+--- a/src/pages/manager/readerApplicationTheme.css
++++ b/src/pages/manager/readerApplicationTheme.css
+@@ -1,5 +1,5 @@
+ /* One application palette; paper colors remain owned by the rendition. */
+-:where(.reader-os-app, .viewer, .ros-reader-overlay, [data-ros-overlay-root]) {
++:where(.reader-os-app, .viewer, .ros-reader-overlay, [data-ros-overlay-root], [data-reader-ui-theme]) {
+   color-scheme: light;
+   --ros-bg-app: #faf9f6;
+   --ros-bg-sidebar: #f4f4f0;
+@@ -45,7 +45,7 @@
+   --ros-v3-shadow-hover: var(--ros-shadow-md);
+   --ros-v3-shadow-float: var(--ros-shadow-md);
+ }
+-:where(.reader-os-app, .viewer, .ros-reader-overlay, [data-ros-overlay-root])[data-reader-ui-theme="dark"] {
++:where(.reader-os-app, .viewer, .ros-reader-overlay, [data-ros-overlay-root], [data-reader-ui-theme])[data-reader-ui-theme="dark"] {
+   color-scheme: dark;
+   --ros-bg-app: #191c1b;
+   --ros-bg-sidebar: #141716;
+-- 
+2.50.1 (Apple Git-155)
+

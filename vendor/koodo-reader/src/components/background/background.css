@@ -1,0 +1,118 @@
+.background-box1 {
+  position: absolute;
+  left: 5px;
+  right: 5px;
+  top: 5px;
+  bottom: 5px;
+  z-index: 0;
+}
+.background-box2 {
+  position: absolute;
+  left: 7px;
+  right: 7px;
+  top: 5px;
+  bottom: 5px;
+  z-index: 1;
+}
+.background-box3 {
+  position: absolute;
+  left: 9px;
+  right: 9px;
+  top: 5px;
+  bottom: 5px;
+  z-index: 2;
+  /* display: flex;
+  justify-content: space-between;
+  place-content: center; */
+  overflow: hidden;
+}
+
+.viewer .background-box1,
+.viewer .background-box2,
+.viewer .background-box3 {
+  top: var(--reader-center-shell-top) !important;
+  bottom: var(--reader-center-shell-bottom) !important;
+  width: auto !important;
+  margin-left: 0 !important;
+  border-radius: 16px;
+}
+
+.viewer .background-box1 {
+  left: var(--reader-center-shell-margin) !important;
+  right: var(--reader-center-shell-margin) !important;
+  overflow: hidden;
+  background-color: var(
+    --reader-center-page-background,
+    #fafaf8
+  );
+  box-shadow: 0 14px 38px rgba(28, 35, 42, 0.08) !important;
+}
+
+.viewer .background-box2 {
+  left: calc(var(--reader-center-shell-margin) + 2px) !important;
+  right: calc(var(--reader-center-shell-margin) + 2px) !important;
+  border-radius: 15px;
+}
+
+.viewer .background-box3 {
+  left: calc(var(--reader-center-shell-margin) + 4px) !important;
+  right: calc(var(--reader-center-shell-margin) + 4px) !important;
+  border-radius: 14px;
+}
+
+.viewer .background-box2,
+.viewer .background-box3 {
+  pointer-events: none;
+}
+
+.book-spine {
+  position: absolute;
+  width: 1px;
+  height: 100%;
+  position: absolute;
+  left: 50%;
+  /* bottom: 100%; */
+  bottom: 0;
+  /* border: 2px solid rgba(191, 191, 191, 1); */
+  border-left: none;
+  background: var(--reader-center-stage-foreground, #53616f);
+  opacity: 0.08;
+  box-sizing: border-box;
+  z-index: 10;
+}
+
+.spine-shadow-left {
+  width: 16px;
+  height: 100%;
+  background: linear-gradient(
+    to right,
+    transparent,
+    rgba(28, 35, 42, 0.08)
+  );
+  z-index: 10;
+  margin: 0;
+  z-index: 10;
+  position: absolute;
+  left: calc(50% - 16px);
+  opacity: 1;
+}
+
+.spine-shadow-right {
+  width: 16px;
+  height: 100%;
+  background: linear-gradient(
+    to right,
+    rgba(28, 35, 42, 0.08),
+    transparent
+  );
+  z-index: 10;
+  margin: 0;
+  box-sizing: border-box;
+  position: absolute;
+  right: calc(50% - 16px);
+  opacity: 1;
+}
+.single-background {
+  width: 60vw;
+  left: 20vw;
+}

@@ -1,0 +1,186 @@
+From 7dc959af39d8069ac7280ff06560680f2f0f227a Mon Sep 17 00:00:00 2001
+From: lucas275027 <lucas.yelei@icloud.com>
+Date: Sun, 1 Nov 2026 23:54:22 +0800
+Subject: [PATCH] fix(reader-ui): remove protruding cover faces and simplify
+ spatial motion
+
+---
+ src/reader-ui/entry.css                       | 26 ++++++----------
+ src/reader-ui/motion/BookTilt.tsx             | 11 +++----
+ src/reader-ui/motion/bookTransition.test.ts   | 14 ++++++---
+ src/reader-ui/motion/bookTransition.ts        | 30 ++++++++-----------
+ src/reader-ui/settings/CoverMotionControl.tsx |  2 +-
+ 5 files changed, 38 insertions(+), 45 deletions(-)
+
+diff --git a/src/reader-ui/entry.css b/src/reader-ui/entry.css
+index 57695cf..f5c3698 100644
+--- a/src/reader-ui/entry.css
++++ b/src/reader-ui/entry.css
+@@ -28,20 +28,12 @@
+   [data-reader-ui-root] [role=tabpanel][data-state=active] {animation:none;}
+ }
+ 
+-/* The MIT tilt component tracks only the cover, never metadata or the whole shelf. */
+-.reader-cover-static,.reader-cover-tilt {width:100%;height:100%;border-radius:10px;}
+-.reader-cover-tilt {transition-property:transform,translate !important;will-change:auto !important;transform-style:preserve-3d;}
+-.reader-cover-tilt:is(:hover,:focus-within) {translate:0 -5px;will-change:transform !important;}
+-.reader-cover-volume {position:relative;width:100%;height:100%;border-radius:10px;transform-style:preserve-3d;box-shadow:3px 8px 12px rgb(15 28 45 / .14);}
+-.reader-cover-jacket {position:relative;width:100%;height:100%;border-radius:10px;transform:translateZ(5px);backface-visibility:hidden;}
+-.reader-cover-back {position:absolute;inset:0;border-radius:10px;background:var(--ui-subtle);transform:translateZ(-4px);}
+-.reader-cover-pages {position:absolute;top:2px;bottom:2px;right:0;width:9px;border-radius:1px;background:#dddcd6;transform-origin:right center;transform:rotateY(90deg);}
+-.reader-cover-light {position:absolute;inset:0;pointer-events:none;border-radius:10px;background:linear-gradient(105deg,rgb(255 255 255 / .2),transparent 48%,rgb(0 0 0 / .08));opacity:.15;}
+-.reader-cover-tilt:hover .reader-cover-volume {box-shadow:6px 18px 24px rgb(15 28 45 / .2);}
+-.reader-cover-tilt:hover .reader-cover-light {opacity:.4;}
+-.reader-cover-static[data-reader-cover-motion="on"]:active {transform:translateY(2px) scale(.99);}
+-/* Only a small decoded cover texture flies; book text and rendition never get snapshotted. */
+-[data-reader-cover-flight] {position:fixed;z-index:2147483000;pointer-events:none;border-radius:10px;transform-origin:center;transform-style:preserve-3d;box-shadow:6px 20px 42px rgb(0 0 0 / .2);}
+-.reader-flight-paper {position:absolute;inset:0;border-radius:10px;background:var(--reader-flight-paper,#fffefb);transform:translateZ(-4px);}
+-.reader-flight-edge {position:absolute;top:2px;bottom:2px;right:0;width:9px;background:#dddcd6;transform-origin:right center;transform:rotateY(90deg);}
+-.reader-flight-jacket {position:absolute;inset:0;width:100%;height:100%;border-radius:10px;transform-origin:left center;transform:translateZ(5px);backface-visibility:hidden;}
++/* One transform owner and one clipped face: no displaced page strips outside the rounded cover. */
++.reader-cover-static,.reader-cover-tilt {width:100%;height:100%;border-radius:10px;box-shadow:0 3px 8px rgb(15 28 45 / .13);}
++.reader-cover-face {width:100%;height:100%;border-radius:inherit;overflow:hidden;isolation:isolate;}
++.reader-cover-face [data-slot="image"] {border-radius:inherit;overflow:hidden;box-shadow:none;}
++.reader-cover-tilt {transition-property:transform !important;will-change:auto !important;}
++.reader-cover-tilt:hover {will-change:transform !important;box-shadow:0 10px 20px rgb(15 28 45 / .18);}
++.reader-cover-static[data-reader-cover-motion="on"]:active {transform:scale(.99);}
++/* Only the actual rounded cover texture moves. Reader content and route readiness stay independent. */
++[data-reader-cover-flight] {position:fixed;z-index:2147483000;pointer-events:none;border-radius:10px;transform-origin:center;box-shadow:0 10px 24px rgb(0 0 0 / .18);}
+diff --git a/src/reader-ui/motion/BookTilt.tsx b/src/reader-ui/motion/BookTilt.tsx
+index c385719..b06ab2a 100644
+--- a/src/reader-ui/motion/BookTilt.tsx
++++ b/src/reader-ui/motion/BookTilt.tsx
+@@ -22,9 +22,10 @@ export function BookTiltProvider({children}: {children: React.ReactNode}) {
+ export function BookTilt({enabled,children}: {enabled:boolean;children:React.ReactNode}) {
+  const allowed=React.useContext(TiltAllowed);
+  if(!enabled)return <div className="reader-cover-static">{children}</div>;
+- const volume=<div className="reader-cover-volume"><span className="reader-cover-back" aria-hidden="true"/><span className="reader-cover-pages" aria-hidden="true"/><div className="reader-cover-jacket">{children}<span className="reader-cover-light" aria-hidden="true"/></div></div>;
+- if(!allowed.tilt)return <div className="reader-cover-static" data-reader-cover-motion={allowed.motion?'on':'off'}>{volume}</div>;
+- return <Tilt className="reader-cover-tilt" tiltMaxAngleX={4} tiltMaxAngleY={5}
+-  perspective={1200} scale={1.018} transitionSpeed={220} glareEnable={false}
+-  trackOnWindow={false} gyroscope={false}>{volume}</Tilt>;
++ const face=<div className="reader-cover-face">{children}</div>;
++ if(!allowed.tilt)return <div className="reader-cover-static" data-reader-cover-motion={allowed.motion?'on':'off'}>{face}</div>;
++ return <Tilt className="reader-cover-tilt" tiltMaxAngleX={2.5} tiltMaxAngleY={3.5}
++  perspective={1600} scale={1.025} transitionSpeed={180} transitionEasing="cubic-bezier(.16,1,.3,1)"
++  glareEnable glareMaxOpacity={.055} glarePosition="all" glareBorderRadius="10px"
++  trackOnWindow={false} gyroscope={false}>{face}</Tilt>;
+ }
+diff --git a/src/reader-ui/motion/bookTransition.test.ts b/src/reader-ui/motion/bookTransition.test.ts
+index 6cc8fa6..5544f24 100644
+--- a/src/reader-ui/motion/bookTransition.test.ts
++++ b/src/reader-ui/motion/bookTransition.test.ts
+@@ -33,7 +33,7 @@ it('navigates synchronously without waiting for reader readiness and cleans afte
+ it('cancels an interrupted effect and a stale completion cannot remove the new effect',()=>{
+  cover('first');cover('second');const navigate=jest.fn();
+  transitionBook('first','open',navigate);const stale=complete;
+- transitionBook('second','open',navigate);expect(cancel).toHaveBeenCalledTimes(2);stale?.();
++ transitionBook('second','open',navigate);expect(cancel).toHaveBeenCalledTimes(1);stale?.();
+  expect(document.querySelectorAll('[data-reader-cover-flight]')).toHaveLength(1);
+  expect(document.documentElement.getAttribute('data-reader-book-transition')).toBe('open');
+  expect(navigate).toHaveBeenCalledTimes(2);
+@@ -58,11 +58,11 @@ it('returns to the cached cover without depending on the old blob URL or a ready
+  expect(document.querySelector('[data-reader-cover-flight]')?.getAttribute('data-reader-cover-flight')).toBe('close');
+  complete?.();expect(document.querySelector('[data-reader-cover-flight]')).toBeNull();
+ });
+-it('uses a paper body and a separately hinged cover without delaying navigation',()=>{
++it('preserves only the actual cover texture without inventing a blank paper face',()=>{
+  cover('volume');const navigate=jest.fn();transitionBook('volume','open',navigate);
+  const flight=document.querySelector('[data-reader-cover-flight]');
+- expect(flight?.querySelector('.reader-flight-paper')).not.toBeNull();
+- expect(flight?.querySelector('.reader-flight-jacket')).not.toBeNull();
++ expect(flight?.tagName).toBe('CANVAS');
++ expect(flight?.querySelector('.reader-flight-paper')).toBeNull();
+  expect(navigate).toHaveBeenCalledTimes(1);
+ });
+ it('honors explicit book motion opt-in under system reduction',()=>{
+@@ -79,3 +79,9 @@ it('restores a late-mounted shelf scroll and keyboard focus even after flight co
+  target.dataset.readerBookKey='late';destination.append(target);scroll.setAttribute('data-reader-library-scroll','');scroll.append(destination);document.body.append(scroll);
+  await Promise.resolve();expect(scroll.scrollTop).toBe(380);expect(document.activeElement).toBe(destination);
+ });
++it('begins the transition at the visible tilted cover instead of snapping to a flat pose',()=>{
++ const source=cover('visible-pose'),tilt=document.createElement('div');tilt.className='reader-cover-tilt';tilt.style.transform='perspective(1600px) rotateY(3deg) scale(1.025)';
++ tilt.append(source.querySelector('img')!);source.append(tilt);
++ transitionBook('visible-pose','open',jest.fn());
++ expect(motion.mock.calls[motion.mock.calls.length-1][1].transform[0]).toBe(tilt.style.transform);
++});
+diff --git a/src/reader-ui/motion/bookTransition.ts b/src/reader-ui/motion/bookTransition.ts
+index fdefb80..29392ff 100644
+--- a/src/reader-ui/motion/bookTransition.ts
++++ b/src/reader-ui/motion/bookTransition.ts
+@@ -1,7 +1,7 @@
+ import {animate} from 'motion/mini';
+ import {isBookMotionEnabled} from './coverMotionPreference';
+ 
+-type Cover = {key:string;bitmap?:HTMLCanvasElement;rect:DOMRect;viewport:string;scrollTop:number;paper:string};
++type Cover = {key:string;bitmap?:HTMLCanvasElement;rect:DOMRect;viewport:string;scrollTop:number;transform:string};
+ let lastCover:Cover|undefined;
+ let cancelFlight:(()=>void)|undefined;
+ let cancelRestore:(()=>void)|undefined;
+@@ -12,7 +12,7 @@ function capture(key:string,texture:boolean):Cover|undefined {
+  if(!node)return;
+  const rect=node.getBoundingClientRect();
+  if(rect.width<=0 || rect.height<=0 || rect.bottom<=0 || rect.top>=window.innerHeight)return;
+- const cover:Cover={key,rect,viewport:viewport(),scrollTop:document.querySelector('[data-reader-library-scroll]')?.scrollTop || 0,paper:getComputedStyle(node).getPropertyValue('--ui-base').trim()||'#fffefb'};
++ const cover:Cover={key,rect,viewport:viewport(),scrollTop:document.querySelector('[data-reader-library-scroll]')?.scrollTop || 0,transform:getComputedStyle(node.querySelector<HTMLElement>('.reader-cover-tilt,.reader-cover-static')||node).transform||'none'};
+  const image=node.querySelector('img');
+  if(!texture || !image?.complete || !image.naturalWidth)return cover;
+  try {
+@@ -56,15 +56,13 @@ export function transitionBook(key:string,direction:'open'|'close',navigate:()=>
+   try{navigate();}finally{onComplete();}return;
+  }
+  const {rect,bitmap}=cover;
+- const layer=document.createElement('div'),paper=document.createElement('div'),edge=document.createElement('div'),jacket=document.createElement('canvas');
+- jacket.width=bitmap.width;jacket.height=bitmap.height;
++ const layer=document.createElement('canvas');
++ layer.width=bitmap.width;layer.height=bitmap.height;
+  let textureReady=false;
+- try{const context=jacket.getContext('2d');if(context){context.drawImage(bitmap,0,0);textureReady=true;}}catch{/* Route outside this guard, exactly once. */}
++ try{const context=layer.getContext('2d');if(context){context.drawImage(bitmap,0,0);textureReady=true;}}catch{/* Route outside this guard, exactly once. */}
+  if(!textureReady){try{navigate();}finally{onComplete();}return;}
+- paper.className='reader-flight-paper';edge.className='reader-flight-edge';jacket.className='reader-flight-jacket';
+- layer.append(paper,edge,jacket);layer.setAttribute('aria-hidden','true');layer.setAttribute('data-reader-cover-flight',direction);
++ layer.setAttribute('aria-hidden','true');layer.setAttribute('data-reader-cover-flight',direction);
+  Object.assign(layer.style,{left:`${rect.left}px`,top:`${rect.top}px`,width:`${rect.width}px`,height:`${rect.height}px`});
+- layer.style.setProperty('--reader-flight-paper',cover.paper);
+  const root=document.documentElement;
+  root.setAttribute('data-reader-book-transition',direction);document.body.append(layer);
+  const media=window.matchMedia?.('(prefers-reduced-motion: reduce)');
+@@ -77,17 +75,13 @@ export function transitionBook(key:string,direction:'open'|'close',navigate:()=>
+   onComplete();
+  };
+  cancelFlight=cleanup;media?.addEventListener?.('change',cleanup);
+- const size=Math.min(1.65,(window.innerHeight*.65)/rect.height);
+- const x=window.innerWidth/2-(rect.left+rect.width/2),y=window.innerHeight/2-(rect.top+rect.height/2);
+- const shelf='perspective(1200px) translate(0px, 0px) scale(1) rotateY(0deg)';
+- const opened=`perspective(1200px) translate(${x}px, ${y}px) scale(${size}) rotateY(-5deg)`;
+- const shut='translateZ(5px) rotateY(0deg)',hinged='translateZ(5px) rotateY(-108deg)';
+- const duration=direction==='open'?.44:.36;
++ // A bounded move near the source keeps cover identity visible; no blank paper or hinge.
++ const neutral='perspective(1600px) translateY(0px) scale(1)';
++ const lifted='perspective(1600px) translateY(-6px) scale(1.06)';
++ const duration=direction==='open'?.24:.20;
+  try{
+-  const hinge=animate(jacket,{transform:direction==='open'?[shut,hinged]:[hinged,shut]},{duration:duration-.035,ease:[.16,1,.3,1]});
+-  controls.push(hinge);void hinge.then(()=>{},()=>{});
+-  const flight=animate(layer,{transform:direction==='open'?[shelf,opened]:[opened,shelf],opacity:direction==='open'?[1,1,0]:[0,1,1]},
+-   {duration,ease:[.16,1,.3,1],times:direction==='open'?[0,.72,1]:[0,.18,1]});
++  const flight=animate(layer,{transform:direction==='open'?[cover.transform,lifted]:[lifted,neutral],opacity:direction==='open'?[1,0]:[0,1]},
++   {duration,ease:[.16,1,.3,1]});
+   controls.push(flight);void flight.then(cleanup,cleanup);
+  }catch{cleanup();}
+  // Exactly one navigation; animation failures and reader parsing never gate it.
+diff --git a/src/reader-ui/settings/CoverMotionControl.tsx b/src/reader-ui/settings/CoverMotionControl.tsx
+index dc835f0..89dede4 100644
+--- a/src/reader-ui/settings/CoverMotionControl.tsx
++++ b/src/reader-ui/settings/CoverMotionControl.tsx
+@@ -8,5 +8,5 @@ export function CoverMotionControl() {
+  return <><Select label="书籍动态效果" value={value} onChange={next=>{
+   try{setCoverMotionPreference(next as CoverMotionPreference);setError('');}
+   catch{setError('设置未能保存，请重试。');}
+- }} options={[{value:'system',label:'跟随系统'},{value:'on',label:'始终开启'},{value:'off',label:'关闭'}]}/><p className={css.help}>控制书封的 3D 浮动及打开、返回书架时的开合过渡。“始终开启”可仅为 Reader OS 开启完整动效；触屏不使用悬停倾斜。</p>{error&&<Message error>{error}</Message>}</>;
++ }} options={[{value:'system',label:'跟随系统'},{value:'on',label:'始终开启'},{value:'off',label:'关闭'}]}/><p className={css.help}>控制书封的轻微 3D 悬浮及进入阅读、返回书架时的轻量过渡。“始终开启”可仅为 Reader OS 开启完整动效；触屏不使用悬停倾斜。</p>{error&&<Message error>{error}</Message>}</>;
+ }
+-- 
+2.50.1 (Apple Git-155)
+

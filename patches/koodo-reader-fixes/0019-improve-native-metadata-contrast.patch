@@ -1,0 +1,25 @@
+From 9bec43e63c8380d5571c2a5535a2c738e83e4d48 Mon Sep 17 00:00:00 2001
+From: lucas275027 <lucas.yelei@icloud.com>
+Date: Thu, 15 Oct 2026 22:17:47 +0800
+Subject: [PATCH] fix: retain readable light-mode metadata contrast
+
+---
+ src/pages/manager/readerApplicationTheme.css | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/src/pages/manager/readerApplicationTheme.css b/src/pages/manager/readerApplicationTheme.css
+index f7d91c3..012610e 100644
+--- a/src/pages/manager/readerApplicationTheme.css
++++ b/src/pages/manager/readerApplicationTheme.css
+@@ -9,7 +9,7 @@
+   --ros-surface-raised: #ffffff;
+   --ros-text-primary: #202622;
+   --ros-text-secondary: #626b65;
+-  --ros-text-tertiary: #7c837e;
++  --ros-text-tertiary: #646d66;
+   --ros-border-soft: rgba(18, 24, 32, .12);
+   --ros-border-strong: rgba(18, 24, 32, .22);
+   --ros-accent: #456c59;
+-- 
+2.50.1 (Apple Git-155)
+

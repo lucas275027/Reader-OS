@@ -1,0 +1,1259 @@
+From 129cc9c7ecca5a2094c3afdca4a4c9697a33144b Mon Sep 17 00:00:00 2001
+From: lucas275027 <lucas.yelei@icloud.com>
+Date: Fri, 16 Oct 2026 09:33:38 +0800
+Subject: [PATCH] feat: replace book action tree with task menus and export
+ panel
+
+---
+ .../readerBookActionMenu/component.tsx        | 275 +++---------------
+ src/reader-ui/Qualification.tsx               |  71 ++++-
+ src/reader-ui/ReaderUiRoot.test.tsx           |  75 ++++-
+ src/reader-ui/ReaderUiRoot.tsx                |  23 +-
+ .../adapters/libraryCommands.test.ts          |  45 +++
+ src/reader-ui/adapters/libraryCommands.ts     |  17 ++
+ src/reader-ui/library/BookActions.test.tsx    | 104 +++++++
+ src/reader-ui/library/BookActions.tsx         | 100 +++++++
+ src/reader-ui/library/BookExportPanel.tsx     |  39 +++
+ src/reader-ui/library/BookToolsPanel.tsx      |  21 ++
+ src/reader-ui/overlays/Dialog.tsx             |  38 ++-
+ src/reader-ui/overlays/Drawer.tsx             |  26 +-
+ src/reader-ui/overlays/Menu.tsx               |  29 +-
+ src/reader-ui/overlays/OverlayProvider.tsx    |  19 +-
+ src/reader-ui/overlays/Popover.tsx            |  22 +-
+ src/reader-ui/primitives/Controls.tsx         |  77 ++++-
+ src/reader-ui/theme/AppearanceProvider.tsx    |  49 +++-
+ 17 files changed, 719 insertions(+), 311 deletions(-)
+ create mode 100644 src/reader-ui/adapters/libraryCommands.test.ts
+ create mode 100644 src/reader-ui/adapters/libraryCommands.ts
+ create mode 100644 src/reader-ui/library/BookActions.test.tsx
+ create mode 100644 src/reader-ui/library/BookActions.tsx
+ create mode 100644 src/reader-ui/library/BookExportPanel.tsx
+ create mode 100644 src/reader-ui/library/BookToolsPanel.tsx
+
+diff --git a/src/components/dialogs/readerBookActionMenu/component.tsx b/src/components/dialogs/readerBookActionMenu/component.tsx
+index b8bb70d..26264f5 100644
+--- a/src/components/dialogs/readerBookActionMenu/component.tsx
++++ b/src/components/dialogs/readerBookActionMenu/component.tsx
+@@ -1,8 +1,6 @@
+-import { getReaderAppearance } from "../../../pages/manager/readerAppearance";
+-import { observeReaderUiTheme } from "../../../pages/manager/readerUiTheme";
+-import { ensureReaderOverlayRoot } from "../../../pages/manager/readerOverlayFoundationV4";
+ import React from "react";
+-import { DropdownMenu } from "@flowstack-ui/brick";
++import {BookActions} from "../../../reader-ui/library/BookActions";
++import {createLibraryCommands} from "../../../reader-ui/adapters/libraryCommands";
+ import { Trans } from "react-i18next";
+ import { connect } from "react-redux";
+ import { withTranslation } from "react-i18next";
+@@ -40,7 +38,6 @@ import {
+   handleRefreshBookCover,
+ } from "../../../store/actions";
+ import { stateType } from "../../../store";
+-import "./readerBookActionMenu.css";
+ 
+ declare var window: any;
+ 
+@@ -54,9 +51,6 @@ interface ReaderBookActionMenuOwnProps {
+ 
+ const ReaderBookActionMenu: React.FC<any> = (props) => {
+   const book = props.book;
+-  const [appearance, setAppearance] = React.useState(getReaderAppearance);
+-  React.useEffect(() => observeReaderUiTheme(() => setAppearance(getReaderAppearance())), []);
+-  const [portalContainer, setPortalContainer] = React.useState<HTMLElement | null>(null);
+ 
+   const closeMenu = () => {
+     props.handleActionDialog(false);
+@@ -68,13 +62,6 @@ const ReaderBookActionMenu: React.FC<any> = (props) => {
+     closeMenu();
+   };
+ 
+-  const handleOpenChange = (open: boolean) => {
+-    props.handleActionDialog(open);
+-    if (open) {
+-      setPortalContainer(ensureReaderOverlayRoot());
+-      props.handleReadingBook(book);
+-    }
+-  };
+ 
+   const isFavoriteBook =
+     ConfigService.getAllListConfig("favoriteBooks").indexOf(book.key) > -1;
+@@ -158,11 +145,10 @@ const ReaderBookActionMenu: React.FC<any> = (props) => {
+           )
+         : notes.filter((note: any) => note.notes === "");
+     if (filtered.length === 0) {
+-      toast(props.t("Nothing to export"));
+-      return;
++      throw new Error(props.t("Nothing to export"));
+     }
+     const exportFn = kind === "notes" ? exportNotes : exportHighlights;
+-    exportFn(filtered, books, format);
++    await exportFn(filtered, books, format);
+     toast.success(props.t("Export successful"));
+     closeMenu();
+   };
+@@ -174,7 +160,7 @@ const ReaderBookActionMenu: React.FC<any> = (props) => {
+       true,
+       book.path
+     );
+-    if (typeof result === "boolean") return;
++    if (typeof result === "boolean") throw new Error("无法读取图书文件");
+     saveAs(new Blob([result]), getBookName(book));
+     toast.success(props.t("Export successful"));
+     closeMenu();
+@@ -183,8 +169,7 @@ const ReaderBookActionMenu: React.FC<any> = (props) => {
+   const exportCover = async () => {
+     const exists = await CoverUtil.isCoverExist(book);
+     if (!exists) {
+-      toast(props.t("Nothing to export"));
+-      return;
++      throw new Error(props.t("Nothing to export"));
+     }
+     const cover = await CoverUtil.getCover(book);
+     if (cover.startsWith("blob:")) {
+@@ -221,8 +206,7 @@ const ReaderBookActionMenu: React.FC<any> = (props) => {
+     );
+     const books = await DatabaseService.getAllRecords("books");
+     if (dictHistory.length === 0) {
+-      toast(props.t("Nothing to export"));
+-      return;
++      throw new Error(props.t("Nothing to export"));
+     }
+     exportDictionaryHistory(dictHistory, books);
+     toast.success(props.t("Export successful"));
+@@ -231,8 +215,7 @@ const ReaderBookActionMenu: React.FC<any> = (props) => {
+ 
+   const preCacheBook = async () => {
+     if (book.format === "PDF") {
+-      toast(props.t("Not supported yet"));
+-      return;
++      throw new Error(props.t("Not supported yet"));
+     }
+     toast(props.t("Pre-caching"));
+     const result = await BookUtil.fetchBook(
+@@ -268,7 +251,7 @@ const ReaderBookActionMenu: React.FC<any> = (props) => {
+       await BookUtil.addBook(`cache-${book.key}`, "zip", cache);
+       toast.success(props.t("Pre-caching successful"), { id: "add-book" });
+     } else {
+-      toast.error(props.t("Pre-caching failed"), { id: "add-book" });
++      throw new Error(props.t("Pre-caching failed"));
+     }
+     closeMenu();
+   };
+@@ -300,8 +283,7 @@ const ReaderBookActionMenu: React.FC<any> = (props) => {
+       !fs.existsSync(localBookPath) &&
+       !fs.existsSync(libraryBookPath)
+     ) {
+-      toast.error(props.t("No path found for this book"));
+-      return;
++      throw new Error(props.t("No path found for this book"));
+     }
+     const { ipcRenderer } = window.require("electron");
+     ipcRenderer.invoke("open-explorer-folder", {
+@@ -311,218 +293,31 @@ const ReaderBookActionMenu: React.FC<any> = (props) => {
+     closeMenu();
+   };
+ 
+-  const renderFormatItems = (kind: ExportKind) =>
+-    (["csv", "md", "txt", "html", "pdf"] as ExportFormat[]).map((format) => (
+-      <DropdownMenu.Item
+-        className="reader-book-action-menu-item" value={`${kind}-${format}`}
+-        key={`${kind}-${format}`}
+-        onSelect={() => void exportAnnotations(kind, format)}
+-      >
+-        {format === "md" ? "Markdown" : format.toUpperCase()}
+-      </DropdownMenu.Item>
+-    ));
+-
+-  return (
+-    <DropdownMenu.Root onOpenChange={handleOpenChange}>
+-      <DropdownMenu.Trigger asChild>{props.children}</DropdownMenu.Trigger>
+-      <DropdownMenu.Portal container={portalContainer}>
+-        <DropdownMenu.Content
+-          className="reader-book-action-menu-content"
+-          data-reader-ui-theme={appearance} data-ros-overlay-surface="true" data-ros-overlay-layer="dropdown"
+-          align="end"
+-          sideOffset={6}
+-        >
+-          {props.mode === "trash" ? (
+-            <DropdownMenu.Item
+-              className="reader-book-action-menu-item" value="restore"
+-              onSelect={handleRestore}
+-            >
+-              <span className="icon-clockwise view-icon" />
+-              <Trans>Restore</Trans>
+-            </DropdownMenu.Item>
+-          ) : (
+-            <>
+-              <DropdownMenu.Item
+-                className="reader-book-action-menu-item" value="favorite"
+-                onSelect={handleFavorite}
+-              >
+-                <span className="icon-heart view-icon" />
+-                {isFavoriteBook ? (
+-                  <Trans>Remove from favorite</Trans>
+-                ) : (
+-                  <Trans>Add to favorite</Trans>
+-                )}
+-              </DropdownMenu.Item>
+-              <DropdownMenu.Item
+-                className="reader-book-action-menu-item" value="add-to-shelf"
+-                onSelect={() =>
+-                  openBookCommand(() => props.handleAddDialog(true))
+-                }
+-              >
+-                <span className="icon-bookshelf-line view-icon" />
+-                <Trans>Add to shelf</Trans>
+-              </DropdownMenu.Item>
+-              <DropdownMenu.Item
+-                className="reader-book-action-menu-item" value="multi-select"
+-                onSelect={() => {
+-                  props.handleSelectBook(true);
+-                  props.handleSelectedBooks([book.key]);
+-                  closeMenu();
+-                }}
+-              >
+-                <span className="icon-select view-icon" />
+-                <Trans>Multiple selection</Trans>
+-              </DropdownMenu.Item>
+-              <DropdownMenu.Item
+-                className="reader-book-action-menu-item" value="pin-toggle"
+-                onSelect={handleTop}
+-              >
+-                <span className="icon-sort-desc view-icon" />
+-                {isTopBook ? (
+-                  <Trans>Unpin from top</Trans>
+-                ) : (
+-                  <Trans>Pin to top</Trans>
+-                )}
+-              </DropdownMenu.Item>
+-              <DropdownMenu.Item
+-                className="reader-book-action-menu-item" value="delete"
+-                onSelect={() =>
+-                  openBookCommand(() => props.handleDeleteDialog(true))
+-                }
+-              >
+-                <span className="icon-trash-line view-icon" />
+-                <Trans>Delete</Trans>
+-              </DropdownMenu.Item>
+-              <DropdownMenu.Item
+-                className="reader-book-action-menu-item" value="edit"
+-                onSelect={() =>
+-                  openBookCommand(() => props.handleEditDialog(true))
+-                }
+-              >
+-                <span className="icon-edit-line view-icon" />
+-                <Trans>Edit</Trans>
+-              </DropdownMenu.Item>
+-
+-              <DropdownMenu.Sub>
+-                <DropdownMenu.SubTrigger className="reader-book-action-menu-item" value="mark-as">
+-                  <span className="icon-check view-icon" />
+-                  <Trans>Mark as</Trans>
+-                  <span className="icon-dropdown reader-book-action-menu-chevron" />
+-                </DropdownMenu.SubTrigger>
+-                <DropdownMenu.Portal>
+-                  <DropdownMenu.SubContent className="reader-book-action-menu-content reader-book-action-subcontent" data-reader-ui-theme={appearance} data-ros-overlay-surface="true" data-ros-overlay-layer="dropdown">
+-                    <DropdownMenu.Item
+-                      className="reader-book-action-menu-item" value="mark-finished"
+-                      onSelect={handleMarkFinished}
+-                    >
+-                      <Trans>Mark as finished</Trans>
+-                    </DropdownMenu.Item>
+-                    <DropdownMenu.Item
+-                      className="reader-book-action-menu-item" value="mark-unread"
+-                      onSelect={handleMarkUnread}
+-                    >
+-                      <Trans>Mark as unread</Trans>
+-                    </DropdownMenu.Item>
+-                  </DropdownMenu.SubContent>
+-                </DropdownMenu.Portal>
+-              </DropdownMenu.Sub>
+-
+-              <DropdownMenu.Item
+-                className="reader-book-action-menu-item" value="details"
+-                onSelect={() =>
+-                  openBookCommand(() => props.handleDetailDialog(true))
+-                }
+-              >
+-                <span className="icon-idea-line view-icon" />
+-                <Trans>Details</Trans>
+-              </DropdownMenu.Item>
+-
+-              <DropdownMenu.Sub>
+-                <DropdownMenu.SubTrigger className="reader-book-action-menu-item" value="more-actions">
+-                  <span className="icon-more view-icon" />
+-                  <Trans>More actions</Trans>
+-                  <span className="icon-dropdown reader-book-action-menu-chevron" />
+-                </DropdownMenu.SubTrigger>
+-                <DropdownMenu.Portal>
+-                  <DropdownMenu.SubContent className="reader-book-action-menu-content reader-book-action-subcontent" data-reader-ui-theme={appearance} data-ros-overlay-surface="true" data-ros-overlay-layer="dropdown">
+-                    <DropdownMenu.Item
+-                      className="reader-book-action-menu-item" value="export-book"
+-                      onSelect={() => void exportBook()}
+-                    >
+-                      <Trans>Export books</Trans>
+-                    </DropdownMenu.Item>
+-                    <DropdownMenu.Item
+-                      className="reader-book-action-menu-item" value="export-cover"
+-                      onSelect={() => void exportCover()}
+-                    >
+-                      <Trans>Export cover</Trans>
+-                    </DropdownMenu.Item>
+-
+-                    <DropdownMenu.Sub>
+-                      <DropdownMenu.SubTrigger className="reader-book-action-menu-item" value="export-notes">
+-                        <Trans>Export notes</Trans>
+-                        <span className="icon-dropdown reader-book-action-menu-chevron" />
+-                      </DropdownMenu.SubTrigger>
+-                      <DropdownMenu.Portal>
+-                        <DropdownMenu.SubContent className="reader-book-action-menu-content reader-book-action-subcontent" data-reader-ui-theme={appearance} data-ros-overlay-surface="true" data-ros-overlay-layer="dropdown">
+-                          {renderFormatItems("notes")}
+-                        </DropdownMenu.SubContent>
+-                      </DropdownMenu.Portal>
+-                    </DropdownMenu.Sub>
+-
+-                    <DropdownMenu.Sub>
+-                      <DropdownMenu.SubTrigger className="reader-book-action-menu-item" value="export-highlights">
+-                        <Trans>Export highlights</Trans>
+-                        <span className="icon-dropdown reader-book-action-menu-chevron" />
+-                      </DropdownMenu.SubTrigger>
+-                      <DropdownMenu.Portal>
+-                        <DropdownMenu.SubContent className="reader-book-action-menu-content reader-book-action-subcontent" data-reader-ui-theme={appearance} data-ros-overlay-surface="true" data-ros-overlay-layer="dropdown">
+-                          {renderFormatItems("highlights")}
+-                        </DropdownMenu.SubContent>
+-                      </DropdownMenu.Portal>
+-                    </DropdownMenu.Sub>
+-
+-                    <DropdownMenu.Item
+-                      className="reader-book-action-menu-item" value="export-dictionary"
+-                      onSelect={() => void exportDictionary()}
+-                    >
+-                      <Trans>Export dictionary history</Trans>
+-                    </DropdownMenu.Item>
+-                    <DropdownMenu.Item
+-                      className="reader-book-action-menu-item" value="pre-cache"
+-                      onSelect={() => void preCacheBook()}
+-                    >
+-                      <Trans>Pre-cache</Trans>
+-                    </DropdownMenu.Item>
+-                    <DropdownMenu.Item
+-                      className="reader-book-action-menu-item" value="delete-pre-cache"
+-                      onSelect={() => void deletePreCache()}
+-                    >
+-                      <Trans>Delete pre-cache</Trans>
+-                    </DropdownMenu.Item>
+-                    <DropdownMenu.Item
+-                      className="reader-book-action-menu-item" value="copy-book-link"
+-                      onSelect={() => void copyBookLink()}
+-                    >
+-                      <Trans>Copy book link</Trans>
+-                    </DropdownMenu.Item>
+-                    {isElectron ? (
+-                      <DropdownMenu.Item
+-                        className="reader-book-action-menu-item" value="locate-in-folder"
+-                        onSelect={locateInFolder}
+-                      >
+-                        <Trans>Locate in the folder</Trans>
+-                      </DropdownMenu.Item>
+-                    ) : null}
+-                  </DropdownMenu.SubContent>
+-                </DropdownMenu.Portal>
+-              </DropdownMenu.Sub>
+-            </>
+-          )}
+-        </DropdownMenu.Content>
+-      </DropdownMenu.Portal>
+-    </DropdownMenu.Root>
+-  );
++  const commands = createLibraryCommands(book.key, async (_key, id, payload) => {
++    switch (id) {
++      case "read": props.handleReadingBook(book); BookUtil.redirectBook(book); return;
++      case "favorite": return handleFavorite();
++      case "pin": return handleTop();
++      case "restore": return handleRestore();
++      case "shelf": return openBookCommand(() => props.handleAddDialog(true));
++      case "edit": return openBookCommand(() => props.handleEditDialog(true));
++      case "delete": return openBookCommand(() => props.handleDeleteDialog(true));
++      case "details": return openBookCommand(() => props.handleDetailDialog(true));
++      case "select": props.handleSelectBook(true); props.handleSelectedBooks([book.key]); closeMenu(); return;
++      case "read-finished": return handleMarkFinished();
++      case "read-unread": return handleMarkUnread();
++      case "pre-cache": return preCacheBook();
++      case "delete-cache": return deletePreCache();
++      case "copy-link": return copyBookLink();
++      case "locate": if (!isElectron) throw new Error("当前平台不支持定位文件"); return locateInFolder();
++      case "export":
++        if (payload!.kind === "original") return exportBook();
++        if (payload!.kind === "cover") return exportCover();
++        if (payload!.kind === "dictionary") return exportDictionary();
++        return exportAnnotations(payload!.kind, payload!.format!);
++    }
++  });
++  return <BookActions key={book.key} trigger={props.children} bookKey={book.key} bookName={book.name} favorite={isFavoriteBook} pinned={isTopBook} trash={props.mode === "trash"} format={book.format} canLocate={isElectron} execute={commands.executeBookCommand}/>;
+ };
+ 
+ const mapStateToProps = (state: stateType) => ({
+diff --git a/src/reader-ui/Qualification.tsx b/src/reader-ui/Qualification.tsx
+index e162400..a720707 100644
+--- a/src/reader-ui/Qualification.tsx
++++ b/src/reader-ui/Qualification.tsx
+@@ -1,8 +1,65 @@
+ import React from 'react';
+-import {ReaderUiRoot} from './ReaderUiRoot';
+-import {useAppearance} from './theme/AppearanceProvider';
+-import {Button,Field,Input,Textarea,Message} from './primitives/Controls';
+-import {Menu} from './overlays/Menu';
+-import {Dialog} from './overlays/Dialog';
+-function Content(){const {mode,setMode}=useAppearance();const [open,setOpen]=React.useState(false);const [result,setResult]=React.useState('');return <main style={{padding:24,minHeight:'100vh',boxSizing:'border-box',background:'var(--ui-canvas)',color:'var(--ui-text)'}}><h1>Reader OS · UI 基础验证</h1><p>独立主题、表单与任务弹层</p><div style={{display:'flex',gap:12,flexWrap:'wrap'}}><Button onClick={()=>setMode(mode==='light'?'dark':'light')}>切换 {mode==='light'?'Dark':'Light'}</Button><Menu trigger={<Button>图书操作</Button>} actions={[{id:'read',label:'继续阅读',group:'read',onSelect:()=>setResult('阅读命令已选择')},{id:'favorite',label:'添加到收藏',group:'organize',onSelect:()=>setResult('收藏命令已选择')},{id:'export',label:'导出…',group:'file',onSelect:()=>setOpen(true)},{id:'disabled',label:'当前平台不可用',disabled:true,onSelect:()=>{}},{id:'delete',label:'移入回收站',group:'danger',danger:true,onSelect:()=>setResult('此页不写入真实数据')}]}/><Button onClick={()=>setOpen(true)}>编辑批注</Button></div><Message>{result}</Message><Dialog open={open} label="批注编辑" onClose={()=>setOpen(false)} footer={<><Button onClick={()=>setOpen(false)}>取消</Button><Button variant="solid" tone="accent" onClick={()=>{setResult('验证完成');setOpen(false)}}>保存</Button></>}><div style={{display:'grid',gap:20}}><blockquote style={{margin:0,borderInlineStart:'3px solid var(--ui-accent)',paddingInlineStart:16,color:'var(--ui-secondary)'}}>在这里检查长文本、输入状态、焦点与底部操作。</blockquote><Field label="我的想法"><Textarea rows={6} placeholder="写下你的想法"/></Field><Field label="标签"><Input placeholder="输入标签"/></Field></div></Dialog></main>}
+-export default function Qualification(){return <ReaderUiRoot><Content/></ReaderUiRoot>}
++import { ReaderUiRoot } from './ReaderUiRoot';
++import { useAppearance } from './theme/AppearanceProvider';
++import { Button, Field, Input, Textarea, Message } from './primitives/Controls';
++import { Menu } from './overlays/Menu';
++import { Dialog } from './overlays/Dialog';
++function Content() {
++  const {
++    mode,
++    setMode
++  } = useAppearance();
++  const [open, setOpen] = React.useState(false);
++  const [result, setResult] = React.useState('');
++  return <main style={{
++    padding: 24,
++    minHeight: '100vh',
++    boxSizing: 'border-box',
++    background: 'var(--ui-canvas)',
++    color: 'var(--ui-text)'
++  }}><h1>Reader OS · UI 基础验证</h1><p>独立主题、表单与任务弹层</p><div style={{
++      display: 'flex',
++      gap: 12,
++      flexWrap: 'wrap'
++    }}><Button onClick={() => setMode(mode === 'light' ? 'dark' : 'light')}>切换 {mode === 'light' ? 'Dark' : 'Light'}</Button><Menu trigger={<Button>图书操作</Button>} actions={[{
++        id: 'read',
++        label: '继续阅读',
++        group: 'read',
++        onSelect: () => setResult('阅读命令已选择')
++      }, {
++        id: 'favorite',
++        label: '添加到收藏',
++        group: 'organize',
++        onSelect: () => setResult('收藏命令已选择')
++      }, {
++        id: 'export',
++        label: '导出…',
++        group: 'file',
++        onSelect: () => setOpen(true)
++      }, {
++        id: 'disabled',
++        label: '当前平台不可用',
++        disabled: true,
++        onSelect: () => {}
++      }, {
++        id: 'delete',
++        label: '移入回收站',
++        group: 'danger',
++        danger: true,
++        onSelect: () => setResult('此页不写入真实数据')
++      }]} /><Button onClick={() => setOpen(true)}>编辑批注</Button></div><Message>{result}</Message><Dialog open={open} label="批注编辑" onClose={() => setOpen(false)} footer={<><Button onClick={() => setOpen(false)}>取消</Button><Button variant="solid" tone="accent" onClick={() => {
++        setResult('验证完成');
++        setOpen(false);
++      }}>保存</Button></>}><div style={{
++        display: 'grid',
++        gap: 20
++      }}><blockquote style={{
++          margin: 0,
++          borderInlineStart: '3px solid var(--ui-accent)',
++          paddingInlineStart: 16,
++          color: 'var(--ui-secondary)'
++        }}>在这里检查长文本、输入状态、焦点与底部操作。</blockquote><Field label="我的想法"><Textarea rows={6} placeholder="写下你的想法" /></Field><Field label="标签"><Input placeholder="输入标签" /></Field></div></Dialog></main>;
++}
++export default function Qualification() {
++  return <ReaderUiRoot><Content /></ReaderUiRoot>;
++}
+diff --git a/src/reader-ui/ReaderUiRoot.test.tsx b/src/reader-ui/ReaderUiRoot.test.tsx
+index 94d38a5..a7531c5 100644
+--- a/src/reader-ui/ReaderUiRoot.test.tsx
++++ b/src/reader-ui/ReaderUiRoot.test.tsx
+@@ -1,14 +1,63 @@
+-import React, {act} from 'react';
+-import {createRoot,Root} from 'react-dom/client';
+-import {ReaderUiRoot} from './ReaderUiRoot';
+-import {useAppearance} from './theme/AppearanceProvider';
+-import {useOverlayContainer} from './overlays/OverlayProvider';
+-import {createPortal} from 'react-dom';
+-declare const describe:any,it:any,expect:any,beforeEach:any,afterEach:any,jest:any;
+-function Probe(){const {mode,setMode}=useAppearance();const portal=useOverlayContainer();return <><button onClick={()=>setMode(mode==='light'?'dark':'light')}>mode:{mode}</button>{portal&&createPortal(<span data-testid="portal">portal</span>,portal)}</>}
+-describe('Reader UI ownership',()=>{let host:HTMLDivElement,root:Root;beforeEach(()=>{(globalThis as any).IS_REACT_ACT_ENVIRONMENT=true;localStorage.clear();host=document.createElement('div');document.body.append(host);root=createRoot(host)});afterEach(()=>{act(()=>root.unmount());host.remove()});
+- it('defaults to light independent of OS and legacy appSkin',()=>{localStorage.setItem('readerConfig',JSON.stringify({appSkin:'night'}));act(()=>root.render(<ReaderUiRoot><Probe/></ReaderUiRoot>));expect(host.querySelector('[data-reader-ui-root]')?.getAttribute('data-ui-mode')).toBe('light')});
+- it('owns current mode and portal scope and persists explicit choice',()=>{act(()=>root.render(<ReaderUiRoot><Probe/></ReaderUiRoot>));act(()=>(host.querySelector('button') as HTMLElement).click());expect(localStorage.getItem('reader-os:appearance')).toBe('dark');expect(host.querySelector('[data-reader-ui-portals]')?.getAttribute('data-ui-mode')).toBe('dark');expect(host.querySelector('[data-testid="portal"]')).not.toBeNull()});
+- it('synchronizes windows, cleans portals on unmount, and reads saved mode on remount',()=>{localStorage.setItem('reader-os:appearance','dark');act(()=>root.render(<ReaderUiRoot><Probe/></ReaderUiRoot>));expect(host.textContent).toContain('mode:dark');localStorage.setItem('reader-os:appearance','light');act(()=>window.dispatchEvent(new StorageEvent('storage',{key:'reader-os:appearance'})));expect(host.textContent).toContain('mode:light');act(()=>root.render(<div/>));expect(document.querySelector('[data-reader-ui-portals]')).toBeNull()});
+- it('does not set styles or appearance on the rendition document',()=>{const rendition=document.createElement('iframe');document.body.append(rendition);act(()=>root.render(<ReaderUiRoot><Probe/></ReaderUiRoot>));expect(rendition.getAttribute('style')).toBeNull();expect(rendition.contentDocument?.documentElement.getAttribute('data-ui-mode')).toBeNull();rendition.remove()});
++import React, { act } from 'react';
++import { createRoot, Root } from 'react-dom/client';
++import { ReaderUiRoot } from './ReaderUiRoot';
++import { useAppearance } from './theme/AppearanceProvider';
++import { useOverlayContainer } from './overlays/OverlayProvider';
++import { createPortal } from 'react-dom';
++declare const describe: any, it: any, expect: any, beforeEach: any, afterEach: any, jest: any;
++function Probe() {
++  const {
++    mode,
++    setMode
++  } = useAppearance();
++  const portal = useOverlayContainer();
++  return <><button onClick={() => setMode(mode === 'light' ? 'dark' : 'light')}>mode:{mode}</button>{portal && createPortal(<span data-testid="portal">portal</span>, portal)}</>;
++}
++describe('Reader UI ownership', () => {
++  let host: HTMLDivElement, root: Root;
++  beforeEach(() => {
++    (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
++    localStorage.clear();
++    host = document.createElement('div');
++    document.body.append(host);
++    root = createRoot(host);
++  });
++  afterEach(() => {
++    act(() => root.unmount());
++    host.remove();
++  });
++  it('defaults to light independent of OS and legacy appSkin', () => {
++    localStorage.setItem('readerConfig', JSON.stringify({
++      appSkin: 'night'
++    }));
++    act(() => root.render(<ReaderUiRoot><Probe /></ReaderUiRoot>));
++    expect(host.querySelector('[data-reader-ui-root]')?.getAttribute('data-ui-mode')).toBe('light');
++  });
++  it('owns current mode and portal scope and persists explicit choice', () => {
++    act(() => root.render(<ReaderUiRoot><Probe /></ReaderUiRoot>));
++    act(() => (host.querySelector('button') as HTMLElement).click());
++    expect(localStorage.getItem('reader-os:appearance')).toBe('dark');
++    expect(host.querySelector('[data-reader-ui-portals]')?.getAttribute('data-ui-mode')).toBe('dark');
++    expect(host.querySelector('[data-testid="portal"]')).not.toBeNull();
++  });
++  it('synchronizes windows, cleans portals on unmount, and reads saved mode on remount', () => {
++    localStorage.setItem('reader-os:appearance', 'dark');
++    act(() => root.render(<ReaderUiRoot><Probe /></ReaderUiRoot>));
++    expect(host.textContent).toContain('mode:dark');
++    localStorage.setItem('reader-os:appearance', 'light');
++    act(() => window.dispatchEvent(new StorageEvent('storage', {
++      key: 'reader-os:appearance'
++    })));
++    expect(host.textContent).toContain('mode:light');
++    act(() => root.render(<div />));
++    expect(document.querySelector('[data-reader-ui-portals]')).toBeNull();
++  });
++  it('does not set styles or appearance on the rendition document', () => {
++    const rendition = document.createElement('iframe');
++    document.body.append(rendition);
++    act(() => root.render(<ReaderUiRoot><Probe /></ReaderUiRoot>));
++    expect(rendition.getAttribute('style')).toBeNull();
++    expect(rendition.contentDocument?.documentElement.getAttribute('data-ui-mode')).toBeNull();
++    rendition.remove();
++  });
+ });
+diff --git a/src/reader-ui/ReaderUiRoot.tsx b/src/reader-ui/ReaderUiRoot.tsx
+index f8a3459..56bca32 100644
+--- a/src/reader-ui/ReaderUiRoot.tsx
++++ b/src/reader-ui/ReaderUiRoot.tsx
+@@ -1,7 +1,22 @@
+ import React from 'react';
+-import {AppearanceProvider,useAppearance} from './theme/AppearanceProvider';
+-import {OverlayProvider} from './overlays/OverlayProvider';
++import { AppearanceProvider, useAppearance } from './theme/AppearanceProvider';
++import { OverlayProvider } from './overlays/OverlayProvider';
+ import tokens from './theme/tokens.module.css';
+ import './entry.css';
+-function Scope({children}:{children:React.ReactNode}){const {mode}=useAppearance();return <div data-reader-ui-root="" data-ui-mode={mode} className={tokens.scope}><OverlayProvider>{children}</OverlayProvider></div>}
+-export function ReaderUiRoot({children}:{children:React.ReactNode}){return <AppearanceProvider><Scope>{children}</Scope></AppearanceProvider>}
++function Scope({
++  children
++}: {
++  children: React.ReactNode;
++}) {
++  const {
++    mode
++  } = useAppearance();
++  return <div data-reader-ui-root="" data-ui-mode={mode} className={tokens.scope}><OverlayProvider>{children}</OverlayProvider></div>;
++}
++export function ReaderUiRoot({
++  children
++}: {
++  children: React.ReactNode;
++}) {
++  return <AppearanceProvider><Scope>{children}</Scope></AppearanceProvider>;
++}
+diff --git a/src/reader-ui/adapters/libraryCommands.test.ts b/src/reader-ui/adapters/libraryCommands.test.ts
+new file mode 100644
+index 0000000..17c586a
+--- /dev/null
++++ b/src/reader-ui/adapters/libraryCommands.test.ts
+@@ -0,0 +1,45 @@
++import { createLibraryCommands, BookCommand, commandIds } from './libraryCommands';
++declare const describe: any, it: any, expect: any, jest: any;
++describe('book command compatibility', () => {
++  it('dispatches every preserved command with the bound book and exact payload', async () => {
++    const calls: any[] = [];
++    const dispatch = createLibraryCommands('book-a', (key, id, payload) => {
++      calls.push([key, id, payload]);
++    });
++    for (const id of commandIds) await dispatch.executeBookCommand(id, id === 'export' ? {
++      kind: 'notes',
++      format: 'md'
++    } : undefined);
++    expect(calls.map(c => c[1])).toEqual(commandIds);
++    expect(calls.every(c => c[0] === 'book-a')).toBe(true);
++    expect(calls.find(c => c[1] === 'export')[2]).toEqual({
++      kind: 'notes',
++      format: 'md'
++    });
++  });
++  it('rejects unknown commands and invalid export formats before any side effect', async () => {
++    const callback = jest.fn();
++    const dispatch = createLibraryCommands('book-a', callback);
++    await expect(dispatch.executeBookCommand(('unknown' as BookCommand))).rejects.toThrow();
++    await expect(dispatch.executeBookCommand('export', {
++      kind: 'notes',
++      format: ('exe' as any)
++    })).rejects.toThrow();
++    expect(callback).not.toHaveBeenCalled();
++  });
++  it('propagates service failures rather than returning false success', async () => {
++    const dispatch = createLibraryCommands('book-a', async () => {
++      throw new Error('Clipboard unavailable');
++    });
++    await expect(dispatch.executeBookCommand('copy-link')).rejects.toThrow('Clipboard unavailable');
++  });
++  it('requires an export kind and does not allow note formats to silently export the original file', async () => {
++    const callback = jest.fn();
++    const dispatch = createLibraryCommands('book-a', callback);
++    await expect(dispatch.executeBookCommand('export')).rejects.toThrow();
++    await expect(dispatch.executeBookCommand('export', {
++      kind: 'notes'
++    })).rejects.toThrow();
++    expect(callback).not.toHaveBeenCalled();
++  });
++});
+diff --git a/src/reader-ui/adapters/libraryCommands.ts b/src/reader-ui/adapters/libraryCommands.ts
+new file mode 100644
+index 0000000..cc4df9e
+--- /dev/null
++++ b/src/reader-ui/adapters/libraryCommands.ts
+@@ -0,0 +1,17 @@
++export const commandIds = (['read', 'favorite', 'shelf', 'select', 'pin', 'delete', 'edit', 'read-finished', 'read-unread', 'details', 'restore', 'export', 'pre-cache', 'delete-cache', 'copy-link', 'locate'] as const);
++export type BookCommand = typeof commandIds[number];
++export type ExportFormat = 'csv' | 'md' | 'txt' | 'html' | 'pdf';
++export type ExportKind = 'original' | 'cover' | 'notes' | 'highlights' | 'dictionary';
++export interface BookCommandPayload {
++  kind: ExportKind;
++  format?: ExportFormat;
++}
++export function createLibraryCommands(bookKey: string, dispatch: (bookKey: string, id: BookCommand, payload?: BookCommandPayload) => void | Promise<void>) {
++  return {
++    executeBookCommand: async (id: BookCommand, payload?: BookCommandPayload) => {
++      if (!bookKey || !commandIds.includes(id)) throw new Error('无效的图书操作');
++      if (id === 'export' && (!payload || !['original', 'cover', 'notes', 'highlights', 'dictionary'].includes(payload.kind) || ['notes', 'highlights'].includes(payload.kind) && !['csv', 'md', 'txt', 'html', 'pdf'].includes(payload.format || ''))) throw new Error('请选择导出内容和格式');
++      await dispatch(bookKey, id, payload);
++    }
++  };
++}
+diff --git a/src/reader-ui/library/BookActions.test.tsx b/src/reader-ui/library/BookActions.test.tsx
+new file mode 100644
+index 0000000..bd83506
+--- /dev/null
++++ b/src/reader-ui/library/BookActions.test.tsx
+@@ -0,0 +1,104 @@
++import React, { act } from 'react';
++import { createRoot, Root } from 'react-dom/client';
++import { BookActions } from './BookActions';
++declare const jest: any, describe: any, it: any, expect: any, beforeEach: any, afterEach: any;
++jest.mock('../overlays/Menu', () => ({
++  Menu: ({
++    actions
++  }: any) => <nav>{actions.map((a: any) => <button key={a.id} disabled={a.disabled} onClick={a.onSelect}>{a.label}</button>)}</nav>
++}));
++jest.mock('../overlays/Dialog', () => ({
++  Dialog: ({
++    open,
++    label,
++    children
++  }: any) => open ? <section aria-label={label}>{children}</section> : null
++}));
++jest.mock('../primitives/Controls', () => ({
++  Button: ({
++    children,
++    tone,
++    variant,
++    ...props
++  }: any) => <button {...props}>{children}</button>,
++  Field: ({
++    label,
++    children
++  }: any) => <label>{label}{children}</label>,
++  Select: ({
++    label,
++    value,
++    onChange,
++    options
++  }: any) => <select aria-label={label} value={value} onChange={e => onChange(e.target.value)}>{options.map((o: any) => <option key={o.value} value={o.value}>{o.label}</option>)}</select>,
++  Message: ({
++    children,
++    error
++  }: any) => <p role={error ? 'alert' : 'status'}>{children}</p>
++}));
++describe('book task flow', () => {
++  let host: HTMLDivElement, root: Root;
++  beforeEach(() => {
++    (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
++    host = document.createElement('div');
++    document.body.append(host);
++    root = createRoot(host);
++  });
++  afterEach(() => {
++    act(() => root.unmount());
++    host.remove();
++  });
++  const props = {
++    trigger: <button>更多</button>,
++    bookKey: 'a',
++    bookName: 'A',
++    favorite: false,
++    pinned: false,
++    trash: false,
++    format: 'EPUB',
++    canLocate: false
++  };
++  const click = (text: string) => act(() => {
++    (Array.from(host.querySelectorAll('button')).find(e => e.textContent === text) as HTMLButtonElement).click();
++  });
++  it('uses a task panel for export and preserves original, cover, note, highlight and dictionary choices', () => {
++    act(() => root.render(<BookActions {...props} execute={jest.fn()} />));
++    click('导出…');
++    expect(host.querySelectorAll('select').length).toBe(1);
++    expect(Array.from(host.querySelectorAll('option')).map(e => e.value)).toEqual(['original', 'cover', 'notes', 'highlights', 'dictionary']);
++    expect(host.querySelector('[aria-label="导出图书内容"]')).not.toBeNull();
++  });
++  it('does not execute unsupported platform or PDF pre-cache commands', () => {
++    const execute = jest.fn();
++    act(() => root.render(<BookActions {...props} format="PDF" execute={execute} />));
++    click('文件与离线工具…');
++    expect(host.textContent).not.toContain('在文件夹中显示');
++    expect((Array.from(host.querySelectorAll('button')).find(e => e.textContent === '生成预缓存') as HTMLButtonElement).disabled).toBe(true);
++    expect(execute).not.toHaveBeenCalled();
++  });
++  it('shows service errors and re-enables retry without false success', async () => {
++    const execute = jest.fn().mockRejectedValue(new Error('文件不可用'));
++    act(() => root.render(<BookActions {...props} execute={execute} />));
++    await act(async () => {
++      click('打开阅读');
++    });
++    expect(host.querySelector('[role="alert"]')?.textContent).toBe('文件不可用');
++    expect(host.textContent).not.toContain('操作已完成');
++    expect((host.querySelector('button') as HTMLButtonElement).disabled).toBe(false);
++  });
++  it('does not carry stale async completion into another book', async () => {
++    let finish!: () => void;
++    const execute = jest.fn(() => new Promise<void>(resolve => {
++      finish = resolve;
++    }));
++    act(() => root.render(<BookActions {...props} execute={execute} />));
++    click('打开阅读');
++    act(() => root.render(<BookActions {...props} bookKey="b" bookName="B" execute={execute} />));
++    await act(async () => finish());
++    expect(host.textContent).not.toContain('操作已完成');
++  });
++  it('trash offers restore independently of normal commands', () => {
++    act(() => root.render(<BookActions {...props} trash execute={jest.fn()} />));
++    expect(host.querySelector('nav')?.textContent).toBe('恢复图书');
++  });
++});
+diff --git a/src/reader-ui/library/BookActions.tsx b/src/reader-ui/library/BookActions.tsx
+new file mode 100644
+index 0000000..cba82c0
+--- /dev/null
++++ b/src/reader-ui/library/BookActions.tsx
+@@ -0,0 +1,100 @@
++import React from 'react';
++import { Menu, MenuAction } from '../overlays/Menu';
++import { Dialog } from '../overlays/Dialog';
++import { Message } from '../primitives/Controls';
++import { BookExportPanel } from './BookExportPanel';
++import { BookToolsPanel } from './BookToolsPanel';
++import { BookCommand, BookCommandPayload } from '../adapters/libraryCommands';
++interface Props {
++  trigger: React.ReactElement;
++  bookKey: string;
++  bookName: string;
++  favorite: boolean;
++  pinned: boolean;
++  trash: boolean;
++  format: string;
++  canLocate: boolean;
++  execute: (id: BookCommand, payload?: BookCommandPayload) => Promise<void>;
++}
++export function BookActions({
++  trigger,
++  bookKey,
++  bookName,
++  favorite,
++  pinned,
++  trash,
++  format,
++  canLocate,
++  execute
++}: Props) {
++  const [panel, setPanel] = React.useState<'export' | 'tools' | null>(null),
++    [busy, setBusy] = React.useState(false),
++    [message, setMessage] = React.useState('');
++  const triggerRef = React.useRef<HTMLElement>(null);
++  const lifecycle = React.useRef(0),
++    running = React.useRef(false);
++  React.useEffect(() => {
++    lifecycle.current++;
++    setPanel(null);
++    setMessage('');
++    setBusy(false);
++    running.current = false;
++    return () => {
++      lifecycle.current++;
++    };
++  }, [bookKey]);
++  const run = async (id: BookCommand, payload?: BookCommandPayload) => {
++    if (running.current) return;
++    running.current = true;
++    const generation = lifecycle.current;
++    setBusy(true);
++    setMessage('');
++    try {
++      await execute(id, payload);
++      if (generation === lifecycle.current) setMessage('操作已完成');
++    } catch (error) {
++      if (generation === lifecycle.current) setMessage(error instanceof Error ? error.message : '操作失败，请重试');
++    } finally {
++      if (generation === lifecycle.current) {
++        running.current = false;
++        setBusy(false);
++      }
++    }
++  };
++  const item = (id: BookCommand, label: string, group: string, danger = false): MenuAction => ({
++    id,
++    label,
++    group,
++    danger,
++    disabled: busy,
++    onSelect: () => {
++      void run(id);
++    }
++  });
++  const actions: MenuAction[] = trash ? [item('restore', '恢复图书', 'restore')] : [item('read', '打开阅读', 'read'), item('favorite', favorite ? '取消收藏' : '添加到收藏', 'organize'), item('shelf', '加入书架…', 'organize'), item('pin', pinned ? '取消置顶' : '置顶图书', 'organize'), item('select', '进入多选', 'organize'), item('read-finished', '标为已读', 'status'), item('read-unread', '标为未读', 'status'), item('edit', '编辑图书信息…', 'metadata'), {
++    id: 'export-panel',
++    label: '导出…',
++    group: 'files',
++    onSelect: () => {
++      setMessage('');
++      setPanel('export');
++    }
++  }, {
++    id: 'tools-panel',
++    label: '文件与离线工具…',
++    group: 'files',
++    onSelect: () => {
++      setMessage('');
++      setPanel('tools');
++    }
++  }, item('delete', '移入回收站…', 'danger', true)];
++  return <><Menu trigger={React.cloneElement(trigger, {
++      ref: triggerRef
++    })} actions={actions} />{message && !panel && <Message error={message !== '操作已完成'}>{message}</Message>}<Dialog open={!!panel} label={panel === 'export' ? '导出图书内容' : '文件与离线工具'} description={bookName} triggerRef={triggerRef} onClose={() => {
++      if (!busy) setPanel(null);
++    }}>{panel === 'export' ? <BookExportPanel busy={busy} onExport={payload => {
++        void run('export', payload);
++      }} /> : <BookToolsPanel busy={busy} pdf={format === 'PDF'} canLocate={canLocate} onCommand={id => {
++        void run(id);
++      }} />}{message && <Message error={message !== '操作已完成'}>{message}</Message>}</Dialog></>;
++}
+diff --git a/src/reader-ui/library/BookExportPanel.tsx b/src/reader-ui/library/BookExportPanel.tsx
+new file mode 100644
+index 0000000..290e29f
+--- /dev/null
++++ b/src/reader-ui/library/BookExportPanel.tsx
+@@ -0,0 +1,39 @@
++import React from 'react';
++import { Button, Field, Select } from '../primitives/Controls';
++import type { BookCommandPayload, ExportKind, ExportFormat } from '../adapters/libraryCommands';
++export function BookExportPanel({
++  busy,
++  onExport
++}: {
++  busy: boolean;
++  onExport: (payload: BookCommandPayload) => void;
++}) {
++  const [kind, setKind] = React.useState<ExportKind>('original');
++  const [format, setFormat] = React.useState<ExportFormat>('md');
++  const needsFormat = kind === 'notes' || kind === 'highlights';
++  return <div style={{
++    display: 'grid',
++    gap: 20
++  }}><Field label="导出内容"><Select label="导出内容" value={kind} onChange={value => setKind((value as ExportKind))} options={[{
++        value: 'original',
++        label: '原始图书文件'
++      }, {
++        value: 'cover',
++        label: '图书封面'
++      }, {
++        value: 'notes',
++        label: '笔记'
++      }, {
++        value: 'highlights',
++        label: '摘录'
++      }, {
++        value: 'dictionary',
++        label: '词典查询历史'
++      }]} /></Field>{needsFormat && <Field label="文件格式"><Select label="文件格式" value={format} onChange={value => setFormat((value as ExportFormat))} options={['md', 'txt', 'csv', 'html', 'pdf'].map(value => ({
++        value,
++        label: value === 'md' ? 'Markdown' : value.toUpperCase()
++      }))} /></Field>}<Button tone="accent" variant="solid" disabled={busy} onClick={() => onExport({
++      kind,
++      format: needsFormat ? format : undefined
++    })}>{busy ? '正在导出…' : '导出'}</Button></div>;
++}
+diff --git a/src/reader-ui/library/BookToolsPanel.tsx b/src/reader-ui/library/BookToolsPanel.tsx
+new file mode 100644
+index 0000000..36bb4b3
+--- /dev/null
++++ b/src/reader-ui/library/BookToolsPanel.tsx
+@@ -0,0 +1,21 @@
++import React from 'react';
++import { Button } from '../primitives/Controls';
++import type { BookCommand } from '../adapters/libraryCommands';
++export function BookToolsPanel({
++  busy,
++  pdf,
++  canLocate,
++  onCommand
++}: {
++  busy: boolean;
++  pdf: boolean;
++  canLocate: boolean;
++  onCommand: (id: BookCommand) => void;
++}) {
++  return <div style={{
++    display: 'grid',
++    gap: 12
++  }}><Button disabled={busy} onClick={() => onCommand('copy-link')}>复制图书链接</Button>{canLocate && <Button disabled={busy} onClick={() => onCommand('locate')}>在文件夹中显示</Button>}<h3>离线与缓存</h3><p style={{
++      color: 'var(--ui-secondary)'
++    }}>预缓存用于加快后续打开；PDF 沿用原阅读引擎，不提供此项。</p><Button disabled={busy || pdf} onClick={() => onCommand('pre-cache')}>生成预缓存</Button><Button disabled={busy} onClick={() => onCommand('delete-cache')}>删除预缓存</Button></div>;
++}
+diff --git a/src/reader-ui/overlays/Dialog.tsx b/src/reader-ui/overlays/Dialog.tsx
+index 943ab2a..b692173 100644
+--- a/src/reader-ui/overlays/Dialog.tsx
++++ b/src/reader-ui/overlays/Dialog.tsx
+@@ -1,9 +1,33 @@
+ import React from 'react';
+-import {Dialog as BrickDialog} from '@flowstack-ui/brick';
+-import {Button} from '../primitives/Controls';
+-import {OverlayProvider,useOverlayContainer} from './OverlayProvider';
+-import {useAppearance} from '../theme/AppearanceProvider';
++import { Dialog as BrickDialog } from '@flowstack-ui/brick';
++import { Button } from '../primitives/Controls';
++import { OverlayProvider, useOverlayContainer } from './OverlayProvider';
++import { useAppearance } from '../theme/AppearanceProvider';
+ import tokens from '../theme/tokens.module.css';
+-export type CloseReason='escape'|'outside'|'action';
+-export interface DialogProps {open:boolean;label:string;onClose:(reason:CloseReason)=>void;triggerRef?:React.RefObject<HTMLElement>;children:React.ReactNode;footer?:React.ReactNode;description?:string}
+-export function Dialog({open,label,onClose,triggerRef,children,footer,description}:DialogProps){const container=useOverlayContainer();const {mode}=useAppearance();return <BrickDialog.Root open={open} onOpenChange={(next,reason)=>{if(!next)onClose(reason==='escapeKeyDown'?'escape':reason==='backdropClick'?'outside':'action')}}><BrickDialog.Portal container={container}><BrickDialog.Overlay className={tokens.scope} data-ui-mode={mode}/><BrickDialog.Content size="lg" className={tokens.scope} data-ui-mode={mode} data-reader-ui-dialog="" aria-describedby={undefined} finalFocus={triggerRef}><BrickDialog.Header><BrickDialog.Title>{label}</BrickDialog.Title>{description&&<BrickDialog.Description>{description}</BrickDialog.Description>}<BrickDialog.Close asChild><Button aria-label={'关闭'+label} variant="ghost">关闭</Button></BrickDialog.Close></BrickDialog.Header><BrickDialog.Body><OverlayProvider>{children}</OverlayProvider></BrickDialog.Body>{footer&&<BrickDialog.Footer>{footer}</BrickDialog.Footer>}</BrickDialog.Content></BrickDialog.Portal></BrickDialog.Root>}
++export type CloseReason = 'escape' | 'outside' | 'action';
++export interface DialogProps {
++  open: boolean;
++  label: string;
++  onClose: (reason: CloseReason) => void;
++  triggerRef?: React.RefObject<HTMLElement>;
++  children: React.ReactNode;
++  footer?: React.ReactNode;
++  description?: string;
++}
++export function Dialog({
++  open,
++  label,
++  onClose,
++  triggerRef,
++  children,
++  footer,
++  description
++}: DialogProps) {
++  const container = useOverlayContainer();
++  const {
++    mode
++  } = useAppearance();
++  return <BrickDialog.Root open={open} onOpenChange={(next, reason) => {
++    if (!next) onClose(reason === 'escapeKeyDown' ? 'escape' : reason === 'backdropClick' ? 'outside' : 'action');
++  }}><BrickDialog.Portal container={container}><BrickDialog.Overlay className={tokens.scope} data-ui-mode={mode} /><BrickDialog.Content size="lg" className={tokens.scope} data-ui-mode={mode} data-reader-ui-dialog="" aria-describedby={undefined} finalFocus={triggerRef}><BrickDialog.Header><BrickDialog.Title>{label}</BrickDialog.Title>{description && <BrickDialog.Description>{description}</BrickDialog.Description>}<BrickDialog.Close asChild><Button aria-label={'关闭' + label} variant="ghost">关闭</Button></BrickDialog.Close></BrickDialog.Header><BrickDialog.Body><OverlayProvider>{children}</OverlayProvider></BrickDialog.Body>{footer && <BrickDialog.Footer>{footer}</BrickDialog.Footer>}</BrickDialog.Content></BrickDialog.Portal></BrickDialog.Root>;
++}
+diff --git a/src/reader-ui/overlays/Drawer.tsx b/src/reader-ui/overlays/Drawer.tsx
+index ae64cb5..a18de97 100644
+--- a/src/reader-ui/overlays/Drawer.tsx
++++ b/src/reader-ui/overlays/Drawer.tsx
+@@ -1,8 +1,22 @@
+ import React from 'react';
+-import {Drawer as BrickDrawer} from '@flowstack-ui/brick';
+-import {Button} from '../primitives/Controls';
+-import {useAppearance} from '../theme/AppearanceProvider';
+-import {useOverlayContainer} from './OverlayProvider';
++import { Drawer as BrickDrawer } from '@flowstack-ui/brick';
++import { Button } from '../primitives/Controls';
++import { useAppearance } from '../theme/AppearanceProvider';
++import { useOverlayContainer } from './OverlayProvider';
+ import tokens from '../theme/tokens.module.css';
+-import type {DialogProps} from './Dialog';
+-export function Drawer({open,label,onClose,children,footer}:DialogProps){const {mode}=useAppearance();const container=useOverlayContainer();return <BrickDrawer.Root open={open} onOpenChange={value=>{if(!value)onClose('outside')}}><BrickDrawer.Portal container={container}><BrickDrawer.Overlay className={tokens.scope} data-ui-mode={mode}/><BrickDrawer.Content className={tokens.scope} data-ui-mode={mode} aria-describedby={undefined}><BrickDrawer.Header><BrickDrawer.Title>{label}</BrickDrawer.Title><BrickDrawer.Close asChild><Button variant="ghost">关闭</Button></BrickDrawer.Close></BrickDrawer.Header><BrickDrawer.Body>{children}</BrickDrawer.Body>{footer&&<BrickDrawer.Footer>{footer}</BrickDrawer.Footer>}</BrickDrawer.Content></BrickDrawer.Portal></BrickDrawer.Root>}
++import type { DialogProps } from './Dialog';
++export function Drawer({
++  open,
++  label,
++  onClose,
++  children,
++  footer
++}: DialogProps) {
++  const {
++    mode
++  } = useAppearance();
++  const container = useOverlayContainer();
++  return <BrickDrawer.Root open={open} onOpenChange={value => {
++    if (!value) onClose('outside');
++  }}><BrickDrawer.Portal container={container}><BrickDrawer.Overlay className={tokens.scope} data-ui-mode={mode} /><BrickDrawer.Content className={tokens.scope} data-ui-mode={mode} aria-describedby={undefined}><BrickDrawer.Header><BrickDrawer.Title>{label}</BrickDrawer.Title><BrickDrawer.Close asChild><Button variant="ghost">关闭</Button></BrickDrawer.Close></BrickDrawer.Header><BrickDrawer.Body>{children}</BrickDrawer.Body>{footer && <BrickDrawer.Footer>{footer}</BrickDrawer.Footer>}</BrickDrawer.Content></BrickDrawer.Portal></BrickDrawer.Root>;
++}
+diff --git a/src/reader-ui/overlays/Menu.tsx b/src/reader-ui/overlays/Menu.tsx
+index 3406809..eb5bb00 100644
+--- a/src/reader-ui/overlays/Menu.tsx
++++ b/src/reader-ui/overlays/Menu.tsx
+@@ -1,7 +1,26 @@
+ import React from 'react';
+-import {DropdownMenu} from '@flowstack-ui/brick';
+-import {useAppearance} from '../theme/AppearanceProvider';
+-import {useOverlayContainer} from './OverlayProvider';
++import { DropdownMenu } from '@flowstack-ui/brick';
++import { useAppearance } from '../theme/AppearanceProvider';
++import { useOverlayContainer } from './OverlayProvider';
+ import tokens from '../theme/tokens.module.css';
+-export interface MenuAction {id:string;label:string;disabled?:boolean;danger?:boolean;onSelect:()=>void;group?:string}
+-export function Menu({trigger,actions}:{trigger:React.ReactElement;actions:MenuAction[]}){const {mode}=useAppearance();const container=useOverlayContainer();return <DropdownMenu.Root><DropdownMenu.Trigger asChild>{trigger}</DropdownMenu.Trigger><DropdownMenu.Portal container={container}><DropdownMenu.Content className={tokens.scope} data-ui-mode={mode} align="end" sideOffset={8}>{actions.map((action,index)=><React.Fragment key={action.id}>{index>0&&action.group!==actions[index-1].group&&<DropdownMenu.Separator/>}<DropdownMenu.Item value={action.id} textValue={action.label} disabled={action.disabled} tone={action.danger?'danger':undefined} onSelect={action.onSelect}><DropdownMenu.ItemLabel>{action.label}</DropdownMenu.ItemLabel></DropdownMenu.Item></React.Fragment>)}</DropdownMenu.Content></DropdownMenu.Portal></DropdownMenu.Root>}
++export interface MenuAction {
++  id: string;
++  label: string;
++  disabled?: boolean;
++  danger?: boolean;
++  onSelect: () => void;
++  group?: string;
++}
++export function Menu({
++  trigger,
++  actions
++}: {
++  trigger: React.ReactElement;
++  actions: MenuAction[];
++}) {
++  const {
++    mode
++  } = useAppearance();
++  const container = useOverlayContainer();
++  return <DropdownMenu.Root><DropdownMenu.Trigger asChild>{trigger}</DropdownMenu.Trigger><DropdownMenu.Portal container={container}><DropdownMenu.Content className={tokens.scope} data-ui-mode={mode} align="end" sideOffset={8}>{actions.map((action, index) => <React.Fragment key={action.id}>{index > 0 && action.group !== actions[index - 1].group && <DropdownMenu.Separator />}<DropdownMenu.Item value={action.id} textValue={action.label} disabled={action.disabled} tone={action.danger ? 'danger' : undefined} onSelect={action.onSelect}><DropdownMenu.ItemLabel>{action.label}</DropdownMenu.ItemLabel></DropdownMenu.Item></React.Fragment>)}</DropdownMenu.Content></DropdownMenu.Portal></DropdownMenu.Root>;
++}
+diff --git a/src/reader-ui/overlays/OverlayProvider.tsx b/src/reader-ui/overlays/OverlayProvider.tsx
+index 0d3fe9e..80c321b 100644
+--- a/src/reader-ui/overlays/OverlayProvider.tsx
++++ b/src/reader-ui/overlays/OverlayProvider.tsx
+@@ -1,9 +1,16 @@
+ import React from 'react';
+-import {useAppearance} from '../theme/AppearanceProvider';
++import { useAppearance } from '../theme/AppearanceProvider';
+ import tokens from '../theme/tokens.module.css';
+-const Context=React.createContext<HTMLElement|null>(null);
+-export function OverlayProvider({children}:{children:React.ReactNode}){
+- const [container,setContainer]=React.useState<HTMLDivElement|null>(null);const {mode}=useAppearance();
+- return <Context.Provider value={container}>{children}<div ref={setContainer} className={tokens.scope} data-reader-ui-portals="" data-ui-mode={mode} data-reader-ui-theme={mode}/></Context.Provider>;
++const Context = React.createContext<HTMLElement | null>(null);
++export function OverlayProvider({
++  children
++}: {
++  children: React.ReactNode;
++}) {
++  const [container, setContainer] = React.useState<HTMLDivElement | null>(null);
++  const {
++    mode
++  } = useAppearance();
++  return <Context.Provider value={container}>{children}<div ref={setContainer} className={tokens.scope} data-reader-ui-portals="" data-ui-mode={mode} data-reader-ui-theme={mode} /></Context.Provider>;
+ }
+-export const useOverlayContainer=()=>React.useContext(Context);
++export const useOverlayContainer = () => React.useContext(Context);
+diff --git a/src/reader-ui/overlays/Popover.tsx b/src/reader-ui/overlays/Popover.tsx
+index 416aab2..8f911a0 100644
+--- a/src/reader-ui/overlays/Popover.tsx
++++ b/src/reader-ui/overlays/Popover.tsx
+@@ -1,6 +1,20 @@
+ import React from 'react';
+-import {Popover as BrickPopover} from '@flowstack-ui/brick';
+-import {useAppearance} from '../theme/AppearanceProvider';
+-import {useOverlayContainer} from './OverlayProvider';
++import { Popover as BrickPopover } from '@flowstack-ui/brick';
++import { useAppearance } from '../theme/AppearanceProvider';
++import { useOverlayContainer } from './OverlayProvider';
+ import tokens from '../theme/tokens.module.css';
+-export function Popover({trigger,children,label}:{trigger:React.ReactElement;children:React.ReactNode;label:string}){const {mode}=useAppearance();const container=useOverlayContainer();return <BrickPopover.Root><BrickPopover.Trigger asChild>{trigger}</BrickPopover.Trigger><BrickPopover.Portal container={container}><BrickPopover.Content className={tokens.scope} data-ui-mode={mode} aria-label={label}><BrickPopover.Body>{children}</BrickPopover.Body></BrickPopover.Content></BrickPopover.Portal></BrickPopover.Root>}
++export function Popover({
++  trigger,
++  children,
++  label
++}: {
++  trigger: React.ReactElement;
++  children: React.ReactNode;
++  label: string;
++}) {
++  const {
++    mode
++  } = useAppearance();
++  const container = useOverlayContainer();
++  return <BrickPopover.Root><BrickPopover.Trigger asChild>{trigger}</BrickPopover.Trigger><BrickPopover.Portal container={container}><BrickPopover.Content className={tokens.scope} data-ui-mode={mode} aria-label={label}><BrickPopover.Body>{children}</BrickPopover.Body></BrickPopover.Content></BrickPopover.Portal></BrickPopover.Root>;
++}
+diff --git a/src/reader-ui/primitives/Controls.tsx b/src/reader-ui/primitives/Controls.tsx
+index 82ad06f..18d3efa 100644
+--- a/src/reader-ui/primitives/Controls.tsx
++++ b/src/reader-ui/primitives/Controls.tsx
+@@ -1,12 +1,69 @@
+ import React from 'react';
+-import {useAppearance} from '../theme/AppearanceProvider';
+-import {useOverlayContainer} from '../overlays/OverlayProvider';
++import { useAppearance } from '../theme/AppearanceProvider';
++import { useOverlayContainer } from '../overlays/OverlayProvider';
+ import tokens from '../theme/tokens.module.css';
+-import {Button as BrickButton,Input as BrickInput,Textarea as BrickTextarea,Select as BrickSelect} from '@flowstack-ui/brick';
+-export const Button=React.forwardRef<HTMLElement,React.ComponentProps<typeof BrickButton>>((props,ref)=><BrickButton size="md" variant="outline" {...props} ref={ref}/>);
+-export function IconButton({label,children,...props}:Omit<React.ComponentProps<typeof Button>,'children'|'asChild'|'render'> & {label:string;children:React.ReactNode}){return <Button {...props} aria-label={label}>{children}</Button>}
+-export const Input=React.forwardRef<HTMLInputElement,React.ComponentProps<typeof BrickInput>>((props,ref)=><BrickInput size="md" {...props} ref={ref}/>);
+-export const Textarea=React.forwardRef<HTMLTextAreaElement,React.ComponentProps<typeof BrickTextarea.Root>>((props,ref)=><BrickTextarea.Root size="md" {...props} ref={ref}/>);
+-export function Field({label,children,error}:{label:string;children:React.ReactNode;error?:string}){return <label style={{display:'grid',gap:8,color:'var(--ui-text)',fontSize:16}}><span>{label}</span>{children}{error&&<span role="alert" style={{color:'var(--ui-danger)'}}>{error}</span>}</label>}
+-export function Select({label,value,onChange,options}:{label:string;value:string;onChange:(value:string)=>void;options:{value:string;label:string}[]}){const {mode}=useAppearance();const container=useOverlayContainer();return <BrickSelect.Root value={value} onValueChange={onChange}><BrickSelect.Trigger aria-label={label}><BrickSelect.Value/></BrickSelect.Trigger><BrickSelect.Portal container={container}><BrickSelect.Content className={tokens.scope} data-ui-mode={mode}>{options.map(option=><BrickSelect.Item value={option.value} key={option.value}>{option.label}</BrickSelect.Item>)}</BrickSelect.Content></BrickSelect.Portal></BrickSelect.Root>}
+-export function Message({children,error=false}:{children:React.ReactNode;error?:boolean}){return <p role={error?'alert':'status'} style={{fontSize:14,color:error?'var(--ui-danger)':'var(--ui-secondary)',overflowWrap:'anywhere'}}>{children}</p>}
++import { Button as BrickButton, Input as BrickInput, Textarea as BrickTextarea, Select as BrickSelect } from '@flowstack-ui/brick';
++export const Button = React.forwardRef<HTMLElement, React.ComponentProps<typeof BrickButton>>((props, ref) => <BrickButton size="md" variant="outline" {...props} ref={ref} />);
++export function IconButton({
++  label,
++  children,
++  ...props
++}: Omit<React.ComponentProps<typeof Button>, 'children' | 'asChild' | 'render'> & {
++  label: string;
++  children: React.ReactNode;
++}) {
++  return <Button {...props} aria-label={label}>{children}</Button>;
++}
++export const Input = React.forwardRef<HTMLInputElement, React.ComponentProps<typeof BrickInput>>((props, ref) => <BrickInput size="md" {...props} ref={ref} />);
++export const Textarea = React.forwardRef<HTMLTextAreaElement, React.ComponentProps<typeof BrickTextarea.Root>>((props, ref) => <BrickTextarea.Root size="md" {...props} ref={ref} />);
++export function Field({
++  label,
++  children,
++  error
++}: {
++  label: string;
++  children: React.ReactNode;
++  error?: string;
++}) {
++  return <label style={{
++    display: 'grid',
++    gap: 8,
++    color: 'var(--ui-text)',
++    fontSize: 16
++  }}><span>{label}</span>{children}{error && <span role="alert" style={{
++      color: 'var(--ui-danger)'
++    }}>{error}</span>}</label>;
++}
++export function Select({
++  label,
++  value,
++  onChange,
++  options
++}: {
++  label: string;
++  value: string;
++  onChange: (value: string) => void;
++  options: {
++    value: string;
++    label: string;
++  }[];
++}) {
++  const {
++    mode
++  } = useAppearance();
++  const container = useOverlayContainer();
++  return <BrickSelect.Root value={value} onValueChange={onChange}><BrickSelect.Trigger aria-label={label}><BrickSelect.Value /></BrickSelect.Trigger><BrickSelect.Portal container={container}><BrickSelect.Content className={tokens.scope} data-ui-mode={mode}>{options.map(option => <BrickSelect.Item value={option.value} key={option.value}>{option.label}</BrickSelect.Item>)}</BrickSelect.Content></BrickSelect.Portal></BrickSelect.Root>;
++}
++export function Message({
++  children,
++  error = false
++}: {
++  children: React.ReactNode;
++  error?: boolean;
++}) {
++  return <p role={error ? 'alert' : 'status'} style={{
++    fontSize: 14,
++    color: error ? 'var(--ui-danger)' : 'var(--ui-secondary)',
++    overflowWrap: 'anywhere'
++  }}>{children}</p>;
++}
+diff --git a/src/reader-ui/theme/AppearanceProvider.tsx b/src/reader-ui/theme/AppearanceProvider.tsx
+index 947de00..801ccf2 100644
+--- a/src/reader-ui/theme/AppearanceProvider.tsx
++++ b/src/reader-ui/theme/AppearanceProvider.tsx
+@@ -1,11 +1,42 @@
+ import React from 'react';
+-import {getReaderAppearance, setReaderAppearance, READER_APPEARANCE_EVENT, READER_APPEARANCE_KEY, ReaderAppearance} from '../../pages/manager/readerAppearance';
+-interface Appearance {mode:ReaderAppearance;setMode:(mode:ReaderAppearance)=>void}
+-const Context=React.createContext<Appearance|null>(null);
+-export function AppearanceProvider({children}:{children:React.ReactNode}){
+- const [mode,update]=React.useState<ReaderAppearance>(getReaderAppearance);
+- React.useEffect(()=>{const change=(event:Event)=>{const next=(event as CustomEvent).detail;update(next==='dark'||next==='light'?next:getReaderAppearance())};const storage=(event:StorageEvent)=>{if(event.key===READER_APPEARANCE_KEY||event.key===null)update(getReaderAppearance())};window.addEventListener(READER_APPEARANCE_EVENT,change);window.addEventListener('storage',storage);return()=>{window.removeEventListener(READER_APPEARANCE_EVENT,change);window.removeEventListener('storage',storage)}},[]);
+- const setMode=React.useCallback((next:ReaderAppearance)=>{update(next);setReaderAppearance(next)},[]);
+- return <Context.Provider value={React.useMemo(()=>({mode,setMode}),[mode,setMode])}>{children}</Context.Provider>;
++import { getReaderAppearance, setReaderAppearance, READER_APPEARANCE_EVENT, READER_APPEARANCE_KEY, ReaderAppearance } from '../../pages/manager/readerAppearance';
++interface Appearance {
++  mode: ReaderAppearance;
++  setMode: (mode: ReaderAppearance) => void;
++}
++const Context = React.createContext<Appearance | null>(null);
++export function AppearanceProvider({
++  children
++}: {
++  children: React.ReactNode;
++}) {
++  const [mode, update] = React.useState<ReaderAppearance>(getReaderAppearance);
++  React.useEffect(() => {
++    const change = (event: Event) => {
++      const next = (event as CustomEvent).detail;
++      update(next === 'dark' || next === 'light' ? next : getReaderAppearance());
++    };
++    const storage = (event: StorageEvent) => {
++      if (event.key === READER_APPEARANCE_KEY || event.key === null) update(getReaderAppearance());
++    };
++    window.addEventListener(READER_APPEARANCE_EVENT, change);
++    window.addEventListener('storage', storage);
++    return () => {
++      window.removeEventListener(READER_APPEARANCE_EVENT, change);
++      window.removeEventListener('storage', storage);
++    };
++  }, []);
++  const setMode = React.useCallback((next: ReaderAppearance) => {
++    update(next);
++    setReaderAppearance(next);
++  }, []);
++  return <Context.Provider value={React.useMemo(() => ({
++    mode,
++    setMode
++  }), [mode, setMode])}>{children}</Context.Provider>;
++}
++export function useAppearance() {
++  const value = React.useContext(Context);
++  if (!value) throw new Error('ReaderUiRoot is required');
++  return value;
+ }
+-export function useAppearance(){const value=React.useContext(Context);if(!value)throw new Error('ReaderUiRoot is required');return value}
+-- 
+2.50.1 (Apple Git-155)
+

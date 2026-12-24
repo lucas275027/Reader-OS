@@ -1,0 +1,168 @@
+/* Reader OS 0118 · Real-host refinement.
+ * Keeps view controls stable, makes the shelf browse-first, compacts book menus,
+ * and contains Knowledge Center empty states inside their workspace.
+ */
+
+@media (min-width: 1081px) {
+  .reader-os-app.reader-os-app.reader-os-app.ros-library-shell:not(.is-knowledge-center)
+    .book-list-header:not(:has(.book-manage-title))
+    .book-list-header-right {
+    display: flex !important;
+    align-items: center !important;
+    justify-content: flex-end !important;
+    flex: 0 0 auto !important;
+    flex-wrap: nowrap !important;
+    min-width: max-content !important;
+    width: max-content !important;
+    max-width: none !important;
+    gap: 8px !important;
+    overflow: visible !important;
+    white-space: nowrap !important;
+  }
+
+  .reader-os-app.reader-os-app.reader-os-app.ros-library-shell:not(.is-knowledge-center)
+    .book-list-header-right > * {
+    flex-shrink: 0 !important;
+  }
+
+  .reader-os-app.reader-os-app.reader-os-app.ros-library-shell:not(.is-knowledge-center)
+    .book-list-total-page {
+    min-width: 66px !important;
+    width: auto !important;
+    flex: 0 0 auto !important;
+    text-align: right !important;
+    white-space: nowrap !important;
+  }
+
+  .reader-os-app.reader-os-app.reader-os-app.ros-library-shell:not(.is-knowledge-center)
+    .book-card-scale-slider {
+    width: 92px !important;
+    min-width: 92px !important;
+    max-width: 92px !important;
+    flex: 0 0 92px !important;
+  }
+
+  .reader-os-app.reader-os-app.reader-os-app.ros-library-shell:not(.is-knowledge-center)
+    .book-list-view {
+    display: inline-flex !important;
+    align-items: center !important;
+    flex: 0 0 auto !important;
+    flex-wrap: nowrap !important;
+    gap: 2px !important;
+    white-space: nowrap !important;
+  }
+
+  .reader-os-app.reader-os-app.reader-os-app.ros-library-shell:not(.is-knowledge-center)
+    .book-list-view > * {
+    flex-shrink: 0 !important;
+  }
+}
+
+/* Bookshelf cards are for browsing. Full publisher/description metadata remains
+ * available from the existing Details action. */
+.reader-os-app:not(.is-knowledge-center)
+  .book-cover-item-author {
+  display: block !important;
+  max-width: 100% !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+  white-space: nowrap !important;
+}
+
+.reader-os-app:not(.is-knowledge-center)
+  .book-cover-item-author + .book-cover-item-author,
+.reader-os-app:not(.is-knowledge-center)
+  .book-cover-item-desc {
+  display: none !important;
+}
+
+.reader-os-app:not(.is-knowledge-center) .book-list-cover-item {
+  min-height: 0 !important;
+}
+
+.action-dialog-actions-container {
+  max-height: min(404px, calc(100vh - 48px)) !important;
+  overflow-y: auto !important;
+  padding: 5px !important;
+  font-size: 13px !important;
+  line-height: 18px !important;
+}
+
+.action-dialog-add,
+.action-dialog-delete,
+.action-dialog-edit {
+  min-height: 32px !important;
+  padding: 2px 8px !important;
+  border-radius: 7px !important;
+  box-sizing: border-box !important;
+}
+
+.action-dialog-container .view-icon {
+  flex: 0 0 16px !important;
+  width: 16px !important;
+  font-size: 15px !important;
+}
+
+.action-dialog-container .action-name {
+  min-width: 0 !important;
+  margin-left: 9px !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+  white-space: nowrap !important;
+  font-size: 13px !important;
+  line-height: 20px !important;
+  text-align: left !important;
+}
+
+/* Knowledge Center note/empty state must participate in the shell's normal
+ * vertical flow instead of using Koodo's viewport-fixed empty-page geometry. */
+.reader-os-app.is-knowledge-center .note-list-container-parent {
+  position: relative !important;
+  min-height: 0 !important;
+  overflow: visible !important;
+}
+
+.reader-os-app.is-knowledge-center .reader-center-note-empty-state {
+  position: relative !important;
+  width: 100% !important;
+  min-height: 360px !important;
+  overflow: hidden !important;
+  box-sizing: border-box !important;
+}
+
+.reader-os-app.is-knowledge-center
+  .reader-center-note-empty-state .empty-page-container {
+  position: relative !important;
+  inset: auto !important;
+  width: 100% !important;
+  height: 360px !important;
+  min-height: 360px !important;
+  overflow: hidden !important;
+}
+
+.reader-os-app.is-knowledge-center
+  .reader-center-note-empty-state .empty-page-info-container {
+  position: absolute !important;
+  top: 42px !important;
+  left: 18px !important;
+  max-width: min(520px, calc(100% - 36px)) !important;
+}
+
+.reader-os-app.is-knowledge-center
+  .reader-center-note-empty-state .empty-page-info-main {
+  font-size: 22px !important;
+  line-height: 1.35 !important;
+}
+
+.reader-os-app.is-knowledge-center
+  .reader-center-note-empty-state .empty-page-info-sub {
+  width: min(460px, 100%) !important;
+  margin-top: 6px !important;
+  font-size: 15px !important;
+  line-height: 1.55 !important;
+}
+
+.reader-os-app.is-knowledge-center
+  .reader-center-note-empty-state .empty-illustration-container {
+  max-width: 46% !important;
+}

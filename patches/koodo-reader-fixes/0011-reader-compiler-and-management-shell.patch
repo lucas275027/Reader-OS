@@ -1,0 +1,126 @@
+From ab5372c1ecbe5a9c47c397730f992248c651f273 Mon Sep 17 00:00:00 2001
+From: lucas275027 <lucas.yelei@icloud.com>
+Date: Thu, 15 Oct 2026 04:43:07 +0800
+Subject: [PATCH] Keep search context compatible with compiler and preserve
+ trash shell
+
+---
+ src/components/bookCoverItem/component.tsx  |  2 +-
+ src/containers/header/component.tsx         | 10 +++++-----
+ src/containers/lists/noteList/component.tsx |  1 -
+ src/pages/manager/LibraryV3Heading.tsx      |  5 +++--
+ src/pages/manager/component.tsx             |  5 +++--
+ 5 files changed, 12 insertions(+), 11 deletions(-)
+
+diff --git a/src/components/bookCoverItem/component.tsx b/src/components/bookCoverItem/component.tsx
+index 1f11675..a0f0d9f 100644
+--- a/src/components/bookCoverItem/component.tsx
++++ b/src/components/bookCoverItem/component.tsx
+@@ -152,7 +152,7 @@ const BookCoverItem: React.FC<BookCoverProps> = (props) => {
+             />
+           )}
+           {props.isSelectBook || isHover ? (
+-            <button type="button" className="icon-message book-selected-icon" aria-label={`选择：${props.book.name}`} aria-pressed={props.isSelected} onMouseEnter={() => setIsHover(true)} onClick={handleSelectIconClick} />
++            <button type="button" className="icon-message book-selected-icon" aria-label={`选择：${props.book.name}`} aria-pressed={props.isSelected} onKeyDown={event => event.stopPropagation()} onMouseEnter={() => setIsHover(true)} onClick={handleSelectIconClick} />
+           ) : null}
+         </div>
+ 
+diff --git a/src/containers/header/component.tsx b/src/containers/header/component.tsx
+index 8cb1382..02a534b 100644
+--- a/src/containers/header/component.tsx
++++ b/src/containers/header/component.tsx
+@@ -637,23 +637,23 @@ class Header extends React.Component<HeaderProps, HeaderState> {
+     return (
+       <div
+         className="header"
+-        style={this.props.isCollapsed && !["home", "shelf", "favorite"].includes(this.props.mode) ? { marginLeft: "40px" } : {}}
++        style={this.props.isCollapsed && !["home", "shelf", "favorite", "trash"].includes(this.props.mode) ? { marginLeft: "40px" } : {}}
+       >
+         <div
+           className="header-search-container"
+-          style={this.props.isCollapsed && !["home", "shelf", "favorite"].includes(this.props.mode) ? { width: "369px" } : {}}
++          style={this.props.isCollapsed && !["home", "shelf", "favorite", "trash"].includes(this.props.mode) ? { width: "369px" } : {}}
+         >
+           <SearchBox />
+         </div>
+         <div
+-          className={["home", "shelf", "favorite"].includes(this.props.mode) ? "ros-bookshelf-sort-holder" : "setting-icon-parrent"}
+-          style={this.props.isCollapsed && !["home", "shelf", "favorite"].includes(this.props.mode) ? { marginLeft: "430px" } : {}}
++          className={["home", "shelf", "favorite", "trash"].includes(this.props.mode) ? "ros-bookshelf-sort-holder" : "setting-icon-parrent"}
++          style={this.props.isCollapsed && !["home", "shelf", "favorite", "trash"].includes(this.props.mode) ? { marginLeft: "430px" } : {}}
+         >
+           <button
+             type="button"
+             aria-label={this.props.t("Sort by")}
+             title={this.props.t("Sort by")}
+-            className={["home", "shelf", "favorite"].includes(this.props.mode) ? "ros-bookshelf-sort" : "setting-icon-container"}
++            className={["home", "shelf", "favorite", "trash"].includes(this.props.mode) ? "ros-bookshelf-sort" : "setting-icon-container"}
+             onClick={() => {
+               this.props.handleSortDisplay(!this.props.isSortDisplay);
+             }}
+diff --git a/src/containers/lists/noteList/component.tsx b/src/containers/lists/noteList/component.tsx
+index 2d0a036..488048e 100644
+--- a/src/containers/lists/noteList/component.tsx
++++ b/src/containers/lists/noteList/component.tsx
+@@ -15,7 +15,6 @@ import Note from "../../../models/Note";
+ 
+ class NoteList extends React.Component<NoteListProps, NoteListState> {
+   static contextType = KnowledgeSearchContext;
+-  declare context: React.ContextType<typeof KnowledgeSearchContext>;
+   constructor(props: NoteListProps) {
+     super(props);
+     this.state = {
+diff --git a/src/pages/manager/LibraryV3Heading.tsx b/src/pages/manager/LibraryV3Heading.tsx
+index c455ff1..bbf5f6a 100644
+--- a/src/pages/manager/LibraryV3Heading.tsx
++++ b/src/pages/manager/LibraryV3Heading.tsx
+@@ -6,13 +6,14 @@ const LibraryVisualFixture = React.lazy(() => import("./libraryV3/LibraryVisualF
+ 
+ interface LibraryV3HeadingProps {
+   viewModel: LibraryV3ViewModel;
++  title?: string;
+ }
+ 
+-const LibraryV3Heading: React.FC<LibraryV3HeadingProps> = ({ viewModel }) =>
++const LibraryV3Heading: React.FC<LibraryV3HeadingProps> = ({ viewModel, title }) =>
+   shouldRenderLibraryV3VisualFixture() ? (
+     <React.Suspense fallback={null}><LibraryVisualFixture /></React.Suspense>
+   ) : (
+-    <LibraryHeader viewModel={viewModel} />
++    <LibraryHeader viewModel={{...viewModel, title: title || viewModel.title}} />
+   );
+ 
+ export default LibraryV3Heading;
+diff --git a/src/pages/manager/component.tsx b/src/pages/manager/component.tsx
+index 74f1447..44a7ead 100644
+--- a/src/pages/manager/component.tsx
++++ b/src/pages/manager/component.tsx
+@@ -434,7 +434,7 @@ class Manager extends React.Component<ManagerProps, ManagerState> {
+     const readerUiTheme = resolveReaderUiTheme(readerUiAppearance, readSystemPrefersDark());
+     const isLibraryDark = readerUiTheme === "dark";
+     const isKnowledgeCenter = ["note", "highlight"].includes(this.props.mode);
+-    const isBookshelfV42 = ["home", "shelf", "favorite"].includes(this.props.mode);
++    const isBookshelfV42 = ["home", "shelf", "favorite", "trash"].includes(this.props.mode);
+     const managerRoutes =
+       (!books || books.length === 0) && this.state.totalBooks ? null : (
+         <Switch>
+@@ -931,6 +931,7 @@ class Manager extends React.Component<ManagerProps, ManagerState> {
+         <main className="ros-manager-main">
+         {!isKnowledgeCenter && (
+           <LibraryV3Heading
++            title={this.props.mode === "trash" ? "回收站" : undefined}
+             viewModel={createLibraryV3ViewModel({
+               shelfTitle:
+                 this.props.shelfTitle ||
+@@ -997,7 +998,7 @@ class Manager extends React.Component<ManagerProps, ManagerState> {
+             {knowledgeContent}
+           </KnowledgeCenterShell>
+         ) : (
+-          ["home", "shelf", "favorite"].includes(this.props.mode) ? (
++          isBookshelfV42 ? (
+             <div className="ros-bookshelf-stage">
+               {this.props.mode === "home" && <RecentReadingPanel />}
+               {managerRoutes}
+-- 
+2.50.1 (Apple Git-155)
+

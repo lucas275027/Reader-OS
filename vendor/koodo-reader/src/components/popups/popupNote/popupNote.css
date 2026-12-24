@@ -1,0 +1,235 @@
+.note-editor {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  padding: 20px;
+  box-sizing: border-box;
+  min-height: 0;
+}
+.note-original-text {
+  border-left: solid 3px #109870;
+  padding-left: 10px;
+  margin-bottom: 14px;
+  margin-top: 5px;
+  line-height: 1.25;
+  text-align: left;
+  text-overflow: ellipsis;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  font-size: 15px;
+}
+.editor-box-parent {
+  flex: 1 1 auto;
+  width: 100%;
+  min-height: 120px;
+}
+.editor-box {
+  border: none;
+  outline: none;
+  resize: none;
+  font-size: 15px;
+  width: 100%;
+  min-height: 120px;
+  height: 100%;
+  box-sizing: border-box;
+  line-height: 18px;
+  overflow-y: auto;
+  background-color: rgba(16, 152, 112, 0.05);
+  border-radius: 7px;
+  padding: 10px;
+}
+
+.note-editor-tools {
+  display: grid;
+  flex: 0 0 auto;
+  gap: 8px;
+  min-width: 0;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(127, 127, 127, 0.18);
+}
+
+.note-editor-tools .color-option-container-edit {
+  position: static;
+  width: 100%;
+  margin: 0;
+}
+
+.note-tags {
+  position: static;
+  min-width: 0;
+  max-height: none;
+  overflow: visible;
+}
+
+.note-tag-main-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.note-tag-main-row .note-tag-container {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.note-tag-main-row .tag-container {
+  width: 100% !important;
+  min-width: 0 !important;
+  max-width: 100% !important;
+  overflow-x: auto;
+  padding-inline-end: 12px;
+}
+
+.note-tag-ai-button,
+.note-tag-suggestions button {
+  flex: 0 0 auto;
+  border: 0;
+  background: transparent;
+  color: #4f80d9;
+  cursor: pointer;
+  font: inherit;
+}
+
+.note-tag-suggestion-message {
+  padding: 5px 4px 0;
+  color: currentColor;
+  font-size: 12px;
+  opacity: 0.62;
+}
+
+.note-tag-ai-button {
+  flex: 0 0 auto;
+  height: 28px;
+  padding: 0 2px 0 8px;
+  white-space: nowrap;
+}
+
+.note-tag-ai-button:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+
+.note-tag-suggestions {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding: 2px 0 1px;
+}
+
+.note-tag-suggestions button {
+  padding: 3px 8px;
+  border: 1px solid currentColor;
+  border-radius: 12px;
+  white-space: nowrap;
+}
+
+.editor-box::placeholder {
+  font-size: 15px;
+  line-height: 15px;
+  opacity: 0.6;
+  position: relative;
+  top: 6px;
+  font-weight: 500;
+}
+.editor-box::-ms-input-placeholder {
+  font-size: 15px;
+  line-height: 15px;
+  opacity: 0.6;
+  position: relative;
+  top: 6px;
+  font-weight: 500;
+}
+.editor-box::-moz-placeholder {
+  font-size: 15px;
+  line-height: 15px;
+  opacity: 0.6;
+  position: relative;
+  top: 6px;
+  font-weight: 500;
+}
+.note-button-container {
+  position: static;
+  flex: 0 0 auto;
+  max-width: 100%;
+  display: flex;
+  justify-content: flex-end;
+  gap: 18px;
+  margin-top: 10px;
+  cursor: default;
+}
+
+.note-button-container .book-manage-title {
+  cursor: pointer;
+}
+.confirm-button {
+  font-size: 15px;
+  line-height: 15px;
+  opacity: 1;
+  cursor: pointer;
+}
+.cancel-button {
+  font-size: 15px;
+  line-height: 15px;
+  opacity: 1;
+  cursor: pointer;
+  margin-right: 20px;
+}
+.note-tags-container {
+  overflow-x: auto;
+  overflow-y: hidden;
+  /* 默认隐藏滚动条 */
+  scrollbar-width: none; /* Firefox */
+  -ms-overflow-style: none; /* IE/Edge */
+}
+
+/* 隐藏 WebKit 浏览器的滚动条 */
+.note-tags-container::-webkit-scrollbar {
+  display: none;
+}
+
+/* 悬停时显示滚动条 */
+.note-tags-container:hover {
+  scrollbar-width: thin; /* Firefox */
+  -ms-overflow-style: auto; /* IE/Edge */
+}
+
+/* 悬停时显示 WebKit 浏览器的滚动条 */
+.note-tags-container:hover::-webkit-scrollbar {
+  display: block;
+  height: 8px;
+}
+
+.note-tags-container:hover::-webkit-scrollbar-track {
+  background: rgba(0, 0, 0, 0.1);
+  border-radius: 4px;
+}
+
+.note-tags-container:hover::-webkit-scrollbar-thumb {
+  background: rgba(0, 0, 0, 0.3);
+  border-radius: 4px;
+  height: 4px;
+}
+
+.note-tags-container:hover::-webkit-scrollbar-thumb:hover {
+  background: rgba(0, 0, 0, 0.5);
+}
+
+@media (max-width: 520px) {
+  .note-editor {
+    padding: 16px;
+  }
+
+  .note-tag-main-row {
+    gap: 6px;
+  }
+
+  .note-button-container {
+    gap: 14px;
+  }
+}

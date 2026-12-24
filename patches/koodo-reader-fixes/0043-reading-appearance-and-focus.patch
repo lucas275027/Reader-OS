@@ -1,0 +1,4087 @@
+From e9e3ba1839b1f0ca6e8fba860dd8e21cea7fe3f0 Mon Sep 17 00:00:00 2001
+From: lucas275027 <lucas.yelei@icloud.com>
+Date: Fri, 16 Oct 2026 23:18:32 +0800
+Subject: [PATCH] Migrate reading appearance and preserve app independent paper
+ themes
+
+---
+ .../readerSettings/dropdownList/component.tsx | 405 ++++---------
+ .../readerSettings/dropdownList/interface.tsx |   1 +
+ .../readerSettings/modeControl/component.tsx  |  79 +--
+ .../settingSwitch/component.tsx               | 452 +--------------
+ .../settingSwitch/interface.tsx               |   1 +
+ .../readerSettings/sliderList/component.tsx   | 157 +-----
+ .../readerSettings/themeList/component.tsx    | 531 +-----------------
+ .../panels/settingPanel/component.tsx         | 117 +---
+ src/pages/reader/component.test.tsx           |  19 +-
+ src/pages/reader/component.tsx                |  11 +-
+ .../adapters/paperThemeCommands.test.ts       |  76 +++
+ src/reader-ui/adapters/paperThemeCommands.ts  |  33 ++
+ src/reader-ui/adapters/readerEngine.test.ts   |  86 ++-
+ src/reader-ui/adapters/readerEngine.ts        |  34 +-
+ .../reader/AppearancePanel.module.css         |  16 +
+ src/reader-ui/reader/AppearancePanel.tsx      |  41 ++
+ .../reader/NumericPreference.test.tsx         |  75 +++
+ src/reader-ui/reader/NumericPreference.tsx    |  66 +++
+ .../reader/PaperThemeSettings.test.tsx        |  90 +++
+ src/reader-ui/reader/PaperThemeSettings.tsx   | 105 ++++
+ src/reader-ui/reader/PreferenceSelect.tsx     |  44 ++
+ src/reader-ui/reader/ProgressPanel.test.tsx   | 107 +++-
+ src/reader-ui/reader/ProgressPanel.tsx        | 119 +++-
+ .../reader/ProgressWorkspace.test.tsx         | 127 ++++-
+ src/reader-ui/reader/ProgressWorkspace.tsx    | 123 ++--
+ src/reader-ui/reader/ReaderChrome.test.tsx    |  72 ++-
+ src/reader-ui/reader/ReaderChrome.tsx         | 110 +++-
+ src/reader-ui/reader/ReaderOperations.tsx     |  48 +-
+ src/reader-ui/reader/ReaderPaperThemeSync.tsx |  44 ++
+ src/reader-ui/reader/ReadingSwitches.test.ts  |  89 +++
+ src/reader-ui/reader/ReadingSwitches.tsx      | 185 ++++++
+ src/setupTests.ts                             |   4 +-
+ 32 files changed, 1729 insertions(+), 1738 deletions(-)
+ create mode 100644 src/reader-ui/adapters/paperThemeCommands.test.ts
+ create mode 100644 src/reader-ui/adapters/paperThemeCommands.ts
+ create mode 100644 src/reader-ui/reader/AppearancePanel.module.css
+ create mode 100644 src/reader-ui/reader/AppearancePanel.tsx
+ create mode 100644 src/reader-ui/reader/NumericPreference.test.tsx
+ create mode 100644 src/reader-ui/reader/NumericPreference.tsx
+ create mode 100644 src/reader-ui/reader/PaperThemeSettings.test.tsx
+ create mode 100644 src/reader-ui/reader/PaperThemeSettings.tsx
+ create mode 100644 src/reader-ui/reader/PreferenceSelect.tsx
+ create mode 100644 src/reader-ui/reader/ReaderPaperThemeSync.tsx
+ create mode 100644 src/reader-ui/reader/ReadingSwitches.test.ts
+ create mode 100644 src/reader-ui/reader/ReadingSwitches.tsx
+
+diff --git a/src/components/readerSettings/dropdownList/component.tsx b/src/components/readerSettings/dropdownList/component.tsx
+index 8d07ffe..9568436 100644
+--- a/src/components/readerSettings/dropdownList/component.tsx
++++ b/src/components/readerSettings/dropdownList/component.tsx
+@@ -1,112 +1,83 @@
+ import React from "react";
+-import {
+-  dropdownList,
+-  fullTranslationLangList,
+-} from "../../../constants/dropdownList";
+-import "./dropdownList.css";
+-import { Trans } from "react-i18next";
++import { dropdownList, fullTranslationLangList } from "../../../constants/dropdownList";
++import { PreferenceSelect } from "../../../reader-ui/reader/PreferenceSelect";
++import { Button, Message } from "../../../reader-ui/primitives/Controls";
++import css from "../../../reader-ui/reader/AppearancePanel.module.css";
+ import { DropdownListProps, DropdownListState } from "./interface";
+-import {
+-  ConfigService,
+-  KookitConfig,
+-} from "../../../assets/lib/kookit-extra-browser.min";
++import { ConfigService, KookitConfig } from "../../../assets/lib/kookit-extra-browser.min";
+ import FontUtil from "../../../utils/file/fontUtil";
+ import toast from "react-hot-toast";
+ declare var window: any;
+-class DropdownList extends React.Component<
+-  DropdownListProps,
+-  DropdownListState
+-> {
++class DropdownList extends React.Component<DropdownListProps, DropdownListState> {
++  private mounted = false;
++  private fontRequest = 0;
+   constructor(props: DropdownListProps) {
+     super(props);
+     this.state = {
+-      currentFontFamilyValue:
+-        ConfigService.getReaderConfig("fontFamily") || "Built-in font",
+-      currentSubFontFamilyValue:
+-        ConfigService.getReaderConfig("subFontFamily") || "Built-in font",
++      currentFontFamilyValue: ConfigService.getReaderConfig("fontFamily") || "Built-in font",
++      currentSubFontFamilyValue: ConfigService.getReaderConfig("subFontFamily") || "Built-in font",
+       currentLineHeightValue: ConfigService.getReaderConfig("lineHeight") || "",
+       currentTextAlignValue: ConfigService.getReaderConfig("textAlign") || "",
+-      chineseConversionValue:
+-        ConfigService.getReaderConfig("convertChinese") || "",
+-      currentAnimationValue:
+-        ConfigService.getReaderConfig("animation") || "none",
++      chineseConversionValue: ConfigService.getReaderConfig("convertChinese") || "",
++      currentAnimationValue: ConfigService.getReaderConfig("animation") || "none",
+       currentBookLayoutValue: ConfigService.getReaderConfig("bookLayout") || "",
+-      currentCodeHighlighterValue:
+-        ConfigService.getReaderConfig("codeHighlight") || "",
+-      fullTranslationModeValue: ConfigService.getAllListConfig(
+-        "fullTranslationBooks"
+-      ).includes(props.currentBook?.key)
+-        ? ConfigService.getReaderConfig("fullTranslationMode") || ""
+-        : "",
+-      fullTranslationTargetValue:
+-        ConfigService.getReaderConfig("fullTranslationTarget") ||
+-        ConfigService.getReaderConfig("lang") ||
+-        "zhCN",
++      currentCodeHighlighterValue: ConfigService.getReaderConfig("codeHighlight") || "",
++      fullTranslationModeValue: ConfigService.getAllListConfig("fullTranslationBooks").includes(props.currentBook?.key) ? ConfigService.getReaderConfig("fullTranslationMode") || "" : "",
++      fullTranslationTargetValue: ConfigService.getReaderConfig("fullTranslationTarget") || ConfigService.getReaderConfig("lang") || "zhCN",
+       fontOptions: [],
+-      currentTextOrientationValue:
+-        ConfigService.getReaderConfig("textOrientation") || "",
+-      currentSelectActionValue:
+-        ConfigService.getReaderConfig("selectAction") || "",
+-      currentTxtParserValue:
+-        ConfigService.getObjectConfig(props.currentBook?.key, "bookRules", {})
+-          ?.defaultTxtParser || "",
+-      txtParserOptions: [],
++      currentTextOrientationValue: ConfigService.getReaderConfig("textOrientation") || "",
++      currentSelectActionValue: ConfigService.getReaderConfig("selectAction") || "",
++      currentTxtParserValue: ConfigService.getObjectConfig(props.currentBook?.key, "bookRules", {})?.defaultTxtParser || "",
++      txtParserOptions: []
+     };
+   }
+   UNSAFE_componentWillReceiveProps(nextProps: DropdownListProps) {
+     if (nextProps.currentBook?.key !== this.props.currentBook?.key) {
+       this.setState({
+-        fullTranslationModeValue: ConfigService.getAllListConfig(
+-          "fullTranslationBooks"
+-        ).includes(nextProps.currentBook?.key)
+-          ? ConfigService.getReaderConfig("fullTranslationMode") || ""
+-          : "",
+-        currentTxtParserValue:
+-          ConfigService.getObjectConfig(
+-            nextProps.currentBook?.key,
+-            "bookRules",
+-            {}
+-          )?.defaultTxtParser || "",
++        fullTranslationModeValue: ConfigService.getAllListConfig("fullTranslationBooks").includes(nextProps.currentBook?.key) ? ConfigService.getReaderConfig("fullTranslationMode") || "" : "",
++        currentTxtParserValue: ConfigService.getObjectConfig(nextProps.currentBook?.key, "bookRules", {})?.defaultTxtParser || ""
+       });
+     }
+   }
+   componentDidMount() {
+-    const customParserLabels: string[] =
+-      ConfigService.getAllListConfig("txtParserList") || [];
+-    const customParserOptions = customParserLabels.map((label) => ({
++    this.mounted = true;
++    const customParserLabels: string[] = ConfigService.getAllListConfig("txtParserList") || [];
++    const customParserOptions = customParserLabels.map(label => ({
+       label,
+-      value: label,
++      value: label
+     }));
+     this.setState({
+-      txtParserOptions: [
+-        ...KookitConfig.ContentRegxConfig,
+-        ...customParserOptions,
+-      ],
++      txtParserOptions: [...KookitConfig.ContentRegxConfig, ...customParserOptions]
+     });
+     this.loadMergedFonts();
+     window.addEventListener("font-list-changed", this.loadMergedFonts);
+   }
+-
+   componentWillUnmount() {
++    this.mounted = false;
++    this.fontRequest++;
+     window.removeEventListener("font-list-changed", this.loadMergedFonts);
+   }
+-
+   loadMergedFonts = async () => {
+-    const options = await FontUtil.getMergedFontOptions();
+-    this.setState({
+-      fontOptions: options,
+-      currentFontFamilyValue:
+-        ConfigService.getReaderConfig("fontFamily") || "Built-in font",
+-      currentSubFontFamilyValue:
+-        ConfigService.getReaderConfig("subFontFamily") || "Built-in font",
+-    });
++    const request = ++this.fontRequest;
++    try {
++      const options = await FontUtil.getMergedFontOptions();
++      if (!this.mounted || request !== this.fontRequest) return;
++      this.setState({
++        fontOptions: options,
++        fontError: "",
++        currentFontFamilyValue: ConfigService.getReaderConfig("fontFamily") || "Built-in font",
++        currentSubFontFamilyValue: ConfigService.getReaderConfig("subFontFamily") || "Built-in font"
++      });
++    } catch (reason) {
++      if (this.mounted && request === this.fontRequest) this.setState({
++        fontError: reason instanceof Error ? reason.message : "字体列表读取失败"
++      });
++    }
+   };
+-
+   handleManageFonts = () => {
+     this.props.handleSetting(true);
+     this.props.handleSettingMode("font");
+   };
+-
+   handleView(event: any, option: string) {
+     const value = event.target.value;
+     ConfigService.setReaderConfig(option, value);
+@@ -114,7 +85,7 @@ class DropdownList extends React.Component<
+     switch (option) {
+       case "fontFamily":
+         this.setState({
+-          currentFontFamilyValue: arr[0],
++          currentFontFamilyValue: arr[0]
+         });
+         if (arr[0] === "Built-in font") {
+           ConfigService.setReaderConfig(option, "");
+@@ -122,60 +93,52 @@ class DropdownList extends React.Component<
+         break;
+       case "subFontFamily":
+         this.setState({
+-          currentSubFontFamilyValue: arr[0],
++          currentSubFontFamilyValue: arr[0]
+         });
+         if (arr[0] === "Built-in font") {
+           ConfigService.setReaderConfig(option, "");
+         }
+         break;
+-
+       case "lineHeight":
+         this.setState({
+-          currentLineHeightValue: arr[0],
++          currentLineHeightValue: arr[0]
+         });
+-
+         break;
+       case "textAlign":
+         this.setState({
+-          currentTextAlignValue: arr[0],
++          currentTextAlignValue: arr[0]
+         });
+-
+         break;
+       case "convertChinese":
+         this.setState({
+-          chineseConversionValue: arr[0],
++          chineseConversionValue: arr[0]
+         });
+-
+         break;
+       case "animation":
+         this.setState({
+-          currentAnimationValue: arr[0],
++          currentAnimationValue: arr[0]
+         });
+-
+         break;
+       case "bookLayout":
+         this.setState({
+-          currentBookLayoutValue: arr[0],
++          currentBookLayoutValue: arr[0]
+         });
+         break;
+       case "codeHighlight":
+         this.setState({
+-          currentCodeHighlighterValue: arr[0],
++          currentCodeHighlighterValue: arr[0]
+         });
+         break;
+       case "fullTranslationMode":
+         this.setState({
+-          fullTranslationModeValue: arr[0],
++          fullTranslationModeValue: arr[0]
+         });
+         if (arr[0] === "no" || arr[0] === "") {
+-          ConfigService.deleteListConfig(
+-            this.props.currentBook.key,
+-            "fullTranslationBooks"
+-          );
++          ConfigService.deleteListConfig(this.props.currentBook.key, "fullTranslationBooks");
+         } else {
+           if (!this.props.isAuthed) {
+             this.setState({
+-              fullTranslationModeValue: "no",
++              fullTranslationModeValue: "no"
+             });
+             toast(this.props.t("Please upgrade to Pro to use this feature"));
+             this.props.handleSetting(true);
+@@ -183,231 +146,89 @@ class DropdownList extends React.Component<
+             ConfigService.setReaderConfig("fullTranslationMode", "no");
+             return;
+           }
+-          ConfigService.setListConfig(
+-            this.props.currentBook.key,
+-            "fullTranslationBooks"
+-          );
++          ConfigService.setListConfig(this.props.currentBook.key, "fullTranslationBooks");
+         }
+         toast.success(this.props.t("Setup successful"));
+         break;
+       case "textOrientation":
+         this.setState({
+-          currentTextOrientationValue: arr[0],
++          currentTextOrientationValue: arr[0]
+         });
+         this.props.handleTextOrientation(arr[0]);
+         if (arr[0] === "vertical") {
+           this.props.handleHideBackground(true);
+           ConfigService.setReaderConfig("isHideBackground", "yes");
+         }
+-
+         break;
+       case "selectAction":
+         this.setState({
+-          currentSelectActionValue: arr[0],
++          currentSelectActionValue: arr[0]
+         });
+         toast.success(this.props.t("Setup successful"));
+         return;
+-      case "txtParser": {
+-        this.setState({ currentTxtParserValue: arr[0] });
+-        const rule = ConfigService.getObjectConfig(
+-          this.props.currentBook.key,
+-          "bookRules",
+-          {}
+-        );
+-        ConfigService.setObjectConfig(
+-          this.props.currentBook.key,
+-          { ...rule, defaultTxtParser: arr[0] },
+-          "bookRules"
+-        );
+-        toast.success(this.props.t("Setup successful"));
+-        this.props.renderBookFunc();
+-        return;
+-      }
++      case "txtParser":
++        {
++          this.setState({
++            currentTxtParserValue: arr[0]
++          });
++          const rule = ConfigService.getObjectConfig(this.props.currentBook.key, "bookRules", {});
++          ConfigService.setObjectConfig(this.props.currentBook.key, {
++            ...rule,
++            defaultTxtParser: arr[0]
++          }, "bookRules");
++          toast.success(this.props.t("Setup successful"));
++          this.props.renderBookFunc();
++          return;
++        }
+       default:
+         break;
+     }
+     this.props.renderBookFunc();
+   }
+   render() {
+-    const isTxt = this.props.currentBook?.format?.toUpperCase() === "TXT";
+-    const isPDF = this.props.currentBook?.format?.toUpperCase() === "PDF";
+-    const renderParagraphCharacter = () => {
+-      return dropdownList
+-        .filter((item) => !this.props.group ||
+-          (["fontFamily", "bookLayout"].includes(item.value) === (this.props.group === "basic")))
+-        .sort((a, b) => this.props.group === "basic"
+-          ? ["fontFamily", "bookLayout"].indexOf(a.value) - ["fontFamily", "bookLayout"].indexOf(b.value) : 0)
+-        .filter((item) => {
+-          if (isPDF) {
+-            return item.isPDF;
+-          }
+-          return true;
+-        })
+-        .map((item) => (
+-          <React.Fragment key={item.value}>
+-            <li className="paragraph-character-container">
+-              <p className="general-setting-title">
+-                <Trans>{item.title}</Trans>
+-              </p>
+-              <select
+-                aria-label={this.props.t(item.title)}
+-                name=""
+-                className="general-setting-dropdown"
+-                value={
+-                  item.value === "lineHeight"
+-                    ? this.state.currentLineHeightValue
+-                    : item.value === "textAlign"
+-                      ? this.state.currentTextAlignValue
+-                      : item.value === "convertChinese"
+-                        ? this.state.chineseConversionValue
+-                        : item.value === "animation"
+-                          ? this.state.currentAnimationValue
+-                          : item.value === "bookLayout"
+-                            ? this.state.currentBookLayoutValue
+-                            : item.value === "codeHighlight"
+-                              ? this.state.currentCodeHighlighterValue
+-                              : item.value === "fullTranslationMode"
+-                                ? this.state.fullTranslationModeValue
+-                                : item.value === "textOrientation"
+-                                  ? this.state.currentTextOrientationValue
+-                                  : item.value === "fontFamily"
+-                                    ? this.state.currentFontFamilyValue
+-                                    : item.value === "selectAction"
+-                                      ? this.state.currentSelectActionValue
+-                                      : this.state.currentSubFontFamilyValue
+-                }
+-                onChange={(event) => {
+-                  this.handleView(event, item.value);
+-                }}
+-              >
+-                {(item.value === "fontFamily" || item.value === "subFontFamily"
+-                  ? this.state.fontOptions
+-                  : item.option
+-                ).map(
+-                  (
+-                    subItem: {
+-                      label: string;
+-                      value: string;
+-                    },
+-                    index: number
+-                  ) => (
+-                    <option
+-                      value={subItem.value}
+-                      key={index}
+-                      className="general-setting-option"
+-                    >
+-                      {item.value === "codeHighlight"
+-                        ? subItem.value === ""
+-                          ? this.props.t("Disable")
+-                          : subItem.label
+-                        : item.value === "fontFamily" ||
+-                            item.value === "subFontFamily"
+-                          ? subItem.value === "Built-in font"
+-                            ? this.props.t(subItem.label)
+-                            : subItem.label
+-                          : this.props.t(subItem.label)}
+-                    </option>
+-                  )
+-                )}
+-              </select>
+-              {item.value === "fontFamily" && (
+-                <button
+-                  type="button"
+-                  className="reader-local-font-button"
+-                  onClick={this.handleManageFonts}
+-                >
+-                  <Trans>Import local font</Trans>
+-                </button>
+-              )}
+-            </li>
+-            {item.value === "fullTranslationMode" &&
+-              (this.state.fullTranslationModeValue === "both" ||
+-                this.state.fullTranslationModeValue === "target") && (
+-                <li className="paragraph-character-container">
+-                  <p className="general-setting-title">
+-                    <Trans>Target translation language</Trans>
+-                  </p>
+-                  <select
+-                    className="general-setting-dropdown"
+-                    value={
+-                      fullTranslationLangList.find(
+-                        (opt) =>
+-                          opt.code === this.state.fullTranslationTargetValue ||
+-                          KookitConfig.ConvertLangMap[opt.code] ===
+-                            KookitConfig.ConvertLangMap[
+-                              this.state.fullTranslationTargetValue
+-                            ]
+-                      )?.code || this.state.fullTranslationTargetValue
+-                    }
+-                    onChange={(event) => {
+-                      const val = event.target.value;
+-                      this.setState({ fullTranslationTargetValue: val });
+-                      ConfigService.setReaderConfig(
+-                        "fullTranslationTarget",
+-                        val
+-                      );
+-                      toast(this.props.t("Change successful"));
+-                      this.props.renderBookFunc();
+-                    }}
+-                  >
+-                    {fullTranslationLangList.map((opt) => (
+-                      <option
+-                        key={opt.code}
+-                        value={opt.code}
+-                        className="general-setting-option"
+-                      >
+-                        {this.props.t(opt.label)}
+-                      </option>
+-                    ))}
+-                  </select>
+-                </li>
+-              )}
+-          </React.Fragment>
+-        ));
++    const isTxt = this.props.currentBook?.format?.toUpperCase() === "TXT",
++      isPDF = this.props.currentBook?.format?.toUpperCase() === "PDF";
++    const values = {
++      lineHeight: this.state.currentLineHeightValue,
++      textAlign: this.state.currentTextAlignValue,
++      convertChinese: this.state.chineseConversionValue,
++      animation: this.state.currentAnimationValue,
++      bookLayout: this.state.currentBookLayoutValue,
++      codeHighlight: this.state.currentCodeHighlighterValue,
++      fullTranslationMode: this.state.fullTranslationModeValue,
++      textOrientation: this.state.currentTextOrientationValue,
++      fontFamily: this.state.currentFontFamilyValue,
++      subFontFamily: this.state.currentSubFontFamilyValue,
++      selectAction: this.state.currentSelectActionValue
+     };
+-    return (
+-      <ul className="paragraph-character-setting">
+-        {renderParagraphCharacter()}
+-        {isTxt && this.props.group !== "basic" && (
+-          <li className="paragraph-character-container">
+-            <p className="general-setting-title">
+-              <Trans>TXT parser</Trans>
+-            </p>
+-            <select
+-              name=""
+-              className="general-setting-dropdown"
+-              value={this.state.currentTxtParserValue}
+-              onChange={(event) => {
+-                if (event.target.value === "add-parser") {
+-                  this.props.handleSetting(true);
+-                  this.props.handleSettingMode("chapter");
+-                  return;
+-                }
+-                this.handleView(event, "txtParser");
+-              }}
+-            >
+-              {this.state.txtParserOptions.map((option, index) => (
+-                <option
+-                  value={option.value}
+-                  key={index}
+-                  className="general-setting-option"
+-                >
+-                  {this.props.t(option.label)}
+-                </option>
+-              ))}
+-              <option
+-                value="add-parser"
+-                key="add"
+-                className="general-setting-option"
+-              >
+-                {this.props.t("Add new parser")}
+-              </option>
+-            </select>
+-          </li>
+-        )}
+-      </ul>
+-    );
++    const items = dropdownList.filter(item => !this.props.group || ["fontFamily", "bookLayout"].includes(item.value) === (this.props.group === "basic")).sort((a, b) => this.props.group === "basic" ? ["fontFamily", "bookLayout"].indexOf(a.value) - ["fontFamily", "bookLayout"].indexOf(b.value) : 0).filter(item => !isPDF || item.isPDF);
++    return <div className={css.fields}>{this.state.fontError && <><Message error>{this.state.fontError}</Message><Button onClick={this.loadMergedFonts}>重新读取字体</Button></>}{items.map(item => <React.Fragment key={item.value}><PreferenceSelect label={this.props.t(item.title)} value={values[item.value] || ""} onChange={value => this.handleView({
++          target: {
++            value
++          }
++        }, item.value)} options={(item.value === "fontFamily" || item.value === "subFontFamily" ? this.state.fontOptions : item.option).map(option => ({
++          value: option.value,
++          label: item.value === "codeHighlight" ? option.value === "" ? this.props.t("Disable") : option.label : (item.value === "fontFamily" || item.value === "subFontFamily") && option.value !== "Built-in font" ? option.label : this.props.t(option.label)
++        }))} />{item.value === "fontFamily" && <Button onClick={this.handleManageFonts}>{this.props.t("Import local font")}</Button>}{item.value === "fullTranslationMode" && ["both", "target"].includes(this.state.fullTranslationModeValue) && <PreferenceSelect label={this.props.t("Target translation language")} value={fullTranslationLangList.find(option => option.code === this.state.fullTranslationTargetValue || KookitConfig.ConvertLangMap[option.code] === KookitConfig.ConvertLangMap[this.state.fullTranslationTargetValue])?.code || this.state.fullTranslationTargetValue} options={fullTranslationLangList.map(option => ({
++          value: option.code,
++          label: this.props.t(option.label)
++        }))} onChange={value => {
++          ConfigService.setReaderConfig("fullTranslationTarget", value);
++          this.setState({
++            fullTranslationTargetValue: value
++          });
++          this.props.renderBookFunc();
++        }} />}</React.Fragment>)}{isTxt && this.props.group !== "basic" && <><PreferenceSelect label={this.props.t("TXT parser")} value={this.state.currentTxtParserValue} options={this.state.txtParserOptions.map(option => ({
++          value: option.value,
++          label: this.props.t(option.label)
++        }))} onChange={value => this.handleView({
++          target: {
++            value
++          }
++        }, "txtParser")} /><Button onClick={() => {
++          this.props.handleSetting(true);
++          this.props.handleSettingMode("chapter");
++        }}>{this.props.t("Add new parser")}</Button></>}</div>;
+   }
+ }
+-
+ export default DropdownList;
+diff --git a/src/components/readerSettings/dropdownList/interface.tsx b/src/components/readerSettings/dropdownList/interface.tsx
+index 0dc3d81..8db29f8 100644
+--- a/src/components/readerSettings/dropdownList/interface.tsx
++++ b/src/components/readerSettings/dropdownList/interface.tsx
+@@ -12,6 +12,7 @@ export interface DropdownListProps {
+   handleSettingMode: (mode: string) => void;
+ }
+ export interface DropdownListState {
++  fontError?: string;
+   currentFontFamilyValue: string;
+   currentSubFontFamilyValue: string;
+   currentLineHeightValue: string;
+diff --git a/src/components/readerSettings/modeControl/component.tsx b/src/components/readerSettings/modeControl/component.tsx
+index 030e9a1..530a7d7 100644
+--- a/src/components/readerSettings/modeControl/component.tsx
++++ b/src/components/readerSettings/modeControl/component.tsx
+@@ -1,83 +1,32 @@
+ import React from "react";
+-import "./modeControl.css";
++import { PreferenceSelect } from "../../../reader-ui/reader/PreferenceSelect";
+ import { ModeControlProps, ModeControlState } from "./interface";
+ import { ConfigService } from "../../../assets/lib/kookit-extra-browser.min";
+-import { Trans } from "react-i18next";
+-
+ class ModeControl extends React.Component<ModeControlProps, ModeControlState> {
+   constructor(props: ModeControlProps) {
+     super(props);
+     this.state = {};
+   }
+-
+-  handleChangeMode = (mode: string) => {
+-    if (
+-      (this.props.currentBook.format === "PDF" &&
+-        !ConfigService.getAllListConfig("convertPDFBooks").includes(
+-          this.props.currentBook.key
+-        )) ||
+-      this.props.currentBook.format.startsWith("CB")
+-    ) {
++  handleChangeMode = async (mode: string) => {
++    if (this.props.currentBook.format === "PDF" && !ConfigService.getAllListConfig("convertPDFBooks").includes(this.props.currentBook.key) || this.props.currentBook.format.startsWith("CB")) {
+       ConfigService.setReaderConfig("pdfReaderMode", mode);
+     } else {
+       ConfigService.setReaderConfig("readerMode", mode);
+     }
+-
+     this.props.handleReaderMode(mode);
+-    this.props.renderBookFunc();
++    await this.props.renderBookFunc();
+   };
+   render() {
+-    if (this.props.compact) {
+-      return <div className="reader-mode-segments" role="group" aria-label={this.props.t("View mode")}>
+-        {[["single", "Single page"], ["double", "Double page"], ["scroll", "Scroll"]].map(([mode, label]) => (
+-          <button key={mode} type="button" aria-label={this.props.t(label)}
+-            aria-pressed={this.props.readerMode === mode} onClick={() => this.handleChangeMode(mode)}>
+-            <Trans>{label}</Trans>
+-          </button>
+-        ))}
+-      </div>;
+-    }
+-    return (
+-      <div className="background-color-setting">
+-        <div
+-          className="background-color-text"
+-          style={{ position: "relative", bottom: "15px" }}
+-        >
+-          <Trans>View mode</Trans>
+-        </div>
+-        <div className="single-control-container">
+-          <div
+-            className="single-mode-container"
+-            onClick={() => {
+-              this.handleChangeMode("single");
+-            }}
+-            style={this.props.readerMode === "single" ? {} : { opacity: 0.4 }}
+-          >
+-            <span className="icon-single-page single-page-icon"></span>
+-          </div>
+-
+-          <div
+-            className="double-mode-container"
+-            onClick={() => {
+-              this.handleChangeMode("double");
+-            }}
+-            style={this.props.readerMode === "double" ? {} : { opacity: 0.4 }}
+-          >
+-            <span className="icon-two-page two-page-icon"></span>
+-          </div>
+-
+-          <div
+-            className="double-mode-container"
+-            onClick={() => {
+-              this.handleChangeMode("scroll");
+-            }}
+-            style={this.props.readerMode === "scroll" ? {} : { opacity: 0.4 }}
+-          >
+-            <span className="icon-scroll two-page-icon"></span>
+-          </div>
+-        </div>
+-      </div>
+-    );
++    return <PreferenceSelect label="阅读方式" value={this.props.readerMode} onChange={this.handleChangeMode} options={[{
++      value: "single",
++      label: "单页"
++    }, {
++      value: "double",
++      label: "双页"
++    }, {
++      value: "scroll",
++      label: "连续滚动"
++    }]} />;
+   }
+ }
+ export default ModeControl;
+diff --git a/src/components/readerSettings/settingSwitch/component.tsx b/src/components/readerSettings/settingSwitch/component.tsx
+index d8166f8..031cc63 100644
+--- a/src/components/readerSettings/settingSwitch/component.tsx
++++ b/src/components/readerSettings/settingSwitch/component.tsx
+@@ -1,450 +1,2 @@
+-import React from "react";
+-import { SettingSwitchProps, SettingSwitchState } from "./interface";
+-import { Trans } from "react-i18next";
+-import { ConfigService } from "../../../assets/lib/kookit-extra-browser.min";
+-import { readerSettingList } from "../../../constants/settingList";
+-import { wordFrequencyList } from "../../../constants/dropdownList";
+-import toast from "react-hot-toast";
+-import { detectLocalLanguage } from "../../../utils/common";
+-import BookUtil from "../../../utils/file/bookUtil";
+-class SettingSwitch extends React.Component<
+-  SettingSwitchProps,
+-  SettingSwitchState
+-> {
+-  constructor(props: SettingSwitchProps) {
+-    super(props);
+-    this.state = {
+-      isBold: ConfigService.getReaderConfig("isBold") === "yes",
+-      isIndent: ConfigService.getReaderConfig("isIndent") === "yes",
+-      isUnderline: ConfigService.getReaderConfig("isUnderline") === "yes",
+-      isShadow: ConfigService.getReaderConfig("isShadow") === "yes",
+-      isItalic: ConfigService.getReaderConfig("isItalic") === "yes",
+-      isInvert: ConfigService.getReaderConfig("isInvert") === "yes",
+-      isBionic: ConfigService.getReaderConfig("isBionic") === "yes",
+-      isHyphenation: ConfigService.getReaderConfig("isHyphenation") === "yes",
+-      isOrphanWidow: ConfigService.getReaderConfig("isOrphanWidow") === "yes",
+-      isKeepPDFBackground:
+-        ConfigService.getReaderConfig("isKeepPDFBackground") === "yes",
+-      isAllowScript: ConfigService.getReaderConfig("isAllowScript") === "yes",
+-      isStartFromEven:
+-        ConfigService.getReaderConfig("isStartFromEven") === "yes",
+-      isHideBackground:
+-        ConfigService.getReaderConfig("isHideBackground") === "yes",
+-      isHideFooter: ConfigService.getReaderConfig("isHideFooter") === "yes",
+-      isHideHeader: ConfigService.getReaderConfig("isHideHeader") === "yes",
+-      isShowPageBorder:
+-        ConfigService.getReaderConfig("isShowPageBorder") === "yes",
+-      isCustomBookCSS:
+-        ConfigService.getReaderConfig("isCustomBookCSS") === "yes",
+-      customBookCSS: ConfigService.getReaderConfig("customBookCSS") || "",
+-      isWordDefinition: ConfigService.getAllListConfig(
+-        "wordDefinitionBooks"
+-      ).includes(props.currentBook?.key),
+-      isSeperateStyle: ConfigService.getAllListConfig(
+-        "seperateStyleBooks"
+-      ).includes(props.currentBook?.key),
+-      wordDefinitionLang: "",
+-      currentChineseLevel:
+-        ConfigService.getReaderConfig("currentChineseLevel") || "HSK3",
+-      currentJapaneseLevel:
+-        ConfigService.getReaderConfig("currentJapaneseLevel") || "N3",
+-      currentEnglishLevel:
+-        ConfigService.getReaderConfig("currentEnglishLevel") || "四级",
+-    };
+-  }
+-  async UNSAFE_componentWillReceiveProps(nextProps: SettingSwitchProps) {
+-    if (nextProps.currentBook?.key !== this.props.currentBook?.key) {
+-      this.setState({
+-        isWordDefinition: ConfigService.getAllListConfig(
+-          "wordDefinitionBooks"
+-        ).includes(nextProps.currentBook?.key),
+-        isSeperateStyle: ConfigService.getAllListConfig(
+-          "seperateStyleBooks"
+-        ).includes(nextProps.currentBook?.key),
+-      });
+-    }
+-    if (
+-      nextProps.htmlBook !== this.props.htmlBook &&
+-      nextProps.htmlBook &&
+-      !this.props.htmlBook
+-    ) {
+-      nextProps.htmlBook.rendition.on("rendered", async () => {
+-        let text = await nextProps.htmlBook?.rendition.audioText();
+-        if (text && text.length > 0) {
+-          const lang = detectLocalLanguage(text.slice(0, 500).join(" "));
+-          this.setState({ wordDefinitionLang: lang });
+-        }
+-      });
+-    }
+-  }
+-
+-  _handleChange = (stateName: string) => {
+-    this.setState({ [stateName]: !this.state[stateName] } as any, () => {
+-      ConfigService.setReaderConfig(
+-        stateName,
+-        this.state[stateName] ? "yes" : "no"
+-      );
+-      toast(this.props.t("Change successful"));
+-      setTimeout(async () => {
+-        await this.props.renderBookFunc();
+-      }, 500);
+-    });
+-  };
+-
+-  handleChange = (stateName: string) => {
+-    this.setState({ [stateName]: !this.state[stateName] } as any);
+-    ConfigService.setReaderConfig(
+-      stateName,
+-      this.state[stateName] ? "no" : "yes"
+-    );
+-
+-    toast(this.props.t("Change successful"));
+-  };
+-  render() {
+-    return (
+-      <>
+-        <div style={{ marginTop: "20px", textAlign: "center" }}>
+-          <span
+-            style={{
+-              textDecoration: "underline",
+-              cursor: "pointer",
+-              textAlign: "center",
+-            }}
+-          >
+-            <Trans>
+-              The audiobook feature has been moved to the bottom right of the
+-              book page
+-            </Trans>
+-          </span>
+-        </div>
+-        <div className="single-control-switch-container" key="isCustomBookCSS">
+-          <span className="single-control-switch-title">
+-            <Trans>Custom book style (CSS)</Trans>
+-          </span>
+-          <span
+-            className="single-control-switch"
+-            onClick={() => {
+-              const next = !this.state.isCustomBookCSS;
+-              this.setState({ isCustomBookCSS: next }, () => {
+-                ConfigService.setReaderConfig(
+-                  "isCustomBookCSS",
+-                  next ? "yes" : "no"
+-                );
+-                if (!this.state.customBookCSS) {
+-                  return;
+-                }
+-                toast(this.props.t("Change successful"));
+-                setTimeout(async () => {
+-                  await this.props.renderBookFunc();
+-                }, 500);
+-              });
+-            }}
+-            style={this.state.isCustomBookCSS ? {} : { opacity: 0.6 }}
+-          >
+-            <span
+-              className="single-control-button"
+-              style={
+-                !this.state.isCustomBookCSS
+-                  ? {
+-                      transform: "translateX(0px)",
+-                      transition: "transform 0.5s ease",
+-                    }
+-                  : {
+-                      transform: "translateX(20px)",
+-                      transition: "transform 0.5s ease",
+-                    }
+-              }
+-            ></span>
+-          </span>
+-        </div>
+-        {this.state.isCustomBookCSS && (
+-          <div style={{ margin: "10px 20px" }}>
+-            <textarea
+-              className="token-dialog-token-box"
+-              placeholder={
+-                "/* " + this.props.t("Enter custom CSS here") + " */"
+-              }
+-              value={this.state.customBookCSS}
+-              onChange={(e) => {
+-                const val = e.target.value;
+-                this.setState({ customBookCSS: val });
+-              }}
+-              onBlur={() => {
+-                ConfigService.setReaderConfig(
+-                  "customBookCSS",
+-                  this.state.customBookCSS
+-                );
+-                toast(this.props.t("Change successful"));
+-                setTimeout(async () => {
+-                  await this.props.renderBookFunc();
+-                }, 500);
+-              }}
+-            />
+-          </div>
+-        )}
+-        <div className="single-control-switch-container" key="isSeperateStyle">
+-          <span className="single-control-switch-title">
+-            <Trans>Enable seperate style for this book</Trans>
+-          </span>
+-          <span
+-            className="single-control-switch"
+-            onClick={async () => {
+-              const next = !this.state.isSeperateStyle;
+-              if (next) {
+-                ConfigService.setListConfig(
+-                  this.props.currentBook.key,
+-                  "seperateStyleBooks"
+-                );
+-                this.setState({
+-                  isSeperateStyle: true,
+-                });
+-              } else {
+-                ConfigService.deleteListConfig(
+-                  this.props.currentBook.key,
+-                  "seperateStyleBooks"
+-                );
+-                this.setState({
+-                  isSeperateStyle: false,
+-                });
+-              }
+-              toast(this.props.t("Change successful"));
+-              this.props.handleBackgroundColor(
+-                ConfigService.getReaderConfig("backgroundColor") || ""
+-              );
+-              this.props.renderBookFunc();
+-            }}
+-            style={this.state.isSeperateStyle ? {} : { opacity: 0.6 }}
+-          >
+-            <span
+-              className="single-control-button"
+-              style={
+-                !this.state.isSeperateStyle
+-                  ? {
+-                      transform: "translateX(0px)",
+-                      transition: "transform 0.5s ease",
+-                    }
+-                  : {
+-                      transform: "translateX(20px)",
+-                      transition: "transform 0.5s ease",
+-                    }
+-              }
+-            ></span>
+-          </span>
+-        </div>
+-        <div className="single-control-switch-container" key="isWordDefinition">
+-          <span className="single-control-switch-title">
+-            <Trans>Enable word definitions</Trans>
+-          </span>
+-          <span
+-            className="single-control-switch"
+-            onClick={async () => {
+-              const next = !this.state.isWordDefinition;
+-              if (next) {
+-                if (!this.props.isAuthed) {
+-                  toast(
+-                    this.props.t("Please upgrade to Pro to use this feature")
+-                  );
+-                  this.props.handleSetting(true);
+-                  this.props.handleSettingMode("account");
+-                  ConfigService.setReaderConfig("fullTranslationMode", "no");
+-                  return;
+-                }
+-                let lang = "";
+-                if (this.props.htmlBook?.rendition) {
+-                  try {
+-                    const text =
+-                      await this.props.htmlBook.rendition.audioText();
+-                    if (text && text.length > 0) {
+-                      lang = detectLocalLanguage(text.slice(0, 500).join(" "));
+-                    }
+-                  } catch (e) {
+-                    console.error(e);
+-                  }
+-                }
+-                if (lang === "ko") {
+-                  toast.error(
+-                    this.props.t(
+-                      "Unsupported language for word definition, currently only Chinese, Japanese and English are supported"
+-                    )
+-                  );
+-                  return;
+-                }
+-                ConfigService.setListConfig(
+-                  this.props.currentBook.key,
+-                  "wordDefinitionBooks"
+-                );
+-
+-                this.setState({
+-                  isWordDefinition: true,
+-                  wordDefinitionLang: lang,
+-                });
+-              } else {
+-                ConfigService.deleteListConfig(
+-                  this.props.currentBook.key,
+-                  "wordDefinitionBooks"
+-                );
+-                this.setState({
+-                  isWordDefinition: false,
+-                  wordDefinitionLang: "",
+-                });
+-              }
+-              toast(this.props.t("Change successful"));
+-              setTimeout(async () => {
+-                this.props.renderBookFunc();
+-              }, 500);
+-            }}
+-            style={this.state.isWordDefinition ? {} : { opacity: 0.6 }}
+-          >
+-            <span
+-              className="single-control-button"
+-              style={
+-                !this.state.isWordDefinition
+-                  ? {
+-                      transform: "translateX(0px)",
+-                      transition: "transform 0.5s ease",
+-                    }
+-                  : {
+-                      transform: "translateX(20px)",
+-                      transition: "transform 0.5s ease",
+-                    }
+-              }
+-            ></span>
+-          </span>
+-        </div>
+-        <p
+-          className="setting-option-subtitle"
+-          style={{ marginLeft: "20px", marginRight: "20px" }}
+-        >
+-          <Trans>
+-            {"Add definition next to the English, Chinese, Japanese words"}
+-          </Trans>
+-        </p>
+-        {this.state.isWordDefinition &&
+-          (this.state.wordDefinitionLang === "zh" ||
+-            this.state.wordDefinitionLang === "ja" ||
+-            this.state.wordDefinitionLang === "en") &&
+-          (() => {
+-            const langKey =
+-              this.state.wordDefinitionLang === "zh"
+-                ? "currentChineseLevel"
+-                : this.state.wordDefinitionLang === "ja"
+-                  ? "currentJapaneseLevel"
+-                  : "currentEnglishLevel";
+-            const levelItem = wordFrequencyList.find(
+-              (item) => item.value === langKey
+-            );
+-            if (!levelItem) return null;
+-            const stateKey = langKey as
+-              | "currentChineseLevel"
+-              | "currentJapaneseLevel"
+-              | "currentEnglishLevel";
+-            return (
+-              <li
+-                className="paragraph-character-container"
+-                key={langKey}
+-                style={{ margin: "0 20px" }}
+-              >
+-                <p className="general-setting-title">
+-                  <Trans>{levelItem.title}</Trans>
+-                </p>
+-                <select
+-                  className="general-setting-dropdown"
+-                  value={this.state[stateKey]}
+-                  onChange={(e) => {
+-                    const val = e.target.value;
+-                    this.setState({ [stateKey]: val } as any);
+-                    ConfigService.setReaderConfig(langKey, val);
+-                    toast(this.props.t("Change successful"));
+-
+-                    this.props.renderBookFunc();
+-                  }}
+-                >
+-                  {levelItem.option.map((opt, idx) => (
+-                    <option
+-                      key={idx}
+-                      value={opt.value}
+-                      className="general-setting-option"
+-                    >
+-                      {this.props.t(opt.label)}
+-                    </option>
+-                  ))}
+-                </select>
+-              </li>
+-            );
+-          })()}
+-        {readerSettingList
+-          .filter((item) => {
+-            if (
+-              this.props.currentBook.format === "PDF" &&
+-              !ConfigService.getAllListConfig("convertPDFBooks").includes(
+-                this.props.currentBook.key
+-              )
+-            ) {
+-              return item.isPDF;
+-            }
+-            return true;
+-          })
+-          .map((item) => (
+-            <div className="single-control-switch-container" key={item.title}>
+-              <span className="single-control-switch-title">
+-                <Trans>{item.title}</Trans>
+-              </span>
+-
+-              <span
+-                className="single-control-switch"
+-                onClick={async () => {
+-                  const propName = item.propName as keyof SettingSwitchState;
+-                  const renderProps: Partial<
+-                    Record<keyof SettingSwitchState, (val: boolean) => void>
+-                  > = {
+-                    isHideFooter: this.props.handleHideFooter,
+-                    isHideHeader: this.props.handleHideHeader,
+-                    isHideBackground: this.props.handleHideBackground,
+-                    isShowPageBorder: this.props.handleShowBorder,
+-                  };
+-
+-                  if (propName === "isShowPageBorder") {
+-                    this.props.handleShowBorder(!this.state.isShowPageBorder);
+-                    if (!this.state.isShowPageBorder) {
+-                      this.props.handleHideBackground(true);
+-                      this.handleChange("isHideBackground");
+-                    }
+-
+-                    this.handleChange("isShowPageBorder");
+-                  } else if (propName === "isAllowScript") {
+-                    this.handleChange(propName);
+-                    setTimeout(() => {
+-                      BookUtil.reloadBooks(this.props.currentBook);
+-                    }, 500);
+-                  } else if (propName in renderProps) {
+-                    renderProps[propName]!(!this.state[propName]);
+-                    this.handleChange(propName);
+-                  } else {
+-                    this._handleChange(propName);
+-                  }
+-                }}
+-                style={this.state[item.propName] ? {} : { opacity: 0.6 }}
+-              >
+-                <span
+-                  className="single-control-button"
+-                  style={
+-                    !this.state[item.propName]
+-                      ? {
+-                          transform: "translateX(0px)",
+-                          transition: "transform 0.5s ease",
+-                        }
+-                      : {
+-                          transform: "translateX(20px)",
+-                          transition: "transform 0.5s ease",
+-                        }
+-                  }
+-                ></span>
+-              </span>
+-            </div>
+-          ))}
+-      </>
+-    );
+-  }
+-}
+-
+-export default SettingSwitch;
++// Existing Redux entry; no legacy switches or style tree.
++export {default} from '../../../reader-ui/reader/ReadingSwitches';
+diff --git a/src/components/readerSettings/settingSwitch/interface.tsx b/src/components/readerSettings/settingSwitch/interface.tsx
+index f95e348..521089b 100644
+--- a/src/components/readerSettings/settingSwitch/interface.tsx
++++ b/src/components/readerSettings/settingSwitch/interface.tsx
+@@ -17,6 +17,7 @@ export interface SettingSwitchProps {
+   handleBackgroundColor: (color: string) => void;
+ }
+ export interface SettingSwitchState {
++  cssError?:string;
+   isHideBackground: boolean;
+   isHideFooter: boolean;
+   isBold: boolean;
+diff --git a/src/components/readerSettings/sliderList/component.tsx b/src/components/readerSettings/sliderList/component.tsx
+index 31f96d8..bcf7452 100644
+--- a/src/components/readerSettings/sliderList/component.tsx
++++ b/src/components/readerSettings/sliderList/component.tsx
+@@ -1,7 +1,6 @@
+ import React from "react";
+-import { Trans } from "react-i18next";
+ import { SliderListProps, SliderListState } from "./interface";
+-import "./sliderList.css";
++import { NumericPreference } from "../../../reader-ui/reader/NumericPreference";
+ import { ConfigService } from "../../../assets/lib/kookit-extra-browser.min";
+ class SliderList extends React.Component<SliderListProps, SliderListState> {
+   constructor(props: SliderListProps) {
+@@ -15,57 +14,56 @@ class SliderList extends React.Component<SliderListProps, SliderListState> {
+       letterSpacing: ConfigService.getReaderConfig("letterSpacing") || "0",
+       paraSpacing: ConfigService.getReaderConfig("paraSpacing") || "0",
+       brightness: ConfigService.getReaderConfig("brightness") || "1",
+-      margin: ConfigService.getReaderConfig("margin") || "0",
++      margin: ConfigService.getReaderConfig("margin") || "0"
+     };
+   }
+-
+   getClampedValue = (rawValue: string) => {
+-    const { minValue, maxValue } = this.props.item;
++    const {
++      minValue,
++      maxValue
++    } = this.props.item;
+     const parsedValue = parseFloat(rawValue);
+     const min = parseFloat(minValue);
+     const max = parseFloat(maxValue);
+-
+     if (Number.isNaN(parsedValue)) {
+       return this.state[this.props.item.mode];
+     }
+-
+     return Math.min(Math.max(parsedValue, min), max).toString();
+   };
+-
+   applyValue = (mode: string, nextValue: string) => {
+-    this.setState({ [mode]: nextValue } as any);
++    this.setState(({
++      [mode]: nextValue
++    } as any));
+     ConfigService.setReaderConfig(mode, nextValue);
+-
+     if (mode === "scale") {
+       this.props.handleScale(nextValue);
+     }
+-
+     if (mode === "margin") {
+       this.props.handleMargin(nextValue);
+     }
+   };
+-
+-  handleRest = async (mode) => {
++  handleRest = async mode => {
+     this.props.renderBookFunc();
+   };
+   onValueChange = (event: any, mode: string) => {
+     const nextValue = this.getClampedValue(event.target.value);
+     event.target.value = nextValue;
+-    this.setState({ inputValue: nextValue });
++    this.setState({
++      inputValue: nextValue
++    });
+     this.applyValue(mode, nextValue);
+   };
+   onValueInput = (event: any, mode: string) => {
+-    this.setState({ [mode]: event.target.value } as any);
++    this.setState(({
++      [mode]: event.target.value
++    } as any));
+   };
+   updateValueByStep = (step: number, mode: string, direction: 1 | -1) => {
+-    this.onValueChange(
+-      {
+-        target: {
+-          value: (parseFloat(this.state[mode]) + step * direction).toString(),
+-        },
+-      },
+-      mode
+-    );
++    this.onValueChange({
++      target: {
++        value: (parseFloat(this.state[mode]) + step * direction).toString()
++      }
++    }, mode);
+   };
+   handleMinus = (step: number, mode: string) => {
+     this.updateValueByStep(step, mode, -1);
+@@ -74,111 +72,14 @@ class SliderList extends React.Component<SliderListProps, SliderListState> {
+     this.updateValueByStep(step, mode, 1);
+   };
+   render() {
+-    if (this.props.compact) {
+-      const { item } = this.props;
+-      const isFontSize = item.mode === "fontSize";
+-      return <div className="reader-font-size">
+-        <div className="reader-font-size-heading"><span><Trans>{item.title}</Trans></span><output>{this.state[item.mode]}</output></div>
+-        <div className={isFontSize ? "reader-font-size-track" : "reader-compact-range-track"}>
+-          <span aria-hidden="true">{isFontSize ? "A" : item.minLabel}</span>
+-          <input type="range" aria-label={this.props.t(item.title)} min={item.minValue} max={item.maxValue}
+-            step={item.step} value={this.state[item.mode]}
+-            onChange={(event) => this.onValueChange(event, item.mode)}
+-            onPointerUp={() => this.handleRest(item.mode)}
+-            onKeyUp={(event) => {
+-              if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End", "PageUp", "PageDown"].includes(event.key)) this.handleRest(item.mode);
+-            }} />
+-          <span aria-hidden="true">{isFontSize ? "A" : item.maxLabel}</span>
+-        </div>
+-      </div>;
+-    }
+-    return (
+-      <div className="font-size-setting">
+-        <div className="font-size-title">
+-          <span style={{ marginRight: "10px" }}>
+-            <Trans>{this.props.item.title}</Trans>
+-          </span>
+-
+-          <input
+-            className="input-value"
+-            value={
+-              this.state.isTyping
+-                ? this.state.inputValue
+-                : this.state[this.props.item.mode]
+-            }
+-            type="number"
+-            step={
+-              this.props.item.title === "Page width" ||
+-              this.props.item.title === "Brightness"
+-                ? "0.1"
+-                : "1"
+-            }
+-            onInput={(event: any) => {
+-              let fieldVal = event.target.value;
+-              this.setState({ inputValue: fieldVal });
+-            }}
+-            onChange={(event) => {
+-              let fieldVal = event.target.value;
+-              this.setState({ inputValue: fieldVal });
+-            }}
+-            onFocus={() => {
+-              this.setState({ isTyping: true });
+-            }}
+-            onBlur={(event) => {
+-              if (!this.state.isEntered) {
+-                let fieldVal = event.target.value;
+-                if (!fieldVal) return;
+-                this.onValueChange(event, this.props.item.mode);
+-                this.setState({ isTyping: false });
+-                this.handleRest(this.props.item.mode);
+-              } else {
+-                this.setState({ isEntered: false });
+-              }
+-            }}
+-            onKeyDown={(event: any) => {
+-              if (event.key === "Enter") {
+-                this.setState({ isEntered: true });
+-                let fieldVal = event.target.value;
+-                if (!fieldVal) return;
+-                this.onValueChange(event, this.props.item.mode);
+-                this.setState({ isTyping: false });
+-                this.handleRest(this.props.item.mode);
+-              }
+-            }}
+-          />
+-          <span style={{ marginLeft: "10px" }}>
+-            {this.state[this.props.item.mode]}
+-          </span>
+-        </div>
+-        <div style={{ display: "flex", justifyContent: "space-around" }}>
+-          <span className="ultra-small-size">{this.props.item.minLabel}</span>
+-          <div className="font-size-selector">
+-            <input
+-              className="input-progress"
+-              value={this.state[this.props.item.mode]}
+-              type="range"
+-              max={this.props.item.maxValue}
+-              min={this.props.item.minValue}
+-              step={this.props.item.step}
+-              onInput={(event) => {
+-                this.onValueChange(event, this.props.item.mode);
+-              }}
+-              onChange={(event) => {
+-                this.onValueInput(event, this.props.item.mode);
+-              }}
+-              onMouseUp={() => {
+-                this.handleRest(this.props.item.mode);
+-              }}
+-              style={{ position: "absolute", bottom: "11px" }}
+-            />
+-          </div>
+-          <span className="ultra-large-size" style={{ fontSize: "16px" }}>
+-            {this.props.item.maxLabel}
+-          </span>
+-        </div>
+-      </div>
+-    );
++    const {
++      item
++    } = this.props;
++    return <NumericPreference label={this.props.t(item.title)} value={Number(this.state[item.mode])} min={Number(item.minValue)} max={Number(item.maxValue)} step={Number(item.step)} compact={this.props.compact} onCommit={async value => {
++      const next = this.getClampedValue(String(value));
++      this.applyValue(item.mode, next);
++      await this.props.renderBookFunc();
++    }} />;
+   }
+ }
+-
+ export default SliderList;
+diff --git a/src/components/readerSettings/themeList/component.tsx b/src/components/readerSettings/themeList/component.tsx
+index 7c2806f..ef9835f 100644
+--- a/src/components/readerSettings/themeList/component.tsx
++++ b/src/components/readerSettings/themeList/component.tsx
+@@ -1,529 +1,2 @@
+-import React from "react";
+-import { backgroundList, textList } from "../../../constants/themeList";
+-import "./themeList.css";
+-import { Trans } from "react-i18next";
+-import { ThemeListProps, ThemeListState } from "./interface";
+-import {
+-  ConfigService,
+-  KookitConfig,
+-} from "../../../assets/lib/kookit-extra-browser.min";
+-import { HexColorPicker } from "react-colorful";
+-import toast from "react-hot-toast";
+-import { normalizePickerColor, parseColorInput } from "../../../utils/common";
+-import {
+-  applyReaderContentThemeFollow,
+-  readReaderContentThemeMode,
+-  readReaderSystemPrefersDark,
+-  resolveReaderShellTheme,
+-  READER_CONTENT_THEME_MODE_KEY,
+-  READER_UI_THEME_ATTRIBUTE,
+-} from "../../../utils/reader/readerCenterThemeFollow";
+-
+-class ThemeList extends React.Component<ThemeListProps, ThemeListState> {
+-  private readerThemeMediaQuery: MediaQueryList | null = null;
+-  constructor(props: ThemeListProps) {
+-    super(props);
+-    this.state = {
+-      currentBackgroundIndex: backgroundList
+-        .concat(ConfigService.getAllListConfig("themeColors"))
+-        .findIndex((item) => {
+-          return (
+-            item ===
+-            (ConfigService.getReaderConfig("backgroundColor") ||
+-              "rgba(255,255,255,1)")
+-          );
+-        }),
+-      currentTextIndex: textList
+-        .concat(ConfigService.getAllListConfig("themeColors"))
+-        .findIndex((item) => {
+-          return (
+-            item ===
+-            (ConfigService.getReaderConfig("textColor") || "rgba(0,0,0,1)")
+-          );
+-        }),
+-      isShowTextPicker: false,
+-      isShowBgPicker: false,
+-      currentPresetIndex: KookitConfig.PresetThemeList.findIndex((item) => {
+-        return (
+-          item.backgroundColor ===
+-            (ConfigService.getReaderConfig("backgroundColor") ||
+-              "rgba(255,255,255,1)") &&
+-          item.textColor ===
+-            (ConfigService.getReaderConfig("textColor") || "rgba(0,0,0,1)")
+-        );
+-      }),
+-      bgColorInput: normalizePickerColor(
+-        ConfigService.getReaderConfig("backgroundColor"),
+-        "#ffffff"
+-      ),
+-      textColorInput: normalizePickerColor(
+-        ConfigService.getReaderConfig("textColor"),
+-        "#000000"
+-      ),
+-      pendingBgColor: normalizePickerColor(
+-        ConfigService.getReaderConfig("backgroundColor"),
+-        "#ffffff"
+-      ),
+-      pendingTextColor: normalizePickerColor(
+-        ConfigService.getReaderConfig("textColor"),
+-        "#000000"
+-      ),
+-    };
+-  }
+-
+-  componentDidMount() {
+-    // ThemeList is rendered twice inside Appearance (presets + advanced colors).
+-    // Only the primary preset controller owns the live system listener.
+-    if (
+-      this.props.section !== "presets" ||
+-      typeof window === "undefined" ||
+-      typeof window.matchMedia !== "function"
+-    ) {
+-      return;
+-    }
+-
+-    this.readerThemeMediaQuery = window.matchMedia("(prefers-color-scheme: dark)");
+-    this.readerThemeMediaQuery.addEventListener("change", this.handleReaderSystemThemeChange);
+-    this.syncReaderOsTheme(this.readerThemeMediaQuery.matches, true);
+-  }
+-
+-  componentWillUnmount() {
+-    this.readerThemeMediaQuery?.removeEventListener("change", this.handleReaderSystemThemeChange);
+-    this.readerThemeMediaQuery = null;
+-  }
+-
+-  syncReaderShellThemeAttribute = (prefersDark: boolean) => {
+-    if (typeof document === "undefined") return;
+-    const theme = resolveReaderShellTheme(
+-      ConfigService.getReaderConfig("appSkin") || "light",
+-      prefersDark
+-    );
+-    document.querySelector(".viewer")?.setAttribute(READER_UI_THEME_ATTRIBUTE, theme);
+-  };
+-
+-  syncReaderOsTheme = (prefersDark: boolean, renderBook: boolean) => {
+-    this.syncReaderShellThemeAttribute(prefersDark);
+-    const result = applyReaderContentThemeFollow(prefersDark);
+-    if (result.applied && result.backgroundColor) {
+-      this.props.handleBackgroundColor(result.backgroundColor);
+-    }
+-    if (result.applied && renderBook) {
+-      this.props.renderBookFunc();
+-    }
+-    this.forceUpdate();
+-  };
+-
+-  handleReaderSystemThemeChange = () => {
+-    this.syncReaderOsTheme(
+-      this.readerThemeMediaQuery?.matches ?? readReaderSystemPrefersDark(),
+-      true
+-    );
+-  };
+-
+-  handleChangeBgColor = (color: string, index: number = -1) => {
+-    ConfigService.setReaderConfig(READER_CONTENT_THEME_MODE_KEY, "manual");
+-    ConfigService.setReaderConfig("backgroundColor", color);
+-    this.props.handleBackgroundColor(color);
+-    this.setState({
+-      currentBackgroundIndex: index,
+-    });
+-    if (index === 1) {
+-      ConfigService.setReaderConfig("textColor", "rgba(255,255,255,1)");
+-    } else if (
+-      index === 0 &&
+-      ConfigService.getReaderConfig("backgroundColor") === "rgba(255,255,255,1)"
+-    ) {
+-      ConfigService.setReaderConfig("textColor", "rgba(0,0,0,1)");
+-    }
+-    this.props.renderBookFunc();
+-    this.props.onThemeChange?.();
+-    this.setState({
+-      currentPresetIndex: this.getPresetIndex(
+-        color,
+-        ConfigService.getReaderConfig("textColor") || "rgba(0,0,0,1)"
+-      ),
+-    });
+-  };
+-
+-  handlePreviewBgColor = (color: string) => {
+-    this.setState({ bgColorInput: color, pendingBgColor: color });
+-  };
+-  handlePreviewTextColor = (color: string) => {
+-    this.setState({ textColorInput: color, pendingTextColor: color });
+-  };
+-  handleColorTextPicker = (isShowTextPicker: boolean) => {
+-    if (!isShowTextPicker) {
+-      const pendingHex = this.state.pendingTextColor;
+-      const exists = textList
+-        .concat(ConfigService.getAllListConfig("themeColors"))
+-        .some((item) => normalizePickerColor(item, "#000000") === pendingHex);
+-      if (!exists) {
+-        ConfigService.setListConfig(pendingHex, "themeColors");
+-      }
+-      const appliedColor =
+-        ConfigService.getReaderConfig("textColor") || "rgba(0,0,0,1)";
+-      this.setState({
+-        currentTextIndex: textList
+-          .concat(ConfigService.getAllListConfig("themeColors"))
+-          .indexOf(appliedColor),
+-      });
+-    } else {
+-      const current = normalizePickerColor(
+-        ConfigService.getReaderConfig("textColor"),
+-        "#000000"
+-      );
+-      this.setState({
+-        pendingTextColor: current,
+-        textColorInput: current,
+-      });
+-    }
+-    this.setState({ isShowTextPicker });
+-  };
+-  handleColorBgPicker = (isShowBgPicker: boolean) => {
+-    if (!isShowBgPicker) {
+-      const pendingHex = this.state.pendingBgColor;
+-      const exists = backgroundList
+-        .concat(ConfigService.getAllListConfig("themeColors"))
+-        .some((item) => normalizePickerColor(item, "#ffffff") === pendingHex);
+-      if (!exists) {
+-        ConfigService.setListConfig(pendingHex, "themeColors");
+-      }
+-      const appliedColor =
+-        ConfigService.getReaderConfig("backgroundColor") ||
+-        "rgba(255,255,255,1)";
+-      this.setState({
+-        currentBackgroundIndex: backgroundList
+-          .concat(ConfigService.getAllListConfig("themeColors"))
+-          .indexOf(appliedColor),
+-      });
+-    } else {
+-      const current = normalizePickerColor(
+-        ConfigService.getReaderConfig("backgroundColor"),
+-        "#ffffff"
+-      );
+-      this.setState({
+-        pendingBgColor: current,
+-        bgColorInput: current,
+-      });
+-    }
+-    this.setState({ isShowBgPicker });
+-  };
+-  handleChooseTextColor = (color: string) => {
+-    ConfigService.setReaderConfig(READER_CONTENT_THEME_MODE_KEY, "manual");
+-    this.setState({
+-      currentTextIndex: textList
+-        .concat(ConfigService.getAllListConfig("themeColors"))
+-        .indexOf(color),
+-      textColorInput: normalizePickerColor(color, "#000000"),
+-      pendingTextColor: normalizePickerColor(color, "#000000"),
+-      currentPresetIndex: this.getPresetIndex(
+-        ConfigService.getReaderConfig("backgroundColor") ||
+-          "rgba(255,255,255,1)",
+-        color
+-      ),
+-    });
+-    ConfigService.setReaderConfig("textColor", color);
+-    this.props.renderBookFunc();
+-    this.props.onThemeChange?.();
+-  };
+-  getPresetIndex = (backgroundColor: string, textColor: string) => {
+-    return KookitConfig.PresetThemeList.findIndex((item) => {
+-      return (
+-        item.backgroundColor === backgroundColor && item.textColor === textColor
+-      );
+-    });
+-  };
+-  handleChoosePreset = (
+-    preset: { textColor: string; backgroundColor: string },
+-    index: number
+-  ) => {
+-    ConfigService.setReaderConfig(READER_CONTENT_THEME_MODE_KEY, "manual");
+-    ConfigService.setReaderConfig("backgroundColor", preset.backgroundColor);
+-    ConfigService.setReaderConfig("textColor", preset.textColor);
+-    this.props.handleBackgroundColor(preset.backgroundColor);
+-    const bgIndex = backgroundList
+-      .concat(ConfigService.getAllListConfig("themeColors"))
+-      .indexOf(preset.backgroundColor);
+-    const textIndex = textList
+-      .concat(ConfigService.getAllListConfig("themeColors"))
+-      .indexOf(preset.textColor);
+-    this.setState({
+-      currentBackgroundIndex: bgIndex,
+-      currentTextIndex: textIndex,
+-      currentPresetIndex: index,
+-      bgColorInput: normalizePickerColor(preset.backgroundColor, "#ffffff"),
+-      textColorInput: normalizePickerColor(preset.textColor, "#000000"),
+-    });
+-    this.props.renderBookFunc();
+-    this.props.onThemeChange?.();
+-  };
+-  handleFollowReaderOsTheme = () => {
+-    ConfigService.setReaderConfig(READER_CONTENT_THEME_MODE_KEY, "follow");
+-    this.syncReaderOsTheme(
+-      this.readerThemeMediaQuery?.matches ?? readReaderSystemPrefersDark(),
+-      true
+-    );
+-    this.props.onThemeChange?.();
+-  };
+-  render() {
+-    // Both groups use the same persisted colors, even after custom color changes.
+-    const contentThemeMode = readReaderContentThemeMode();
+-    const background = ConfigService.getReaderConfig("backgroundColor") || "rgba(255,255,255,1)";
+-    const foreground = ConfigService.getReaderConfig("textColor") || "rgba(0,0,0,1)";
+-    const renderPreset = (item, index: number) => (
+-      <button type="button" key={item.key} className="preset-theme-item"
+-        aria-label={this.props.t(item.title)}
+-        aria-pressed={contentThemeMode === "follow" ? false : item.backgroundColor === background && item.textColor === foreground}
+-        style={{ backgroundColor: item.backgroundColor, color: item.textColor, borderColor: item.textColor }}
+-        onClick={() => this.handleChoosePreset(item, index)}>
+-        <span className="preset-theme-text">{this.props.t(item.title)}</span>
+-      </button>
+-    );
+-    const renderBackgroundColorList = () => {
+-      return backgroundList
+-        .concat(ConfigService.getAllListConfig("themeColors"))
+-        .map((item, index) => {
+-          return (
+-            <li
+-              key={item + index}
+-              className={
+-                item === background
+-                  ? "active-color background-color-circle"
+-                  : "background-color-circle"
+-              }
+-              onClick={() => {
+-                this.handleChangeBgColor(item, index);
+-              }}
+-              style={{ backgroundColor: item }}
+-            >
+-              {index > 3 && (
+-                <span
+-                  className="icon-close theme-color-delete theme-color-delete-hover theme-color-delete-button"
+-                  onClick={(e) => {
+-                    e.stopPropagation();
+-                    ConfigService.deleteListConfig(item, "themeColors");
+-                    if (index === this.state.currentBackgroundIndex) {
+-                      this.handleChangeBgColor(backgroundList[0], 0);
+-                    } else {
+-                      this.forceUpdate();
+-                    }
+-                  }}
+-                ></span>
+-              )}
+-            </li>
+-          );
+-        });
+-    };
+-    const renderTextColorList = () => {
+-      return textList
+-        .concat(ConfigService.getAllListConfig("themeColors"))
+-        .map((item, index) => {
+-          return (
+-            <li
+-              key={item + index}
+-              className={
+-                item === foreground
+-                  ? "active-color background-color-circle"
+-                  : "background-color-circle"
+-              }
+-              onClick={() => {
+-                this.handleChooseTextColor(item);
+-              }}
+-              style={{ backgroundColor: item }}
+-            >
+-              {index > 3 && (
+-                <span
+-                  className="icon-close theme-color-delete theme-color-delete-hover"
+-                  onClick={(e) => {
+-                    e.stopPropagation();
+-                    ConfigService.deleteListConfig(item, "themeColors");
+-                    if (index === this.state.currentTextIndex) {
+-                      this.handleChooseTextColor(textList[0]);
+-                    } else {
+-                      this.forceUpdate();
+-                    }
+-                  }}
+-                ></span>
+-              )}
+-            </li>
+-          );
+-        });
+-    };
+-    return (
+-      <div className="background-color-setting">
+-        {this.props.section !== "presets" && <>
+-        <div
+-          className="background-color-text"
+-          style={{
+-            display: "flex",
+-            justifyContent: "flex-start",
+-            alignItems: "center",
+-          }}
+-        >
+-          <Trans>Background color</Trans>
+-          <span
+-            className="theme-color-clear-button"
+-            onClick={() => {
+-              ConfigService.setReaderConfig(READER_CONTENT_THEME_MODE_KEY, "manual");
+-              ConfigService.setReaderConfig("backgroundColor", "");
+-              this.props.handleBackgroundColor("");
+-              toast.success(this.props.t("Removal successful"));
+-              this.props.renderBookFunc();
+-              this.props.onThemeChange?.();
+-            }}
+-          >
+-            <Trans>Clear</Trans>{" "}
+-            <span className="icon-trash" style={{ fontSize: "13px" }}></span>
+-          </span>
+-        </div>
+-        <ul className="background-color-list">
+-          <li
+-            className="background-color-circle"
+-            onClick={() => {
+-              this.handleColorBgPicker(!this.state.isShowBgPicker);
+-            }}
+-          >
+-            <span
+-              className={this.state.isShowBgPicker ? "icon-check" : "icon-more"}
+-            ></span>
+-          </li>
+-
+-          {renderBackgroundColorList()}
+-        </ul>
+-        {this.state.isShowBgPicker && (
+-          <div style={{ margin: "10px 20px", marginLeft: "30px" }}>
+-            <HexColorPicker
+-              color={this.state.pendingBgColor}
+-              onChange={this.handlePreviewBgColor}
+-              style={{
+-                marginBottom: 10,
+-                animation: "fade-in 0.2s ease-in-out 0s 1",
+-              }}
+-            />
+-            <input
+-              className="color-input-box"
+-              value={this.state.bgColorInput}
+-              placeholder="#rrggbb / rgba(r,g,b,a)"
+-              onChange={(e) =>
+-                this.setState({ bgColorInput: e.target.value })
+-              }
+-              onKeyDown={(e) => {
+-                if (e.key === "Enter") {
+-                  const hex = parseColorInput(this.state.bgColorInput);
+-                  if (hex) this.handlePreviewBgColor(hex);
+-                }
+-              }}
+-              onBlur={() => {
+-                const hex = parseColorInput(this.state.bgColorInput);
+-                if (hex) this.handlePreviewBgColor(hex);
+-                else
+-                  this.setState({
+-                    bgColorInput: this.state.pendingBgColor,
+-                  });
+-              }}
+-            />
+-          </div>
+-        )}
+-        <div
+-          className="background-color-text"
+-          style={{
+-            display: "flex",
+-            justifyContent: "flex-start",
+-            alignItems: "center",
+-          }}
+-        >
+-          <Trans>Text color</Trans>
+-          <span
+-            className="theme-color-clear-button"
+-            onClick={() => {
+-              ConfigService.setReaderConfig(READER_CONTENT_THEME_MODE_KEY, "manual");
+-              ConfigService.setReaderConfig("textColor", "");
+-              toast.success(this.props.t("Removal successful"));
+-              this.props.renderBookFunc();
+-              this.props.onThemeChange?.();
+-            }}
+-          >
+-            <Trans>Clear</Trans>{" "}
+-            <span className="icon-trash" style={{ fontSize: "13px" }}></span>
+-          </span>
+-        </div>
+-        <ul className="background-color-list">
+-          <li
+-            className="background-color-circle"
+-            onClick={() => {
+-              this.handleColorTextPicker(!this.state.isShowTextPicker);
+-            }}
+-          >
+-            <span
+-              className={
+-                this.state.isShowTextPicker ? "icon-check" : "icon-more"
+-              }
+-            ></span>
+-          </li>
+-
+-          {renderTextColorList()}
+-        </ul>
+-        {this.state.isShowTextPicker && (
+-          <div style={{ margin: "10px 20px", marginLeft: "30px" }}>
+-            <HexColorPicker
+-              color={this.state.pendingTextColor}
+-              onChange={this.handlePreviewTextColor}
+-              style={{
+-                marginBottom: 10,
+-                animation: "fade-in 0.2s ease-in-out 0s 1",
+-              }}
+-            />
+-            <input
+-              className="color-input-box"
+-              value={this.state.textColorInput}
+-              placeholder="#rrggbb / rgba(r,g,b,a)"
+-              onChange={(e) =>
+-                this.setState({ textColorInput: e.target.value })
+-              }
+-              onKeyDown={(e) => {
+-                if (e.key === "Enter") {
+-                  const hex = parseColorInput(this.state.textColorInput);
+-                  if (hex) this.handlePreviewTextColor(hex);
+-                }
+-              }}
+-              onBlur={() => {
+-                const hex = parseColorInput(this.state.textColorInput);
+-                if (hex) this.handlePreviewTextColor(hex);
+-                else
+-                  this.setState({
+-                    textColorInput: this.state.pendingTextColor,
+-                  });
+-              }}
+-            />
+-          </div>
+-        )}
+-        </>}
+-        {this.props.section !== "colors" && <>
+-          <div className="background-color-text"><Trans>Theme</Trans></div>
+-          <button
+-            type="button"
+-            className="reader-follow-theme-control"
+-            aria-pressed={contentThemeMode === "follow"}
+-            onClick={this.handleFollowReaderOsTheme}
+-          >
+-            <span aria-hidden="true">◐</span>
+-            <span>跟随 Reader OS</span>
+-          </button>
+-          <div className="preset-theme-list reader-common-themes">
+-            {KookitConfig.PresetThemeList.map((item, index) =>
+-              ["light", "yellow", "green", "night"].includes(item.key) ? renderPreset(item, index) : null)}
+-          </div>
+-          <details className="reader-more-themes">
+-            <summary><Trans>More themes</Trans></summary>
+-            <div className="preset-theme-list">
+-              {KookitConfig.PresetThemeList.map((item, index) =>
+-                !["light", "yellow", "green", "night"].includes(item.key) ? renderPreset(item, index) : null)}
+-            </div>
+-          </details>
+-        </>}
+-      </div>
+-    );
+-  }
+-}
+-
+-export default ThemeList;
++// Keep the existing Redux/config entry and paper preference keys.
++export {PaperThemeSettings as default} from '../../../reader-ui/reader/PaperThemeSettings';
+diff --git a/src/containers/panels/settingPanel/component.tsx b/src/containers/panels/settingPanel/component.tsx
+index 81ed4dc..893c86d 100644
+--- a/src/containers/panels/settingPanel/component.tsx
++++ b/src/containers/panels/settingPanel/component.tsx
+@@ -1,122 +1,57 @@
+ import React from "react";
+-import "./settingPanel.css";
++import { AppearancePanel } from "../../../reader-ui/reader/AppearancePanel";
+ import ThemeList from "../../../components/readerSettings/themeList";
+ import SliderList from "../../../components/readerSettings/sliderList";
+ import DropdownList from "../../../components/readerSettings/dropdownList";
+ import ModeControl from "../../../components/readerSettings/modeControl";
+ import SettingSwitch from "../../../components/readerSettings/settingSwitch";
+ import { SettingPanelProps, SettingPanelState } from "./interface";
+-import { Trans } from "react-i18next";
+-import {
+-  ConfigService,
+-  KookitConfig,
+-} from "../../../assets/lib/kookit-extra-browser.min";
++import { ConfigService, KookitConfig } from "../../../assets/lib/kookit-extra-browser.min";
+ import { sliderConfigs } from "../../../constants/dropdownList";
+-import toast from "react-hot-toast";
+-
+-class SettingPanel extends React.Component<
+-  SettingPanelProps,
+-  SettingPanelState
+-> {
++class SettingPanel extends React.Component<SettingPanelProps, SettingPanelState> {
+   constructor(props: SettingPanelProps) {
+     super(props);
+     this.state = {
+-      isSettingLocked:
+-        ConfigService.getReaderConfig("isSettingLocked") === "yes"
+-          ? true
+-          : false,
++      isSettingLocked: ConfigService.getReaderConfig("isSettingLocked") === "yes" ? true : false,
+       isShowMenu: false,
+-      themeRevision: 0,
++      themeRevision: 0
+     };
+   }
+-
+   handleLock = () => {
+     this.props.handleSettingLock(!this.props.isSettingLocked);
+-    ConfigService.setReaderConfig(
+-      "isSettingLocked",
+-      !this.props.isSettingLocked ? "yes" : "no"
+-    );
++    ConfigService.setReaderConfig("isSettingLocked", !this.props.isSettingLocked ? "yes" : "no");
+     setTimeout(() => {
+       this.props.renderBookFunc();
+     }, 300);
+   };
+-
+-  handleClearAllStyle = () => {
+-    if (
+-      ConfigService.getAllListConfig("seperateStyleBooks").includes(
+-        this.props.currentBook.key
+-      )
+-    ) {
+-      ConfigService.deleteObjectConfig(
+-        this.props.currentBook.key,
+-        "seperateStyleConfig"
+-      );
++  handleClearAllStyle = async () => {
++    if (ConfigService.getAllListConfig("seperateStyleBooks").includes(this.props.currentBook.key)) {
++      ConfigService.deleteObjectConfig(this.props.currentBook.key, "seperateStyleConfig");
+     } else {
+-      const readerConfig = JSON.parse(
+-        localStorage.getItem("readerConfig") || "{}"
+-      );
+-      KookitConfig.StyleKeys.forEach((key) => delete readerConfig[key]);
++      const readerConfig = JSON.parse(localStorage.getItem("readerConfig") || "{}");
++      KookitConfig.StyleKeys.forEach(key => delete readerConfig[key]);
+       localStorage.setItem("readerConfig", JSON.stringify(readerConfig));
+     }
+-
+-    toast.success(this.props.t("Clear successful"));
+-    this.props.renderBookFunc();
++    await this.props.renderBookFunc();
++    this.setState(({
++      themeRevision
++    }) => ({
++      themeRevision: themeRevision + 1
++    }));
+   };
+-
+   render() {
+-    const isFixedPDF = this.props.currentBook.format === "PDF" &&
+-      !ConfigService.getAllListConfig("convertPDFBooks").includes(this.props.currentBook.key);
+-    const sliders = sliderConfigs.filter((item) => !isFixedPDF || item.isPDF);
++    const isFixedPDF = this.props.currentBook.format === "PDF" && !ConfigService.getAllListConfig("convertPDFBooks").includes(this.props.currentBook.key);
++    const sliders = sliderConfigs.filter(item => !isFixedPDF || item.isPDF);
+     const themeProps = {
+       revision: this.state.themeRevision,
+-      onThemeChange: () => this.setState(({ themeRevision }) => ({ themeRevision: themeRevision + 1 })),
++      onThemeChange: () => this.setState(({
++        themeRevision
++      }) => ({
++        themeRevision: themeRevision + 1
++      }))
+     };
+-    return (
+-      <div
+-        className="setting-panel-parent"
+-        style={{
+-          backgroundColor: this.props.isSettingLocked
+-            ? this.props.backgroundColor
+-            : "",
+-          color: this.props.isSettingLocked
+-            ? ConfigService.getReaderConfig("textColor")
+-            : "",
+-        }}
+-      >
+-        <div className="setting-panel-title">
+-          <Trans>Reading option</Trans>
+-        </div>
+-        <div className="setting-panel">
+-          <section className="reader-appearance-group" aria-label={this.props.t("Reading mode and theme")}>
+-            <h3><Trans>Reading mode and theme</Trans></h3>
+-            <ModeControl compact />
+-            <ThemeList section="presets" {...themeProps} />
+-          </section>
+-          <section className="reader-appearance-group" aria-label={this.props.t("Font and typography")}>
+-            <h3><Trans>Font and typography</Trans></h3>
+-            {sliders.filter((item) => ["fontSize", "scale"].includes(item.mode)).map((item) => (
+-              <SliderList key={item.mode} item={item} compact />
+-            ))}
+-            <DropdownList group="basic" />
+-            {isFixedPDF && <p className="reader-appearance-hint"><Trans>PDF uses its original typography</Trans></p>}
+-          </section>
+-          <details className="reader-appearance-group reader-appearance-advanced">
+-            <summary><Trans>Advanced settings</Trans></summary>
+-            <ThemeList section="colors" {...themeProps} />
+-            {sliders.filter((item) => !["fontSize", "scale"].includes(item.mode)).map((item) => (
+-              <SliderList key={item.mode} item={item} />
+-            ))}
+-            <DropdownList group="advanced" />
+-            <SettingSwitch />
+-            {this.props.advancedControls}
+-            <button type="button" className="reader-appearance-reset" onClick={this.handleClearAllStyle}>
+-              <Trans>Clear all style</Trans>
+-            </button>
+-          </details>
+-        </div>
+-      </div>
+-    );
++    const revision = this.state.themeRevision;
++    return <AppearancePanel reading={<><ModeControl key={`mode-${revision}`} compact /><ThemeList section="presets" {...themeProps} /></>} typography={<>{sliders.filter(item => ["fontSize", "scale"].includes(item.mode)).map(item => <SliderList key={`${revision}-${item.mode}`} item={item} compact />)}<DropdownList key={`basic-${revision}`} group="basic" />{isFixedPDF && <p>{this.props.t("PDF uses its original typography")}</p>}</>} advanced={<><ThemeList section="colors" {...themeProps} />{sliders.filter(item => !["fontSize", "scale"].includes(item.mode)).map(item => <SliderList key={`${revision}-${item.mode}`} item={item} />)}<DropdownList key={`advanced-${revision}`} group="advanced" /><SettingSwitch key={`switches-${revision}`} />{this.props.advancedControls}</>} onReset={this.handleClearAllStyle} />;
+   }
+ }
+-
+ export default SettingPanel;
+diff --git a/src/pages/reader/component.test.tsx b/src/pages/reader/component.test.tsx
+index 3ff406b..c082ac8 100644
+--- a/src/pages/reader/component.test.tsx
++++ b/src/pages/reader/component.test.tsx
+@@ -9,6 +9,8 @@ declare const describe: any;
+ declare const it: any;
+ declare const expect: any;
+ 
++jest.mock("../../reader-ui/overlays/Drawer",()=>({Drawer:({open,label,children}:any)=>open?<section role="dialog" aria-label={label} data-testid="reader-owned-drawer">{children}</section>:null}));
++jest.mock("../../reader-ui/reader/ReaderPaperThemeSync",()=>({ReaderPaperThemeSync:()=>null}));
+ jest.mock("../../reader-ui/primitives/Controls",()=>({Button:({children,variant,...props}:any)=><button {...props}>{children}</button>,Message:({children}:any)=><p role="alert">{children}</p>}));
+ jest.mock("./ReaderOverlayPortal", () => ({__esModule: true, default: ({children}: any) => children}));
+ jest.mock("../../assets/lib/kookit-extra-browser.min", () => ({
+@@ -427,7 +429,7 @@ describe("Reader panel visibility", () => {
+   it("uses drawer and sheet context presentation below desktop width", () => {
+     const originalWidth = window.innerWidth;
+     const reader = createReader();
+-    reader.handleReadingMenuItem("appearance");
++    reader.handleReadingMenuItem("contents");
+ 
+     Object.defineProperty(window, "innerWidth", { configurable: true, value: 1180 });
+     let dom = document.createElement("div");
+@@ -452,11 +454,11 @@ describe("Reader panel visibility", () => {
+     Object.defineProperty(window, "innerWidth", { configurable: true, value: originalWidth });
+   });
+ 
+-  it("keeps floating presentation scrim-free at desktop width", () => {
++  it("keeps remaining contents floating presentation scrim-free at desktop width", () => {
+     const originalWidth = window.innerWidth;
+     Object.defineProperty(window, "innerWidth", { configurable: true, value: 1600 });
+     const reader = createReader();
+-    reader.handleReadingMenuItem("appearance");
++    reader.handleReadingMenuItem("contents");
+     const dom = document.createElement("div");
+     dom.innerHTML = renderToStaticMarkup(<AppearanceProvider>{reader.render()}</AppearanceProvider>);
+ 
+@@ -470,6 +472,13 @@ describe("Reader panel visibility", () => {
+     Object.defineProperty(window, "innerWidth", { configurable: true, value: originalWidth });
+   });
+ 
++  it("uses the app-owned Drawer for appearance rather than the legacy portal shell",()=>{
++    const reader=createReader();reader.handleReadingMenuItem("appearance");
++    const dom=document.createElement("div");dom.innerHTML=renderToStaticMarkup(<AppearanceProvider>{reader.render()}</AppearanceProvider>);
++    expect(dom.querySelector('[data-testid="reader-owned-drawer"]')?.getAttribute('aria-label')).toBe('外观');
++    expect(dom.querySelector('.reader-center-context-panel--appearance')).toBeNull();
++    expect(dom.querySelector('.reader-center-context-scrim')).toBeNull();
++  });
+   it("closes drawer and sheet through one semantic path and restores trigger focus", () => {
+     const reader = createReader();
+     const trigger = document.createElement("button");
+@@ -494,7 +503,7 @@ describe("Reader panel visibility", () => {
+     expect(focus).toHaveBeenCalledTimes(1);
+   });
+ 
+-  it("passes the harmonized reading palette to the page card and stage", () => {
++  it("keeps the paper palette independent and assigns stage paint to app tokens", () => {
+     const reader = createReader({
+       backgroundColor: "rgba(197, 231, 207,1)",
+     });
+@@ -502,7 +511,7 @@ describe("Reader panel visibility", () => {
+     const style = rendered.props.style as Record<string, string>;
+ 
+     expect(style["--reader-center-page-background"]).toBe("#edf4ee");
+-    expect(style["--reader-center-stage-background"]).toBe("#e5ebe6");
++    expect(style["--reader-center-stage-background"]).toBe("var(--ui-canvas)");
+   });
+ 
+ });
+diff --git a/src/pages/reader/component.tsx b/src/pages/reader/component.tsx
+index d868939..36a2a1f 100644
+--- a/src/pages/reader/component.tsx
++++ b/src/pages/reader/component.tsx
+@@ -4,7 +4,9 @@ import { resolveReaderUiTheme, readSystemPrefersDark } from "../manager/readerUi
+ import { observeReaderUiTheme } from "../manager/readerUiTheme";
+ import React from "react";
+ import { ReaderChrome } from "../../reader-ui/reader/ReaderChrome";
++import { ReaderPaperThemeSync } from "../../reader-ui/reader/ReaderPaperThemeSync";
+ import { Dialog as ReaderTaskDialog } from "../../reader-ui/overlays/Dialog";
++import { Drawer as ReaderTaskDrawer } from "../../reader-ui/overlays/Drawer";
+ import { createReaderEngine } from "../../reader-ui/adapters/readerEngine";
+ import SettingPanel from "../../containers/panels/settingPanel";
+ import NavigationPanel from "../../containers/panels/navigationPanel";
+@@ -843,7 +845,7 @@ class Reader extends React.Component<ReaderProps, ReaderState> {
+       "--reader-center-page-top-inset": `${this.state.readerShellMetrics.pageTopInset}px`,
+       "--reader-center-page-bottom-inset": `${this.state.readerShellMetrics.pageBottomInset}px`,
+       "--reader-center-page-background": readerSurfaceTheme.pageBackground,
+-      "--reader-center-stage-background": readerSurfaceTheme.stageBackground,
++      "--reader-center-stage-background": "var(--ui-canvas)",
+       "--reader-center-stage-foreground":
+         readerChromeTheme === "dark" ? "#b1aaa1" : "#746d65",
+       "--reader-center-control-background":
+@@ -866,6 +868,7 @@ class Reader extends React.Component<ReaderProps, ReaderState> {
+       <div className="viewer" data-reader-ui-theme={readerChromeTheme} style={readerShellStyle}>
+         <Tooltip id="my-tooltip" style={{ zIndex: 25 }} />
+ 
++        <ReaderPaperThemeSync bookKey={this.props.currentBook.key} onBackground={this.props.handleBackgroundColor} onRender={this.props.renderBookFunc}/>
+         <ReaderChrome title={this.props.currentBook.name} chapter={chapterTitle}
+           percentage={this.props.percentage || 0} active={this.state.activeReadingMenuItem}
+           blocked={isReaderChromeBlocked} progressOpen={this.state.isProgressExpanded}
+@@ -892,6 +895,7 @@ class Reader extends React.Component<ReaderProps, ReaderState> {
+ 
+         {!isReaderChromeBlocked &&
+           this.state.activeReadingMenuItem &&
++          this.state.activeReadingMenuItem !== "appearance" &&
+           readerContextPresentation !== "floating" && (
+             <button
+               type="button"
+@@ -976,10 +980,13 @@ class Reader extends React.Component<ReaderProps, ReaderState> {
+           <span className="icon-grid panel-icon"></span>
+         </div>
+ 
++        {this.state.activeReadingMenuItem === "appearance" && !isReaderChromeBlocked && <ReaderTaskDrawer open label="外观" triggerRef={{current:this.readerContextTrigger}} onClose={this.closeReaderContextPanel}><SettingPanel advancedControls={null}/></ReaderTaskDrawer>}
++
+         <ReaderOverlayPortal theme={readerChromeTheme} style={readerShellStyle}>
+         {!isReaderChromeBlocked &&
+           this.state.activeReadingMenuItem &&
+-          this.state.activeReadingMenuItem !== "speech" && (
++          this.state.activeReadingMenuItem !== "speech" &&
++          this.state.activeReadingMenuItem !== "appearance" && (
+           <section
+             className={`reader-center-context-panel reader-center-context-panel--${this.state.activeReadingMenuItem}`}
+             data-reader-context-presentation={readerContextPresentation}
+diff --git a/src/reader-ui/adapters/paperThemeCommands.test.ts b/src/reader-ui/adapters/paperThemeCommands.test.ts
+new file mode 100644
+index 0000000..1871c67
+--- /dev/null
++++ b/src/reader-ui/adapters/paperThemeCommands.test.ts
+@@ -0,0 +1,76 @@
++import { applyPaperTheme, syncFollowPaperTheme } from './paperThemeCommands';
++declare const it: any, expect: any, jest: any;
++it('writes only paper keys and manual mode, preserves app appearance, rolls back partial failure', () => {
++  const values: any = {
++    appSkin: 'night',
++    readerCenterContentThemeMode: 'follow',
++    backgroundColor: '#fff',
++    textColor: '#000'
++  };
++  const store = {
++    getReaderConfig: (key: string) => values[key] || '',
++    setReaderConfig: jest.fn((key: string, value: string) => {
++      if (key === 'textColor' && value === '#bad') throw new Error('disk');
++      values[key] = value;
++    })
++  };
++  expect(() => applyPaperTheme(store, {
++    backgroundColor: '#123',
++    textColor: '#bad'
++  }, 'manual')).toThrow('disk');
++  expect(values).toEqual({
++    appSkin: 'night',
++    readerCenterContentThemeMode: 'follow',
++    backgroundColor: '#fff',
++    textColor: '#000'
++  });
++  applyPaperTheme(store, {
++    backgroundColor: '#def',
++    textColor: '#123'
++  }, 'manual');
++  expect(values.appSkin).toBe('night');
++  expect(values.readerCenterContentThemeMode).toBe('manual');
++});
++it('follows only explicit application mode and leaves manual paper untouched', () => {
++  const values: any = {
++      backgroundColor: '#fff',
++      textColor: '#111'
++    },
++    write = jest.fn((key: string, value: string) => {
++      values[key] = value;
++    }),
++    store = {
++      getReaderConfig: (key: string) => values[key] || '',
++      setReaderConfig: write
++    };
++  const presets = [{
++    key: 'light',
++    backgroundColor: '#fff',
++    textColor: '#111'
++  }, {
++    key: 'night',
++    backgroundColor: '#222',
++    textColor: '#eee'
++  }];
++  expect(syncFollowPaperTheme(store, {
++    mode: 'manual',
++    appearance: 'dark',
++    presets
++  })).toBeNull();
++  expect(write).not.toHaveBeenCalled();
++  expect(syncFollowPaperTheme(store, {
++    mode: 'follow',
++    appearance: 'dark',
++    presets
++  })).toEqual({
++    backgroundColor: '#222',
++    textColor: '#eee'
++  });
++  const count = write.mock.calls.length;
++  expect(syncFollowPaperTheme(store, {
++    mode: 'follow',
++    appearance: 'dark',
++    presets
++  })).toBeNull();
++  expect(write).toHaveBeenCalledTimes(count);
++});
+diff --git a/src/reader-ui/adapters/paperThemeCommands.ts b/src/reader-ui/adapters/paperThemeCommands.ts
+new file mode 100644
+index 0000000..ab51f84
+--- /dev/null
++++ b/src/reader-ui/adapters/paperThemeCommands.ts
+@@ -0,0 +1,33 @@
++import { saveSettings } from './settingsCommands';
++export function applyPaperTheme(store: Parameters<typeof saveSettings>[0], colors: {
++  backgroundColor?: string;
++  textColor?: string;
++}, mode: 'manual' | 'follow') {
++  saveSettings(store, {
++    readerCenterContentThemeMode: mode,
++    ...colors
++  });
++}
++export function syncFollowPaperTheme(store: Parameters<typeof saveSettings>[0], {
++  mode,
++  appearance,
++  presets
++}: {
++  mode: 'manual' | 'follow';
++  appearance: 'light' | 'dark';
++  presets: {
++    key: string;
++    backgroundColor: string;
++    textColor: string;
++  }[];
++}) {
++  if (mode !== 'follow') return null;
++  const preset = presets.find(item => item.key === (appearance === 'dark' ? 'night' : 'light'));
++  if (!preset || store.getReaderConfig('backgroundColor') === preset.backgroundColor && store.getReaderConfig('textColor') === preset.textColor) return null;
++  const colors = {
++    backgroundColor: preset.backgroundColor,
++    textColor: preset.textColor
++  };
++  applyPaperTheme(store, colors, 'follow');
++  return colors;
++}
+diff --git a/src/reader-ui/adapters/readerEngine.test.ts b/src/reader-ui/adapters/readerEngine.test.ts
+index 8057ba5..dc46eed 100644
+--- a/src/reader-ui/adapters/readerEngine.test.ts
++++ b/src/reader-ui/adapters/readerEngine.test.ts
+@@ -1,35 +1,91 @@
+ import { createReaderEngine, subscribeRendition } from './readerEngine';
+ declare const it: any, expect: any, jest: any;
+ it('delegates real navigation shapes, persists only after success, validates bounds and retries failures', async () => {
+-  const rendition = { prev: jest.fn(), next: jest.fn(), goToPercentage: jest.fn(), goToChapterIndex: jest.fn(), goToBookPage: jest.fn(), getPosition: jest.fn(() => ({ chapterHref: 'one', percentage: .2 })) };
+-  const save = jest.fn(), engine = createReaderEngine({ rendition, nativePages: false, chapterCount: 3, save });
+-  await engine.navigate({ kind: 'chapter', value: 2 });
++  const rendition = {
++    prev: jest.fn(),
++    next: jest.fn(),
++    goToPercentage: jest.fn(),
++    goToChapterIndex: jest.fn(),
++    goToBookPage: jest.fn(),
++    getPosition: jest.fn(() => ({
++      chapterHref: 'one',
++      percentage: .2
++    }))
++  };
++  const save = jest.fn(),
++    engine = createReaderEngine({
++      rendition,
++      nativePages: false,
++      chapterCount: 3,
++      save
++    });
++  await engine.navigate({
++    kind: 'chapter',
++    value: 2
++  });
+   expect(rendition.goToChapterIndex).toHaveBeenCalledWith(1);
+-  await engine.navigate({ kind: 'percentage', value: 25 });
++  await engine.navigate({
++    kind: 'percentage',
++    value: 25
++  });
+   expect(rendition.goToPercentage).toHaveBeenCalledWith(.25);
+-  await expect(engine.navigate({ kind: 'chapter', value: 4 })).rejects.toThrow('章节');
++  await expect(engine.navigate({
++    kind: 'chapter',
++    value: 4
++  })).rejects.toThrow('章节');
+   expect(save).toHaveBeenCalledTimes(2);
+   rendition.next.mockRejectedValueOnce(new Error('navigation failed'));
+   await expect(engine.next()).rejects.toThrow('navigation failed');
+   expect(save).toHaveBeenCalledTimes(2);
+-  await engine.next(); expect(save).toHaveBeenCalledTimes(3);
++  await engine.next();
++  expect(save).toHaveBeenCalledTimes(3);
+ });
+ it('uses native PDF page navigation and suppresses concurrent commands without wedging after failure', async () => {
+   let finish: any;
+-  const rendition = { goToPage: jest.fn(() => new Promise(resolve => { finish = resolve; })), getPosition: () => ({ page: 4 }) };
+-  const engine = createReaderEngine({ rendition, nativePages: true, chapterCount: 0, save: jest.fn() });
+-  const pending = engine.navigate({ kind: 'page', value: 4 });
+-  await expect(engine.navigate({ kind: 'page', value: 5 })).rejects.toThrow('正在');
+-  finish(); await pending;
++  const rendition = {
++    goToPage: jest.fn(() => new Promise(resolve => {
++      finish = resolve;
++    })),
++    getPosition: () => ({
++      page: 4
++    })
++  };
++  const engine = createReaderEngine({
++    rendition,
++    nativePages: true,
++    chapterCount: 0,
++    save: jest.fn()
++  });
++  const pending = engine.navigate({
++    kind: 'page',
++    value: 4
++  });
++  await expect(engine.navigate({
++    kind: 'page',
++    value: 5
++  })).rejects.toThrow('正在');
++  finish();
++  await pending;
+   expect(rendition.goToPage).toHaveBeenCalledTimes(1);
+ });
+ it('unsubscribes only its own callbacks, is idempotent and can reopen without duplicating listeners', () => {
+-  const other = jest.fn(), callback = jest.fn();
+-  const rendition: any = { callbacks: { base: { rendered: [other] } }, on: (name: string, fn: any) => rendition.callbacks.base[name].push(fn) };
++  const other = jest.fn(),
++    callback = jest.fn();
++  const rendition: any = {
++    callbacks: {
++      base: {
++        rendered: [other]
++      }
++    },
++    on: (name: string, fn: any) => rendition.callbacks.base[name].push(fn)
++  };
+   const close = subscribeRendition(rendition, ['rendered'], callback);
+   rendition.callbacks.base.rendered.forEach((fn: any) => fn());
+   expect(callback).toHaveBeenCalledTimes(1);
+-  close(); close(); expect(rendition.callbacks.base.rendered).toEqual([other]);
++  close();
++  close();
++  expect(rendition.callbacks.base.rendered).toEqual([other]);
+   const reopen = subscribeRendition(rendition, ['rendered'], callback);
+-  expect(rendition.callbacks.base.rendered).toHaveLength(2); reopen();
++  expect(rendition.callbacks.base.rendered).toHaveLength(2);
++  reopen();
+ });
+diff --git a/src/reader-ui/adapters/readerEngine.ts b/src/reader-ui/adapters/readerEngine.ts
+index b25b362..f5b01e1 100644
+--- a/src/reader-ui/adapters/readerEngine.ts
++++ b/src/reader-ui/adapters/readerEngine.ts
+@@ -1,20 +1,40 @@
+-import {jumpToReaderPage} from '../../utils/reader/bookPageProgress';
+-export type ReaderLocationTarget = {kind: 'page' | 'chapter' | 'percentage'; value: number};
++import { jumpToReaderPage } from '../../utils/reader/bookPageProgress';
++export type ReaderLocationTarget = {
++  kind: 'page' | 'chapter' | 'percentage';
++  value: number;
++};
+ /** UI boundary only: all document navigation remains in the current rendition. */
+-export function createReaderEngine({rendition, nativePages, chapterCount, save}: {rendition: any; nativePages: boolean; chapterCount: number; save: (position: any) => void}) {
++export function createReaderEngine({
++  rendition,
++  nativePages,
++  chapterCount,
++  save
++}: {
++  rendition: any;
++  nativePages: boolean;
++  chapterCount: number;
++  save: (position: any) => void;
++}) {
+   let busy = false;
+   const run = async (command: () => unknown) => {
+     if (busy) throw new Error('正在定位，请稍候');
+     if (!rendition) throw new Error('正文尚未准备好');
+     busy = true;
+-    try { await command(); save(rendition.getPosition()); }
+-    finally { busy = false; }
++    try {
++      await command();
++      save(rendition.getPosition());
++    } finally {
++      busy = false;
++    }
+   };
+   return {
+     getLocation: () => rendition?.getPosition?.(),
+     next: () => run(() => rendition.next()),
+     previous: () => run(() => rendition.prev()),
+-    navigate: ({kind, value}: ReaderLocationTarget) => run(() => {
++    navigate: ({
++      kind,
++      value
++    }: ReaderLocationTarget) => run(() => {
+       if (!Number.isFinite(value)) throw new Error('请输入有效位置');
+       if (kind === 'percentage') {
+         if (value < 0 || value > 100) throw new Error('阅读进度应在 0–100 之间');
+@@ -26,7 +46,7 @@ export function createReaderEngine({rendition, nativePages, chapterCount, save}:
+         return rendition.goToChapterIndex(value - 1);
+       }
+       return jumpToReaderPage(rendition, value, nativePages);
+-    }),
++    })
+   };
+ }
+ /** Current Kookit exposes callbacks.base; never clear callbacks owned by another consumer. */
+diff --git a/src/reader-ui/reader/AppearancePanel.module.css b/src/reader-ui/reader/AppearancePanel.module.css
+new file mode 100644
+index 0000000..8254352
+--- /dev/null
++++ b/src/reader-ui/reader/AppearancePanel.module.css
+@@ -0,0 +1,16 @@
++.appearance { min-width:0; display:grid; gap:24px; }
++.group { display:grid; gap:16px; min-width:0; padding-bottom:20px; border-bottom:1px solid var(--ui-border-subtle); }
++.group h3 { margin:0; font-size:14px; color:var(--ui-secondary); font-weight:600; }
++.numeric { display:grid; gap:10px; min-width:0; }
++.numericHeading { display:flex; align-items:baseline; justify-content:space-between; gap:12px; }
++.numericHeading output { color:var(--ui-secondary); font-variant-numeric:tabular-nums; }
++.exact { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:10px; align-items:end; }
++.fields { display:grid; gap:18px; min-width:0; }
++.presets { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
++.preset { min-height:44px; }
++.paperSample { display:inline-flex; align-items:center; justify-content:center; width:30px; height:30px; border:1px solid var(--ui-border-subtle); border-radius:5px; flex-shrink:0; font-family:Georgia,serif; }
++.colors { display:flex; flex-wrap:wrap; gap:8px; }
++.colorChoice { display:flex; align-items:center; gap:2px; }
++.swatch { width:20px; height:20px; border:1px solid var(--ui-border-subtle); border-radius:50%; flex-shrink:0; }
++.customColor { min-width:0; }
++.customColor > summary { margin-bottom:12px; cursor:pointer; }
+diff --git a/src/reader-ui/reader/AppearancePanel.tsx b/src/reader-ui/reader/AppearancePanel.tsx
+new file mode 100644
+index 0000000..3b26379
+--- /dev/null
++++ b/src/reader-ui/reader/AppearancePanel.tsx
+@@ -0,0 +1,41 @@
++import React from 'react';
++import { Tabs } from '@flowstack-ui/brick';
++import { Button, Message } from '../primitives/Controls';
++import { AppAppearanceControl } from '../settings/AppAppearanceControl';
++import css from './AppearancePanel.module.css';
++export function AppearancePanel({
++  reading,
++  typography,
++  advanced,
++  onReset
++}: {
++  reading: React.ReactNode;
++  typography: React.ReactNode;
++  advanced: React.ReactNode;
++  onReset: () => Promise<unknown>;
++}) {
++  const [busy, setBusy] = React.useState(false),
++    [error, setError] = React.useState(''),
++    [status, setStatus] = React.useState(''),
++    active = React.useRef(true);
++  React.useEffect(() => {
++    active.current = true;
++    return () => {
++      active.current = false;
++    };
++  }, []);
++  return <div className={css.appearance}><Tabs.Root defaultValue="reading"><Tabs.List aria-label="外观设置"><Tabs.Trigger value="reading">阅读与排版</Tabs.Trigger><Tabs.Trigger value="advanced">高级</Tabs.Trigger></Tabs.List><Tabs.Content value="reading" keepMounted inset="none"><div className={css.fields}><section className={css.group}><h3>界面主题</h3><AppAppearanceControl /></section><section className={css.group}><h3>阅读方式与纸张</h3>{reading}</section><section className={css.group}><h3>字体与排版</h3>{typography}</section></div></Tabs.Content><Tabs.Content value="advanced" keepMounted inset="none"><div className={css.fields}>{advanced}<Button disabled={busy} onClick={async () => {
++            if (busy) return;
++            setBusy(true);
++            setError('');
++            setStatus('');
++            try {
++              await onReset();
++              if (active.current) setStatus('已恢复默认排版');
++            } catch (reason) {
++              if (active.current) setError(reason instanceof Error ? reason.message : '恢复失败，请重试');
++            } finally {
++              if (active.current) setBusy(false);
++            }
++          }}>{busy ? '正在恢复…' : '恢复默认排版'}</Button>{error && <Message error>{error}</Message>}{status && <Message>{status}</Message>}</div></Tabs.Content></Tabs.Root></div>;
++}
+diff --git a/src/reader-ui/reader/NumericPreference.test.tsx b/src/reader-ui/reader/NumericPreference.test.tsx
+new file mode 100644
+index 0000000..ba9e9c0
+--- /dev/null
++++ b/src/reader-ui/reader/NumericPreference.test.tsx
+@@ -0,0 +1,75 @@
++import React, { act } from 'react';
++import { createRoot } from 'react-dom/client';
++import { Simulate } from 'react-dom/test-utils';
++import { NumericPreference } from './NumericPreference';
++declare const it: any, jest: any, expect: any;
++(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
++jest.mock('../primitives/Controls', () => ({
++  Button: ({
++    children,
++    ...props
++  }: any) => <button {...props}>{children}</button>,
++  Field: ({
++    label,
++    children
++  }: any) => <label>{label}{children}</label>,
++  Message: ({
++    children
++  }: any) => <p role="alert">{children}</p>
++}));
++jest.mock('@flowstack-ui/brick', () => {
++  const React = require('react'),
++    Context = React.createContext({
++      value: 0,
++      onValueChange: () => {}
++    });
++  return {
++    Slider: {
++      Root: ({
++        children
++      }: any) => <div>{children}</div>,
++      Track: ({
++        children
++      }: any) => <div>{children}</div>,
++      Range: () => null,
++      Thumb: () => null
++    },
++    NumberInput: {
++      Root: ({
++        value,
++        onValueChange,
++        children
++      }: any) => <Context.Provider value={{
++        value,
++        onValueChange
++      }}>{children}</Context.Provider>,
++      Input: () => {
++        const ctx = React.useContext(Context);
++        return <input value={ctx.value ?? ''} onChange={e => ctx.onValueChange(e.target.value === '' ? null : Number(e.target.value))} />;
++      },
++      Increment: () => null,
++      Decrement: () => null
++    }
++  };
++});
++it('keeps exact numeric drafts until explicit apply and retains them after failure', async () => {
++  const el = document.createElement('div');
++  document.body.append(el);
++  const root = createRoot(el),
++    commit = jest.fn().mockRejectedValueOnce(new Error('保存失败')).mockResolvedValue(undefined);
++  await act(async () => root.render(<NumericPreference label="字号" value={18} min={13} max={40} step={1} onCommit={commit} />));
++  const input = el.querySelector('input')!;
++  await act(async () => Simulate.change(input, ({
++    target: {
++      value: '26'
++    }
++  } as any)));
++  expect(commit).not.toHaveBeenCalled();
++  await act(async () => Simulate.submit(el.querySelector('form')!));
++  expect(el.textContent).toContain('保存失败');
++  expect(input.value).toBe('26');
++  await act(async () => Simulate.submit(el.querySelector('form')!));
++  expect(commit).toHaveBeenLastCalledWith(26);
++  await act(async () => root.unmount());
++  el.remove();
++});
+diff --git a/src/reader-ui/reader/NumericPreference.tsx b/src/reader-ui/reader/NumericPreference.tsx
+new file mode 100644
+index 0000000..a953f80
+--- /dev/null
++++ b/src/reader-ui/reader/NumericPreference.tsx
+@@ -0,0 +1,66 @@
++import React from 'react';
++import { NumberInput, Slider } from '@flowstack-ui/brick';
++import { Button, Field, Message } from '../primitives/Controls';
++import css from './AppearancePanel.module.css';
++export function NumericPreference({
++  label,
++  value,
++  min,
++  max,
++  step,
++  compact = false,
++  onCommit
++}: {
++  label: string;
++  value: number;
++  min: number;
++  max: number;
++  step: number;
++  compact?: boolean;
++  onCommit: (value: number) => void | Promise<unknown>;
++}) {
++  const [draft, setDraft] = React.useState<number | null>(value),
++    [busy, setBusy] = React.useState(false),
++    [error, setError] = React.useState('');
++  const mounted = React.useRef(true),
++    inFlight = React.useRef(false);
++  React.useEffect(() => {
++    mounted.current = true;
++    return () => {
++      mounted.current = false;
++    };
++  }, []);
++  React.useEffect(() => {
++    setDraft(value);
++  }, [value]);
++  const commit = async (next: number | null) => {
++    if (inFlight.current) return;
++    if (next === null || !Number.isFinite(next)) {
++      setError('请输入有效数值');
++      return;
++    }
++    const normalized = Math.round(Math.min(max, Math.max(min, next)) * 1000) / 1000;
++    const origin = (document.activeElement as HTMLElement | null);
++    inFlight.current = true;
++    setBusy(true);
++    setError('');
++    try {
++      await onCommit(normalized);
++      if (mounted.current) setDraft(normalized);
++    } catch (reason) {
++      if (mounted.current) setError(reason instanceof Error ? reason.message : '设置保存失败，请重试');
++    } finally {
++      inFlight.current = false;
++      if (mounted.current) {
++        setBusy(false);
++        if (document.activeElement === document.body && origin?.isConnected) origin.focus();
++      }
++    }
++  };
++  return <div className={css.numeric}><div className={css.numericHeading}><span>{label}</span><output>{draft ?? '—'}</output></div><Slider.Root value={[draft ?? value]} min={min} max={max} step={step} readOnly={busy} onValueChange={values => setDraft(values[0])} onValueCommit={values => {
++      void commit(values[0]);
++    }}><Slider.Track><Slider.Range /></Slider.Track><Slider.Thumb index={0} aria-label={label} /></Slider.Root>{!compact && <form className={css.exact} onSubmit={event => {
++      event.preventDefault();
++      void commit(draft);
++    }}><Field label={`${label}精确值`}><NumberInput.Root value={draft} min={min} max={max} step={step} clampOnBlur readOnly={busy} onValueChange={setDraft}><NumberInput.Input /><NumberInput.Decrement aria-label={`减少${label}`} /><NumberInput.Increment aria-label={`增加${label}`} /></NumberInput.Root></Field><Button type="submit" aria-disabled={busy}>{busy ? '应用中…' : '应用'}</Button></form>}{error && <Message error>{error}</Message>}</div>;
++}
+diff --git a/src/reader-ui/reader/PaperThemeSettings.test.tsx b/src/reader-ui/reader/PaperThemeSettings.test.tsx
+new file mode 100644
+index 0000000..9d0bf68
+--- /dev/null
++++ b/src/reader-ui/reader/PaperThemeSettings.test.tsx
+@@ -0,0 +1,90 @@
++import React, { act } from 'react';
++import { createRoot } from 'react-dom/client';
++import { PaperThemeSettings } from './PaperThemeSettings';
++declare const it: any, expect: any, jest: any;
++(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
++let mockMode = 'dark';
++const mockConfig: any = {
++    readerCenterContentThemeMode: 'manual',
++    backgroundColor: '#fff',
++    textColor: '#111'
++  },
++  mockWrite = jest.fn((key: string, value: string) => {
++    mockConfig[key] = value;
++  });
++jest.mock('../theme/AppearanceProvider', () => ({
++  useAppearance: () => ({
++    mode: mockMode
++  })
++}));
++jest.mock('../../assets/lib/kookit-extra-browser.min', () => ({
++  ConfigService: {
++    getReaderConfig: (key: string) => mockConfig[key] || '',
++    setReaderConfig: (...args: any[]) => mockWrite(...args),
++    getAllListConfig: () => []
++  },
++  KookitConfig: {
++    PresetThemeList: [{
++      key: 'light',
++      title: '白天',
++      backgroundColor: '#fff',
++      textColor: '#111'
++    }, {
++      key: 'night',
++      title: '黑夜',
++      backgroundColor: '#222',
++      textColor: '#eee'
++    }]
++  }
++}));
++jest.mock('../../utils/reader/readerCenterThemeFollow', () => ({
++  readReaderContentThemeMode: () => mockConfig.readerCenterContentThemeMode
++}));
++jest.mock('../../utils/common', () => ({
++  normalizePickerColor: (value: string) => value
++}));
++jest.mock('../primitives/Controls', () => ({
++  Button: ({
++    children,
++    variant,
++    ...props
++  }: any) => <button {...props}>{children}</button>,
++  Message: ({
++    children
++  }: any) => <p>{children}</p>
++}));
++it('changes manual paper only on explicit selection; follow responds to app mode, not host mode', async () => {
++  mockWrite.mockImplementation((key: string, value: string) => {
++    mockConfig[key] = value;
++  });
++  const el = document.createElement('div');
++  document.body.append(el);
++  const root = createRoot(el),
++    render = jest.fn(),
++    props: any = {
++      section: 'presets',
++      t: (v: string) => v,
++      renderBookFunc: render,
++      handleBackgroundColor: jest.fn()
++    };
++  await act(async () => root.render(<PaperThemeSettings {...props} />));
++  expect(mockWrite).not.toHaveBeenCalled();
++  mockMode = 'light';
++  await act(async () => root.render(<PaperThemeSettings {...props} revision={1} />));
++  expect(mockWrite).not.toHaveBeenCalled();
++  await act(async () => Array.from(el.querySelectorAll('button')).find(button => button.textContent === '跟随 Reader OS 主题')!.click());
++  expect(mockConfig.readerCenterContentThemeMode).toBe('follow');
++  mockMode = 'dark';
++  await act(async () => root.render(<PaperThemeSettings {...props} revision={2} />));
++  expect(mockConfig.backgroundColor).toBe('#222');
++  await act(async () => Array.from(el.querySelectorAll('button')).find(button => button.textContent?.endsWith('白天'))!.click());
++  expect(mockConfig.readerCenterContentThemeMode).toBe('manual');
++  const count = mockWrite.mock.calls.length;
++  mockMode = 'light';
++  await act(async () => root.render(<PaperThemeSettings {...props} revision={3} />));
++  expect(mockWrite).toHaveBeenCalledTimes(count);
++  expect(mockConfig.backgroundColor).toBe('#fff');
++  expect(mockWrite.mock.calls.some(([key]: string[]) => key === 'appSkin')).toBe(false);
++  await act(async () => root.unmount());
++  el.remove();
++});
+diff --git a/src/reader-ui/reader/PaperThemeSettings.tsx b/src/reader-ui/reader/PaperThemeSettings.tsx
+new file mode 100644
+index 0000000..187a64a
+--- /dev/null
++++ b/src/reader-ui/reader/PaperThemeSettings.tsx
+@@ -0,0 +1,105 @@
++import React from 'react';
++import { ColorPicker } from '@flowstack-ui/brick';
++import { ConfigService, KookitConfig } from '../../assets/lib/kookit-extra-browser.min';
++import { backgroundList, textList } from '../../constants/themeList';
++import type { ThemeListProps } from '../../components/readerSettings/themeList/interface';
++import { readReaderContentThemeMode } from '../../utils/reader/readerCenterThemeFollow';
++import { normalizePickerColor } from '../../utils/common';
++import { applyPaperTheme } from '../adapters/paperThemeCommands';
++import { useAppearance } from '../theme/AppearanceProvider';
++import { Button, Message } from '../primitives/Controls';
++import css from './AppearancePanel.module.css';
++function CustomPaperColor({
++  label,
++  value,
++  onApply
++}: {
++  label: string;
++  value: string;
++  onApply: (value: string) => void;
++}) {
++  const [draft, setDraft] = React.useState(value);
++  React.useEffect(() => {
++    setDraft(value);
++  }, [value]);
++  return <details className={css.customColor}><summary>{`自定义${label}`}</summary><ColorPicker.Root inline value={draft} size="md" onValueChange={details => setDraft(details.value.toString('rgba'))}><ColorPicker.Label>{label}</ColorPicker.Label><ColorPicker.Control layout="integrated"><ColorPicker.ValueSwatch /><ColorPicker.Input aria-label={`${label}颜色值`} /></ColorPicker.Control><ColorPicker.Content><ColorPicker.Area><ColorPicker.AreaBackground /><ColorPicker.AreaThumb /></ColorPicker.Area><ColorPicker.ChannelSlider channel="hue"><ColorPicker.ChannelSliderLabel>色相</ColorPicker.ChannelSliderLabel><ColorPicker.ChannelSliderTrack /><ColorPicker.ChannelSliderThumb /></ColorPicker.ChannelSlider><ColorPicker.ChannelSlider channel="alpha"><ColorPicker.ChannelSliderLabel>透明度</ColorPicker.ChannelSliderLabel><ColorPicker.TransparencyGrid /><ColorPicker.ChannelSliderTrack /><ColorPicker.ChannelSliderThumb /></ColorPicker.ChannelSlider></ColorPicker.Content></ColorPicker.Root><Button onClick={() => onApply(draft)}>应用{label}</Button></details>;
++}
++export function PaperThemeSettings(props: ThemeListProps) {
++  const appearance = useAppearance(),
++    [, refresh] = React.useReducer(n => n + 1, 0),
++    [error, setError] = React.useState('');
++  const latest = React.useRef(props);
++  latest.current = props;
++  const mode = readReaderContentThemeMode();
++  const background = ConfigService.getReaderConfig('backgroundColor') || 'rgba(255,255,255,1)',
++    foreground = ConfigService.getReaderConfig('textColor') || 'rgba(0,0,0,1)';
++  const update = (colors: {
++    backgroundColor?: string;
++    textColor?: string;
++  }, nextMode: 'manual' | 'follow' = 'manual') => {
++    setError('');
++    try {
++      applyPaperTheme(ConfigService, colors, nextMode);
++      if (colors.backgroundColor !== undefined) latest.current.handleBackgroundColor(colors.backgroundColor);
++      latest.current.renderBookFunc();
++      refresh();
++      latest.current.onThemeChange?.();
++      return true;
++    } catch (reason) {
++      setError(reason instanceof Error ? reason.message : '纸张设置保存失败，请重试');
++      return false;
++    }
++  };
++  React.useEffect(() => {
++    if (props.section === 'colors' || mode !== 'follow') return;
++    const preset = KookitConfig.PresetThemeList.find(item => item.key === (appearance.mode === 'dark' ? 'night' : 'light'));
++    if (!preset) return;
++    if (ConfigService.getReaderConfig('backgroundColor') !== preset.backgroundColor || ConfigService.getReaderConfig('textColor') !== preset.textColor) update({
++      backgroundColor: preset.backgroundColor,
++      textColor: preset.textColor
++    }, 'follow');
++    // Only the preset owner follows the explicit app choice. Manual paper never changes here.
++    // eslint-disable-next-line react-hooks/exhaustive-deps
++  }, [appearance.mode, props.section, mode]);
++  const renderPreset = (preset: any) => <Button key={preset.key} className={css.preset} aria-pressed={mode === 'manual' && background === preset.backgroundColor && foreground === preset.textColor} onClick={() => update({
++    backgroundColor: preset.backgroundColor,
++    textColor: preset.textColor
++  })}><span className={css.paperSample} style={{
++      background: preset.backgroundColor,
++      color: preset.textColor
++    }}>Aa</span>{props.t(preset.title)}</Button>;
++  const renderColors = (kind: 'backgroundColor' | 'textColor', label: string, base: string[], current: string) => {
++    const custom = ConfigService.getAllListConfig('themeColors') || [],
++      colors = (Array.from(new Set([...base, ...custom])) as string[]);
++    const apply = (value: string) => {
++      if (!update({
++        [kind]: value
++      })) return;
++      try {
++        if (!custom.includes(value) && !base.includes(value)) ConfigService.setListConfig(value, 'themeColors');
++      } catch {
++        setError('颜色已应用，但保存到自定义色板失败。');
++      }
++    };
++    return <section className={css.group}><h3>{label}</h3><div className={css.colors}>{colors.map((color, index) => <div className={css.colorChoice} key={color}><Button aria-label={`${label} ${index + 1}：${color}`} aria-pressed={current === color} onClick={() => update({
++            [kind]: color
++          })}><span className={css.swatch} style={{
++              background: color
++            }} />{current === color ? '✓' : index + 1}</Button>{custom.includes(color) && <Button variant="ghost" aria-label={`移除自定义颜色 ${color}`} onClick={() => {
++            ConfigService.deleteListConfig(color, 'themeColors');
++            if (current === color) update({
++              [kind]: base[0]
++            });else refresh();
++          }}>移除</Button>}</div>)}</div><CustomPaperColor label={label} value={normalizePickerColor(current, kind === 'backgroundColor' ? '#ffffff' : '#000000')} onApply={apply} /><Button variant="ghost" onClick={() => update({
++        [kind]: ''
++      })}>清除{label}</Button></section>;
++  };
++  const common = ['light', 'yellow', 'green', 'night'];
++  return <div className={css.fields}>{error && <Message error>{error}</Message>}{props.section !== 'colors' && <><Button aria-pressed={mode === 'follow'} onClick={() => {
++        const preset = KookitConfig.PresetThemeList.find(item => item.key === (appearance.mode === 'dark' ? 'night' : 'light'));
++        if (preset) update({
++          backgroundColor: preset.backgroundColor,
++          textColor: preset.textColor
++        }, 'follow');
++      }}>跟随 Reader OS 主题</Button><div className={css.presets}>{KookitConfig.PresetThemeList.filter(item => common.includes(item.key)).map(renderPreset)}</div><details><summary>更多纸张主题</summary><div className={css.presets}>{KookitConfig.PresetThemeList.filter(item => !common.includes(item.key)).map(renderPreset)}</div></details></>}{props.section !== 'presets' && <>{renderColors('backgroundColor', '纸张背景', backgroundList, background)}{renderColors('textColor', '正文文字', textList, foreground)}</>}</div>;
++}
+diff --git a/src/reader-ui/reader/PreferenceSelect.tsx b/src/reader-ui/reader/PreferenceSelect.tsx
+new file mode 100644
+index 0000000..2c6d149
+--- /dev/null
++++ b/src/reader-ui/reader/PreferenceSelect.tsx
+@@ -0,0 +1,44 @@
++import React from 'react';
++import { Message, Select } from '../primitives/Controls';
++export function PreferenceSelect({
++  label,
++  value,
++  options,
++  onChange
++}: {
++  label: string;
++  value: string;
++  options: {
++    value: string;
++    label: string;
++  }[];
++  onChange: (value: string) => void | Promise<unknown>;
++}) {
++  const [error, setError] = React.useState(''),
++    [busy, setBusy] = React.useState(false),
++    inFlight = React.useRef(false),
++    mounted = React.useRef(true);
++  React.useEffect(() => {
++    mounted.current = true;
++    return () => {
++      mounted.current = false;
++    };
++  }, []);
++  return <div><Select label={label} value={value} options={options.some(item => item.value === value) ? options : [{
++      value,
++      label: value || '默认'
++    }, ...options]} onChange={async next => {
++      if (inFlight.current) return;
++      inFlight.current = true;
++      setBusy(true);
++      setError('');
++      try {
++        await onChange(next);
++      } catch (reason) {
++        if (mounted.current) setError(reason instanceof Error ? reason.message : '设置应用失败，请重试');
++      } finally {
++        inFlight.current = false;
++        if (mounted.current) setBusy(false);
++      }
++    }} />{busy && <Message>正在应用…</Message>}{error && <Message error>{error}</Message>}</div>;
++}
+diff --git a/src/reader-ui/reader/ProgressPanel.test.tsx b/src/reader-ui/reader/ProgressPanel.test.tsx
+index a163c0f..ba53217 100644
+--- a/src/reader-ui/reader/ProgressPanel.test.tsx
++++ b/src/reader-ui/reader/ProgressPanel.test.tsx
+@@ -1,22 +1,97 @@
+-import React, {act} from 'react';
+-import {createRoot} from 'react-dom/client';
+-import {Simulate} from 'react-dom/test-utils';
+-import {ProgressPanel} from './ProgressPanel';
++import React, { act } from 'react';
++import { createRoot } from 'react-dom/client';
++import { Simulate } from 'react-dom/test-utils';
++import { ProgressPanel } from './ProgressPanel';
+ declare const it: any, expect: any, jest: any;
+ (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
+-jest.mock('../primitives/Controls', () => ({Button: ({children,...props}: any) => <button {...props}>{children}</button>, Input: (props: any) => <input {...props}/>, Field: ({label,children}: any) => <label>{label}{children}</label>, Message: ({children}: any) => <p role="alert">{children}</p>}));
+-jest.mock('@flowstack-ui/brick', () => ({Slider:{Root:({children}:any)=><div>{children}</div>,Track:({children}:any)=><div>{children}</div>,Range:()=>null,Thumb:()=>null}}));
++jest.mock('../primitives/Controls', () => ({
++  Button: ({
++    children,
++    ...props
++  }: any) => <button {...props}>{children}</button>,
++  Input: (props: any) => <input {...props} />,
++  Field: ({
++    label,
++    children
++  }: any) => <label>{label}{children}</label>,
++  Message: ({
++    children
++  }: any) => <p role="alert">{children}</p>
++}));
++jest.mock('@flowstack-ui/brick', () => ({
++  Slider: {
++    Root: ({
++      children
++    }: any) => <div>{children}</div>,
++    Track: ({
++      children
++    }: any) => <div>{children}</div>,
++    Range: () => null,
++    Thumb: () => null
++  }
++}));
+ it('requires explicit jump, validates input and retains failed target for retry', async () => {
+-  const el = document.createElement('div'); document.body.append(el); const root = createRoot(el), jump = jest.fn().mockRejectedValueOnce(new Error('定位失败')).mockResolvedValue(undefined);
+-  await act(async()=>root.render(<ProgressPanel percentage={20} chapter={1} chapterCount={3} currentPage={2} totalPage={9} pageReady onNavigate={jump}/>));
+-  const input = el.querySelector('input[aria-label="跳转到页码"]') as HTMLInputElement;
+-  await act(async()=>{Simulate.change(input,{target:{value:'4'}} as any); Simulate.blur(input);});
++  const el = document.createElement('div');
++  document.body.append(el);
++  const root = createRoot(el),
++    jump = jest.fn().mockRejectedValueOnce(new Error('定位失败')).mockResolvedValue(undefined);
++  await act(async () => root.render(<ProgressPanel percentage={20} chapter={1} chapterCount={3} currentPage={2} totalPage={9} pageReady onNavigate={jump} />));
++  const input = (el.querySelector('input[aria-label="跳转到页码"]') as HTMLInputElement);
++  await act(async () => {
++    Simulate.change(input, ({
++      target: {
++        value: '4'
++      }
++    } as any));
++    Simulate.blur(input);
++  });
+   expect(jump).not.toHaveBeenCalled();
+   const form = input.closest('form')!;
+-  await act(async()=>Simulate.submit(form));
+-  expect(el.textContent).toContain('定位失败'); expect(input.value).toBe('4');
+-  await act(async()=>Simulate.submit(form)); expect(jump).toHaveBeenLastCalledWith({kind:'page',value:4});
+-  await act(async()=>Simulate.change(input,{target:{value:'999'}} as any));
+-  await act(async()=>Simulate.submit(form)); expect(jump).toHaveBeenCalledTimes(2); expect(el.textContent).toContain('1–9');
+-  await act(async()=>root.unmount()); el.remove();
++  await act(async () => Simulate.submit(form));
++  expect(el.textContent).toContain('定位失败');
++  expect(input.value).toBe('4');
++  await act(async () => Simulate.submit(form));
++  expect(jump).toHaveBeenLastCalledWith({
++    kind: 'page',
++    value: 4
++  });
++  await act(async () => Simulate.change(input, ({
++    target: {
++      value: '999'
++    }
++  } as any)));
++  await act(async () => Simulate.submit(form));
++  expect(jump).toHaveBeenCalledTimes(2);
++  expect(el.textContent).toContain('1–9');
++  await act(async () => root.unmount());
++  el.remove();
++});
++it('returns focus inside the progress task after renderer navigation blurs its submitting control', async () => {
++  const el = document.createElement('div');
++  document.body.append(el);
++  const root = createRoot(el);
++  const jump = async () => {
++    (document.activeElement as HTMLElement)?.blur();
++  };
++  await act(async () => root.render(<ProgressPanel percentage={0} chapter={1} chapterCount={2} currentPage={1} totalPage={4} pageReady onNavigate={jump} />));
++  const input = (el.querySelector('input[aria-label="跳转到页码"]') as HTMLInputElement);
++  await act(async () => Simulate.change(input, ({
++    target: {
++      value: '3'
++    }
++  } as any)));
++  const form = input.closest('form')!,
++    button = form.querySelector('button')!;
++  button.focus();
++  await act(async () => Simulate.submit(form));
++  expect(form.contains(document.activeElement)).toBe(true);
++  await act(async () => root.unmount());
++  el.remove();
++});
++it('submits one navigation for repeated events while the command is pending', async()=>{
++ const el=document.createElement('div');document.body.append(el);const root=createRoot(el);let finish:any;const jump=jest.fn(()=>new Promise(resolve=>{finish=resolve;}));
++ await act(async()=>root.render(<ProgressPanel percentage={0} chapter={1} chapterCount={2} currentPage={1} totalPage={4} pageReady onNavigate={jump}/>));
++ const input=el.querySelector('input')!;await act(async()=>Simulate.change(input,{target:{value:'3'}} as any));
++ await act(async()=>{Simulate.submit(input.closest('form')!);Simulate.submit(input.closest('form')!);});
++ expect(jump).toHaveBeenCalledTimes(1);await act(async()=>finish());await act(async()=>root.unmount());el.remove();
+ });
+diff --git a/src/reader-ui/reader/ProgressPanel.tsx b/src/reader-ui/reader/ProgressPanel.tsx
+index 43c32d5..2d0c1be 100644
+--- a/src/reader-ui/reader/ProgressPanel.tsx
++++ b/src/reader-ui/reader/ProgressPanel.tsx
+@@ -1,36 +1,99 @@
+ import React from 'react';
+-import {Slider} from '@flowstack-ui/brick';
+-import {Button, Field, Input, Message} from '../primitives/Controls';
+-import type {ReaderLocationTarget} from '../adapters/readerEngine';
++import { Slider } from '@flowstack-ui/brick';
++import { Button, Field, Input, Message } from '../primitives/Controls';
++import type { ReaderLocationTarget } from '../adapters/readerEngine';
+ import css from './ReaderChrome.module.css';
+ export interface ReadingProgressProps {
+-  percentage: number; chapter: number; chapterCount: number;
+-  currentPage: number; totalPage: number; pageReady: boolean;
++  percentage: number;
++  chapter: number;
++  chapterCount: number;
++  currentPage: number;
++  totalPage: number;
++  pageReady: boolean;
+   onNavigate: (target: ReaderLocationTarget) => Promise<unknown>;
+ }
+-function JumpForm({label, kind, current, max, onNavigate}: {label: string; kind: 'page'|'chapter'; current: number; max: number; onNavigate: ReadingProgressProps['onNavigate']}) {
+-  const [target,setTarget] = React.useState(''), [busy,setBusy] = React.useState(false), [error,setError] = React.useState('');
+-  const active = React.useRef(true);
+-  React.useEffect(()=>{active.current=true; return ()=>{active.current=false;};},[]);
+-  return <form className={css.jump} onSubmit={async event=>{
+-    event.preventDefault(); if(busy) return;
+-    const value=Number(target.trim());
+-    if(!target.trim() || !Number.isInteger(value) || value<1 || value>max){setError(`${label}应在 1–${max} 之间`);return;}
+-    setBusy(true);setError('');
+-    try {await onNavigate({kind,value});if(active.current)setTarget('');}
+-    catch(reason){if(active.current)setError(reason instanceof Error?reason.message:'定位失败，请重试');}
+-    finally{if(active.current)setBusy(false);}
+-  }}><Field label={label}><Input aria-label={`跳转到${label}`} type="text" inputMode="numeric" placeholder={String(current)} value={target} disabled={busy} onChange={event=>setTarget(event.target.value)}/></Field><span className={css.muted}>/ {max}</span><Button type="submit" disabled={busy||!max}>{busy?'定位中…':'跳转'}</Button>{error&&<div className={css.fullRow}><Message error>{error}</Message></div>}</form>;
++function JumpForm({
++  label,
++  kind,
++  current,
++  max,
++  onNavigate
++}: {
++  label: string;
++  kind: 'page' | 'chapter';
++  current: number;
++  max: number;
++  onNavigate: ReadingProgressProps['onNavigate'];
++}) {
++  const [target, setTarget] = React.useState(''),
++    [busy, setBusy] = React.useState(false),
++    [error, setError] = React.useState('');
++  const active = React.useRef(true),
++    formRef = React.useRef<HTMLFormElement>(null),
++    inFlight = React.useRef(false);
++  React.useEffect(() => {
++    active.current = true;
++    return () => {
++      active.current = false;
++    };
++  }, []);
++  return <form ref={formRef} className={css.jump} onSubmit={async event => {
++    event.preventDefault();
++    if (inFlight.current) return;
++    const value = Number(target.trim());
++    if (!target.trim() || !Number.isInteger(value) || value < 1 || value > max) {
++      setError(`${label}应在 1–${max} 之间`);
++      return;
++    }
++    inFlight.current = true;
++    setBusy(true);
++    setError('');
++    try {
++      await onNavigate({
++        kind,
++        value
++      });
++      if (active.current) setTarget('');
++    } catch (reason) {
++      if (active.current) setError(reason instanceof Error ? reason.message : '定位失败，请重试');
++    } finally {
++      inFlight.current = false;
++      if (active.current) {
++        setBusy(false);
++        if (document.activeElement === document.body) formRef.current?.querySelector<HTMLButtonElement>('button[type="submit"]')?.focus();
++      }
++    }
++  }}><Field label={label}><Input aria-label={`跳转到${label}`} type="text" inputMode="numeric" placeholder={String(current)} value={target} disabled={busy} onChange={event => setTarget(event.target.value)} /></Field><span className={css.muted}>/ {max}</span><Button type="submit" disabled={!max} aria-disabled={busy} aria-busy={busy}>{busy ? '定位中…' : '跳转'}</Button>{error && <div className={css.fullRow}><Message error>{error}</Message></div>}</form>;
+ }
+ export function ProgressPanel(props: ReadingProgressProps) {
+-  const [draft,setDraft]=React.useState(props.percentage), [busy,setBusy]=React.useState(false), [error,setError]=React.useState('');
+-  const active=React.useRef(true);
+-  React.useEffect(()=>{active.current=true;return()=>{active.current=false;};},[]);
+-  React.useEffect(()=>{setDraft(props.percentage);},[props.percentage]);
+-  return <div className={css.progressContent}><div className={css.progressSummary}><strong>{Math.round(props.percentage)}%</strong><span className={css.muted}>{props.pageReady?`第 ${props.currentPage} / ${props.totalPage} 页`:`第 ${props.chapter} / ${props.chapterCount} 章`}</span></div><Field label="阅读进度"><Slider.Root value={[draft]} min={0} max={100} step={1} disabled={busy} onValueChange={values=>setDraft(values[0])} onValueCommit={async values=>{
+-    setBusy(true);setError('');
+-    try{await props.onNavigate({kind:'percentage',value:values[0]});}
+-    catch(reason){if(active.current){setError(reason instanceof Error?reason.message:'定位失败，请重试');setDraft(props.percentage);}}
+-    finally{if(active.current)setBusy(false);}
+-  }}><Slider.Track><Slider.Range/></Slider.Track><Slider.Thumb index={0} aria-label="阅读进度"/></Slider.Root></Field>{error&&<Message error>{error}</Message>}{props.pageReady?<JumpForm label="页码" kind="page" current={props.currentPage} max={props.totalPage} onNavigate={props.onNavigate}/>:<Message>页码计算中，可先按章节或进度定位。</Message>}{props.chapterCount>0&&<JumpForm label="章节" kind="chapter" current={props.chapter} max={props.chapterCount} onNavigate={props.onNavigate}/>}</div>;
++  const [draft, setDraft] = React.useState(props.percentage),
++    [busy, setBusy] = React.useState(false),
++    [error, setError] = React.useState('');
++  const active = React.useRef(true);
++  React.useEffect(() => {
++    active.current = true;
++    return () => {
++      active.current = false;
++    };
++  }, []);
++  React.useEffect(() => {
++    setDraft(props.percentage);
++  }, [props.percentage]);
++  return <div className={css.progressContent}><div className={css.progressSummary}><strong>{Math.round(props.percentage)}%</strong><span className={css.muted}>{props.pageReady ? `第 ${props.currentPage} / ${props.totalPage} 页` : `第 ${props.chapter} / ${props.chapterCount} 章`}</span></div><Field label="阅读进度"><Slider.Root value={[draft]} min={0} max={100} step={1} readOnly={busy} onValueChange={values => setDraft(values[0])} onValueCommit={async values => {
++        setBusy(true);
++        setError('');
++        try {
++          await props.onNavigate({
++            kind: 'percentage',
++            value: values[0]
++          });
++        } catch (reason) {
++          if (active.current) {
++            setError(reason instanceof Error ? reason.message : '定位失败，请重试');
++            setDraft(props.percentage);
++          }
++        } finally {
++          if (active.current) setBusy(false);
++        }
++      }}><Slider.Track><Slider.Range /></Slider.Track><Slider.Thumb index={0} aria-label="阅读进度" /></Slider.Root></Field>{error && <Message error>{error}</Message>}{props.pageReady ? <JumpForm label="页码" kind="page" current={props.currentPage} max={props.totalPage} onNavigate={props.onNavigate} /> : <Message>页码计算中，可先按章节或进度定位。</Message>}{props.chapterCount > 0 && <JumpForm label="章节" kind="chapter" current={props.chapter} max={props.chapterCount} onNavigate={props.onNavigate} />}</div>;
+ }
+diff --git a/src/reader-ui/reader/ProgressWorkspace.test.tsx b/src/reader-ui/reader/ProgressWorkspace.test.tsx
+index 9378ac2..98a7803 100644
+--- a/src/reader-ui/reader/ProgressWorkspace.test.tsx
++++ b/src/reader-ui/reader/ProgressWorkspace.test.tsx
+@@ -1,29 +1,102 @@
+-import React,{act} from 'react';
+-import {createRoot} from 'react-dom/client';
+-import {ProgressWorkspace} from './ProgressWorkspace';
+-declare const jest:any,it:any,expect:any;
+-(globalThis as any).IS_REACT_ACT_ENVIRONMENT=true;
+-const mockSave=jest.fn(),mockPages=jest.fn();
+-jest.mock('../../assets/lib/kookit-extra-browser.min',()=>({ConfigService:{getAllListConfig:()=>[],setObjectConfig:(...args:any[])=>mockSave(...args)}}));
+-jest.mock('../../utils/reader/bookPageProgress',()=>({getReaderPageProgress:(...args:any[])=>mockPages(...args),jumpToReaderPage:()=>Promise.resolve()}));
+-jest.mock('../primitives/Controls',()=>({Button:({children,...props}:any)=><button {...props}>{children}</button>,Message:({children}:any)=><p>{children}</p>}));
+-jest.mock('./ProgressPanel',()=>({ProgressPanel:({percentage,currentPage}:any)=><output>{percentage}% / {currentPage}</output>}));
+-function fixture(key:string,percentage:number){
+- const other=()=>{},callbacks:any={base:{rendered:[other],'page-changed':[other],'book-pagination-changed':[other]}};
+- const rendition={callbacks,on:(name:string,fn:any)=>callbacks.base[name].push(fn),getPosition:()=>({percentage,chapterHref:'one',chapterTitle:'第一章'})};
+- return {props:{currentBook:{key,format:'EPUB'},htmlBook:{key,rendition,flattenChapters:[{href:'one'}]},percentage,handleCurrentChapter:jest.fn(),handleFetchPercentage:jest.fn()} as any,rendition,other};
++import React, { act } from 'react';
++import { createRoot } from 'react-dom/client';
++import { ProgressWorkspace } from './ProgressWorkspace';
++declare const jest: any, it: any, expect: any;
++(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
++const mockSave = jest.fn(),
++  mockPages = jest.fn();
++jest.mock('../../assets/lib/kookit-extra-browser.min', () => ({
++  ConfigService: {
++    getAllListConfig: () => [],
++    setObjectConfig: (...args: any[]) => mockSave(...args)
++  }
++}));
++jest.mock('../../utils/reader/bookPageProgress', () => ({
++  getReaderPageProgress: (...args: any[]) => mockPages(...args),
++  jumpToReaderPage: () => Promise.resolve()
++}));
++jest.mock('../primitives/Controls', () => ({
++  Button: ({
++    children,
++    ...props
++  }: any) => <button {...props}>{children}</button>,
++  Message: ({
++    children
++  }: any) => <p>{children}</p>
++}));
++jest.mock('./ProgressPanel', () => ({
++  ProgressPanel: ({
++    percentage,
++    currentPage
++  }: any) => <output>{percentage}% / {currentPage}</output>
++}));
++function fixture(key: string, percentage: number) {
++  const other = () => {},
++    callbacks: any = {
++      base: {
++        rendered: [other],
++        'page-changed': [other],
++        'book-pagination-changed': [other]
++      }
++    };
++  const rendition = {
++    callbacks,
++    on: (name: string, fn: any) => callbacks.base[name].push(fn),
++    getPosition: () => ({
++      percentage,
++      chapterHref: 'one',
++      chapterTitle: '第一章'
++    })
++  };
++  return {
++    props: ({
++      currentBook: {
++        key,
++        format: 'EPUB'
++      },
++      htmlBook: {
++        key,
++        rendition,
++        flattenChapters: [{
++          href: 'one'
++        }]
++      },
++      percentage,
++      handleCurrentChapter: jest.fn(),
++      handleFetchPercentage: jest.fn()
++    } as any),
++    rendition,
++    other
++  };
+ }
+-it('ignores old book completion, keeps legitimate zero progress and removes only own subscriptions on reopen',async()=>{
+- let finish:any;mockPages.mockReset().mockImplementationOnce(()=>new Promise(resolve=>{finish=resolve;})).mockResolvedValue({isReady:true,currentPage:1,totalPage:10});
+- const a=fixture('a',.5),b=fixture('b',0),el=document.createElement('div');document.body.append(el);const root=createRoot(el);
+- await act(async()=>root.render(<ProgressWorkspace {...a.props}/>));
+- await act(async()=>root.render(<ProgressWorkspace {...b.props}/>));
+- expect(el.textContent).toBe('0% / 1');
+- await act(async()=>finish({isReady:true,currentPage:8,totalPage:10}));expect(el.textContent).toBe('0% / 1');
+- Object.values(a.rendition.callbacks.base).forEach((callbacks:any)=>expect(callbacks).toEqual([a.other]));
+- await act(async()=>root.render(<div/>));
+- Object.values(b.rendition.callbacks.base).forEach((callbacks:any)=>expect(callbacks).toEqual([b.other]));
+- await act(async()=>root.render(<ProgressWorkspace {...b.props}/>));
+- expect(b.rendition.callbacks.base['page-changed']).toHaveLength(2);
+- await act(async()=>root.unmount());el.remove();
++it('ignores old book completion, keeps legitimate zero progress and removes only own subscriptions on reopen', async () => {
++  let finish: any;
++  mockPages.mockReset().mockImplementationOnce(() => new Promise(resolve => {
++    finish = resolve;
++  })).mockResolvedValue({
++    isReady: true,
++    currentPage: 1,
++    totalPage: 10
++  });
++  const a = fixture('a', .5),
++    b = fixture('b', 0),
++    el = document.createElement('div');
++  document.body.append(el);
++  const root = createRoot(el);
++  await act(async () => root.render(<ProgressWorkspace {...a.props} />));
++  await act(async () => root.render(<ProgressWorkspace {...b.props} />));
++  expect(el.textContent).toBe('0% / 1');
++  await act(async () => finish({
++    isReady: true,
++    currentPage: 8,
++    totalPage: 10
++  }));
++  expect(el.textContent).toBe('0% / 1');
++  Object.values(a.rendition.callbacks.base).forEach((callbacks: any) => expect(callbacks).toEqual([a.other]));
++  await act(async () => root.render(<div />));
++  Object.values(b.rendition.callbacks.base).forEach((callbacks: any) => expect(callbacks).toEqual([b.other]));
++  await act(async () => root.render(<ProgressWorkspace {...b.props} />));
++  expect(b.rendition.callbacks.base['page-changed']).toHaveLength(2);
++  await act(async () => root.unmount());
++  el.remove();
+ });
+diff --git a/src/reader-ui/reader/ProgressWorkspace.tsx b/src/reader-ui/reader/ProgressWorkspace.tsx
+index 112136e..40a1f0e 100644
+--- a/src/reader-ui/reader/ProgressWorkspace.tsx
++++ b/src/reader-ui/reader/ProgressWorkspace.tsx
+@@ -1,46 +1,91 @@
+ import React from 'react';
+-import {ConfigService} from '../../assets/lib/kookit-extra-browser.min';
+-import type {ProgressPanelProps} from '../../containers/panels/progressPanel/interface';
+-import {getReaderPageProgress} from '../../utils/reader/bookPageProgress';
+-import {createReaderEngine, ReaderLocationTarget, subscribeRendition} from '../adapters/readerEngine';
+-import {Button, Message} from '../primitives/Controls';
+-import {ProgressPanel} from './ProgressPanel';
++import { ConfigService } from '../../assets/lib/kookit-extra-browser.min';
++import type { ProgressPanelProps } from '../../containers/panels/progressPanel/interface';
++import { getReaderPageProgress } from '../../utils/reader/bookPageProgress';
++import { createReaderEngine, ReaderLocationTarget, subscribeRendition } from '../adapters/readerEngine';
++import { Button, Message } from '../primitives/Controls';
++import { ProgressPanel } from './ProgressPanel';
+ export function ProgressWorkspace(props: ProgressPanelProps) {
+   const rendition = props.htmlBook?.key === props.currentBook.key ? props.htmlBook.rendition : null;
+-  const chapterCount=props.htmlBook?.flattenChapters?.length || 0;
+-  const nativePages=(props.currentBook.format==='PDF'&&!ConfigService.getAllListConfig('convertPDFBooks').includes(props.currentBook.key))||props.currentBook.format.startsWith('CB');
+-  const [snapshot,setSnapshot]=React.useState({percentage:0,chapter:0,currentPage:0,totalPage:0,pageReady:false}), [error,setError]=React.useState(''), [revision,retry]=React.useReducer(n=>n+1,0);
+-  const active=React.useRef(false), refreshRef=React.useRef<()=>Promise<void>>(async()=>{});
+-  const propsRef=React.useRef(props);propsRef.current=props;
+-  const engine=React.useMemo(()=>createReaderEngine({rendition,nativePages,chapterCount,save:position=>{
+-    if(!active.current || propsRef.current.currentBook.key !== props.currentBook.key || propsRef.current.htmlBook?.rendition !== rendition) return;
+-    ConfigService.setObjectConfig(props.currentBook.key,position,'recordLocation');
+-    propsRef.current.handleCurrentChapter(position.chapterTitle||'');
+-    propsRef.current.handleFetchPercentage(propsRef.current.currentBook);
+-  }}),[rendition,nativePages,chapterCount,props.currentBook.key]);
+-  React.useEffect(()=>{
+-    active.current=true;
+-    let disposed=false, sequence=0;
+-    if(!rendition) return()=>{active.current=false;};
+-    const refresh=async()=>{
+-      const request=++sequence;
+-      try{
+-        const position=rendition.getPosition()||{}, pages=await getReaderPageProgress(rendition,nativePages);
+-        if(disposed||request!==sequence)return;
+-        const numeric=Number(position.percentage ?? propsRef.current.percentage ?? 0);
+-        const chapter=propsRef.current.htmlBook.flattenChapters.findIndex(item=>item.href===position.chapterHref)+1;
+-        setSnapshot({percentage:Number.isFinite(numeric)?Math.max(0,Math.min(100,numeric<=1?numeric*100:numeric)):0,chapter,currentPage:pages?.isReady?pages.currentPage:0,totalPage:pages?.isReady?pages.totalPage:0,pageReady:!!pages?.isReady});
++  const chapterCount = props.htmlBook?.flattenChapters?.length || 0;
++  const nativePages = props.currentBook.format === 'PDF' && !ConfigService.getAllListConfig('convertPDFBooks').includes(props.currentBook.key) || props.currentBook.format.startsWith('CB');
++  const [snapshot, setSnapshot] = React.useState({
++      percentage: 0,
++      chapter: 0,
++      currentPage: 0,
++      totalPage: 0,
++      pageReady: false
++    }),
++    [error, setError] = React.useState(''),
++    [revision, retry] = React.useReducer(n => n + 1, 0);
++  const active = React.useRef(false),
++    refreshRef = React.useRef<() => Promise<void>>(async () => {});
++  const propsRef = React.useRef(props);
++  propsRef.current = props;
++  const engine = React.useMemo(() => createReaderEngine({
++    rendition,
++    nativePages,
++    chapterCount,
++    save: position => {
++      if (!active.current || propsRef.current.currentBook.key !== props.currentBook.key || propsRef.current.htmlBook?.rendition !== rendition) return;
++      ConfigService.setObjectConfig(props.currentBook.key, position, 'recordLocation');
++      propsRef.current.handleCurrentChapter(position.chapterTitle || '');
++      propsRef.current.handleFetchPercentage(propsRef.current.currentBook);
++    }
++  }), [rendition, nativePages, chapterCount, props.currentBook.key]);
++  React.useEffect(() => {
++    active.current = true;
++    let disposed = false,
++      sequence = 0;
++    if (!rendition) return () => {
++      active.current = false;
++    };
++    const refresh = async () => {
++      const request = ++sequence;
++      try {
++        const position = rendition.getPosition() || {},
++          pages = await getReaderPageProgress(rendition, nativePages);
++        if (disposed || request !== sequence) return;
++        const numeric = Number(position.percentage ?? propsRef.current.percentage ?? 0);
++        const chapter = propsRef.current.htmlBook.flattenChapters.findIndex(item => item.href === position.chapterHref) + 1;
++        setSnapshot({
++          percentage: Number.isFinite(numeric) ? Math.max(0, Math.min(100, numeric <= 1 ? numeric * 100 : numeric)) : 0,
++          chapter,
++          currentPage: pages?.isReady ? pages.currentPage : 0,
++          totalPage: pages?.isReady ? pages.totalPage : 0,
++          pageReady: !!pages?.isReady
++        });
+         setError('');
+-      }catch(reason){if(!disposed&&request===sequence)setError(reason instanceof Error?reason.message:'无法读取进度，请重试');}
++      } catch (reason) {
++        if (!disposed && request === sequence) setError(reason instanceof Error ? reason.message : '无法读取进度，请重试');
++      }
++    };
++    refreshRef.current = refresh;
++    const changed = () => {
++      if (disposed) return;
++      const position = rendition.getPosition();
++      ConfigService.setObjectConfig(props.currentBook.key, position, 'recordLocation');
++      propsRef.current.handleCurrentChapter(position.chapterTitle || '');
++      propsRef.current.handleFetchPercentage(propsRef.current.currentBook);
++      void refresh();
+     };
+-    refreshRef.current=refresh;
+-    const changed=()=>{if(disposed)return;const position=rendition.getPosition();ConfigService.setObjectConfig(props.currentBook.key,position,'recordLocation');propsRef.current.handleCurrentChapter(position.chapterTitle||'');propsRef.current.handleFetchPercentage(propsRef.current.currentBook);void refresh();};
+-    const unsubscribe=subscribeRendition(rendition,['rendered','book-pagination-changed'],()=>{void refresh();});
+-    const unsubscribePage=subscribeRendition(rendition,['page-changed'],changed);
++    const unsubscribe = subscribeRendition(rendition, ['rendered', 'book-pagination-changed'], () => {
++      void refresh();
++    });
++    const unsubscribePage = subscribeRendition(rendition, ['page-changed'], changed);
+     void refresh();
+-    return()=>{disposed=true;active.current=false;sequence++;unsubscribe();unsubscribePage();};
+-  },[rendition,nativePages,props.currentBook.key,revision]);
+-  const navigate=async(target:ReaderLocationTarget)=>{await engine.navigate(target);await refreshRef.current();};
+-  if(!rendition)return <Message>正在准备阅读进度…</Message>;
+-  return <>{error&&<><Message error>{error}</Message><Button onClick={retry}>重新读取进度</Button></>}<ProgressPanel key={props.currentBook.key} {...snapshot} chapterCount={chapterCount} onNavigate={navigate}/></>;
++    return () => {
++      disposed = true;
++      active.current = false;
++      sequence++;
++      unsubscribe();
++      unsubscribePage();
++    };
++  }, [rendition, nativePages, props.currentBook.key, revision]);
++  const navigate = async (target: ReaderLocationTarget) => {
++    await engine.navigate(target);
++    await refreshRef.current();
++  };
++  if (!rendition) return <Message>正在准备阅读进度…</Message>;
++  return <>{error && <><Message error>{error}</Message><Button onClick={retry}>重新读取进度</Button></>}<ProgressPanel key={props.currentBook.key} {...snapshot} chapterCount={chapterCount} onNavigate={navigate} /></>;
+ }
+diff --git a/src/reader-ui/reader/ReaderChrome.test.tsx b/src/reader-ui/reader/ReaderChrome.test.tsx
+index 6253661..36a08ab 100644
+--- a/src/reader-ui/reader/ReaderChrome.test.tsx
++++ b/src/reader-ui/reader/ReaderChrome.test.tsx
+@@ -1,19 +1,55 @@
+-import React,{act} from 'react';
+-import {createRoot} from 'react-dom/client';
+-import {Simulate} from 'react-dom/test-utils';
+-import {ReaderChrome} from './ReaderChrome';
+-declare const it:any,expect:any,jest:any;
+-(globalThis as any).IS_REACT_ACT_ENVIRONMENT=true;
+-const mockMode=jest.fn();
+-jest.mock('../theme/AppearanceProvider',()=>({useAppearance:()=>({mode:'dark',setMode:mockMode})}));
+-jest.mock('@flowstack-ui/brick',()=>({Toolbar:{Root:({children,...props}:any)=><div {...props}>{children}</div>,Button:({children,...props}:any)=><button {...props}>{children}</button>,Separator:()=>null}}));
+-jest.mock('../primitives/Controls',()=>({Button:({children,variant,...props}:any)=><button {...props}>{children}</button>,Message:({children}:any)=><p role="alert">{children}</p>}));
+-it('delegates panel actions, reports navigation failure and switches only app appearance',async()=>{
+- const el=document.createElement('div');document.body.append(el);const root=createRoot(el),select=jest.fn(),next=jest.fn().mockRejectedValueOnce(new Error('无法翻页'));
+- await act(async()=>root.render(<ReaderChrome title="测试书" chapter="第一章" percentage={20} active="contents" onSelect={select} onBack={()=>{}} onPrevious={async()=>{}} onNext={next} onProgress={()=>{}}/>));
+- const button=(name:string)=>Array.from(el.querySelectorAll('button')).find(b=>b.getAttribute('aria-label')===name)!;
+- await act(async()=>Simulate.click(button('下一页')));expect(el.textContent).toContain('无法翻页');
+- await act(async()=>Simulate.click(button('笔记')));expect(select.mock.calls[0][0]).toBe('notes');
+- await act(async()=>Simulate.click(button('切换到浅色模式')));expect(mockMode).toHaveBeenCalledWith('light');
+- await act(async()=>root.unmount());el.remove();
++import React, { act } from 'react';
++import { createRoot } from 'react-dom/client';
++import { Simulate } from 'react-dom/test-utils';
++import { ReaderChrome } from './ReaderChrome';
++declare const it: any, expect: any, jest: any;
++(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
++const mockMode = jest.fn();
++jest.mock('../theme/AppearanceProvider', () => ({
++  useAppearance: () => ({
++    mode: 'dark',
++    setMode: mockMode
++  })
++}));
++jest.mock('@flowstack-ui/brick', () => ({
++  Toolbar: {
++    Root: ({
++      children,
++      ariaLabel,
++      ...props
++    }: any) => <div {...props} aria-label={ariaLabel}>{children}</div>,
++    Button: ({
++      children,
++      ...props
++    }: any) => <button {...props}>{children}</button>,
++    Separator: () => null
++  }
++}));
++jest.mock('../primitives/Controls', () => ({
++  Button: ({
++    children,
++    variant,
++    ...props
++  }: any) => <button {...props}>{children}</button>,
++  Message: ({
++    children
++  }: any) => <p role="alert">{children}</p>
++}));
++it('delegates panel actions, reports navigation failure and switches only app appearance', async () => {
++  const el = document.createElement('div');
++  document.body.append(el);
++  const root = createRoot(el),
++    select = jest.fn(),
++    next = jest.fn().mockRejectedValueOnce(new Error('无法翻页'));
++  await act(async () => root.render(<ReaderChrome title="测试书" chapter="第一章" percentage={20} active="contents" onSelect={select} onBack={() => {}} onPrevious={async () => {}} onNext={next} onProgress={() => {}} />));
++  expect(el.querySelector('[aria-label="阅读工具栏"]')).not.toBeNull();
++  const button = (name: string) => Array.from(el.querySelectorAll('button')).find(b => b.getAttribute('aria-label') === name)!;
++  await act(async () => Simulate.click(button('下一页')));
++  expect(el.textContent).toContain('无法翻页');
++  await act(async () => Simulate.click(button('笔记')));
++  expect(select.mock.calls[0][0]).toBe('notes');
++  await act(async () => Simulate.click(button('切换到浅色模式')));
++  expect(mockMode).toHaveBeenCalledWith('light');
++  await act(async () => root.unmount());
++  el.remove();
+ });
+diff --git a/src/reader-ui/reader/ReaderChrome.tsx b/src/reader-ui/reader/ReaderChrome.tsx
+index c1efe46..faa8585 100644
+--- a/src/reader-ui/reader/ReaderChrome.tsx
++++ b/src/reader-ui/reader/ReaderChrome.tsx
+@@ -1,16 +1,100 @@
+ import React from 'react';
+-import {Toolbar} from '@flowstack-ui/brick';
+-import {Button, Message} from '../primitives/Controls';
+-import {ReaderIcon} from '../primitives/ReaderIcon';
+-import {useAppearance} from '../theme/AppearanceProvider';
++import { Toolbar } from '@flowstack-ui/brick';
++import { Button, Message } from '../primitives/Controls';
++import { ReaderIcon } from '../primitives/ReaderIcon';
++import { useAppearance } from '../theme/AppearanceProvider';
+ import css from './ReaderChrome.module.css';
+-export type ReadingPanel = 'contents'|'ai'|'notes'|'speech'|'appearance'|'more';
+-const actions: {id:ReadingPanel;label:string;icon:string}[]=[{id:'contents',label:'目录',icon:'list'},{id:'notes',label:'笔记',icon:'knowledge'},{id:'ai',label:'AI 问书',icon:'spark'},{id:'speech',label:'朗读',icon:'headphones'},{id:'appearance',label:'外观',icon:'type'},{id:'more',label:'更多',icon:'more'}];
+-export function ReaderChrome({title,chapter,percentage,active,blocked=false,bookmark,onBack,onSelect,onPrevious,onNext,onProgress,progressOpen=false,speechStatus="未开始"}:{title:string;chapter:string;percentage:number;active:ReadingPanel|null;blocked?:boolean;bookmark?:React.ReactNode;onBack:()=>void;onSelect:(panel:ReadingPanel,trigger:HTMLButtonElement)=>void;onPrevious:()=>Promise<unknown>;onNext:()=>Promise<unknown>;onProgress:(trigger:HTMLButtonElement)=>void;progressOpen?:boolean;speechStatus?:string}) {
+- const {mode,setMode}=useAppearance(),[busy,setBusy]=React.useState(false),[error,setError]=React.useState('');
+- const inFlight=React.useRef(false),mounted=React.useRef(true);
+- React.useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;};},[]);
+- const turn=async(command:()=>Promise<unknown>)=>{if(inFlight.current)return;inFlight.current=true;setBusy(true);setError('');try{await command();}catch(reason){if(mounted.current)setError(reason instanceof Error?reason.message:'翻页失败，请重试');}finally{inFlight.current=false;if(mounted.current)setBusy(false);}};
+- const percent=Math.max(0,Math.min(100,Math.round(percentage*100)))||0;
+- return <><header className={css.header}><Button variant="ghost" aria-label="回到书库" disabled={blocked} onClick={onBack}><ReaderIcon name="library"/></Button><div className={css.bookTitle}><strong title={title}>{title}</strong>{chapter&&<span aria-label="当前章节" title={chapter}>{chapter}</span>}</div><div className={css.headerActions}>{bookmark}<Button variant="ghost" aria-label={mode==='dark'?'切换到浅色模式':'切换到深色模式'} disabled={blocked} onClick={()=>setMode(mode==='dark'?'light':'dark')}><ReaderIcon name={mode==='dark'?'sun':'moon'}/></Button></div></header><div className={css.toolbarDock} hidden={blocked}><Toolbar.Root aria-label="阅读工具栏" className={css.toolbar}><Toolbar.Button aria-label="上一页" disabled={busy} onClick={()=>{void turn(onPrevious);}}><ReaderIcon name="previous"/></Toolbar.Button><Toolbar.Button aria-label={`阅读进度 ${percent}%`} aria-expanded={progressOpen} onClick={event=>onProgress(event.currentTarget as HTMLButtonElement)}>{percent}%</Toolbar.Button><Toolbar.Button aria-label="下一页" disabled={busy} onClick={()=>{void turn(onNext);}}><ReaderIcon name="next"/></Toolbar.Button><Toolbar.Separator/>{actions.map(action=><Toolbar.Button key={action.id} title={action.id==='speech'?`朗读 · ${speechStatus}`:action.label} aria-label={action.label} aria-expanded={active===action.id} onClick={event=>onSelect(action.id,event.currentTarget as HTMLButtonElement)}><ReaderIcon name={action.icon}/><span>{action.label}</span></Toolbar.Button>)}</Toolbar.Root></div>{error&&<div className={css.navigationError}><Message error>{error}</Message><Button onClick={()=>setError('')}>关闭提示</Button></div>}</>;
++export type ReadingPanel = 'contents' | 'ai' | 'notes' | 'speech' | 'appearance' | 'more';
++const actions: {
++  id: ReadingPanel;
++  label: string;
++  icon: string;
++}[] = [{
++  id: 'contents',
++  label: '目录',
++  icon: 'list'
++}, {
++  id: 'notes',
++  label: '笔记',
++  icon: 'knowledge'
++}, {
++  id: 'ai',
++  label: 'AI 问书',
++  icon: 'spark'
++}, {
++  id: 'speech',
++  label: '朗读',
++  icon: 'headphones'
++}, {
++  id: 'appearance',
++  label: '外观',
++  icon: 'type'
++}, {
++  id: 'more',
++  label: '更多',
++  icon: 'more'
++}];
++export function ReaderChrome({
++  title,
++  chapter,
++  percentage,
++  active,
++  blocked = false,
++  bookmark,
++  onBack,
++  onSelect,
++  onPrevious,
++  onNext,
++  onProgress,
++  progressOpen = false,
++  speechStatus = "未开始"
++}: {
++  title: string;
++  chapter: string;
++  percentage: number;
++  active: ReadingPanel | null;
++  blocked?: boolean;
++  bookmark?: React.ReactNode;
++  onBack: () => void;
++  onSelect: (panel: ReadingPanel, trigger: HTMLButtonElement) => void;
++  onPrevious: () => Promise<unknown>;
++  onNext: () => Promise<unknown>;
++  onProgress: (trigger: HTMLButtonElement) => void;
++  progressOpen?: boolean;
++  speechStatus?: string;
++}) {
++  const {
++      mode,
++      setMode
++    } = useAppearance(),
++    [busy, setBusy] = React.useState(false),
++    [error, setError] = React.useState('');
++  const inFlight = React.useRef(false),
++    mounted = React.useRef(true);
++  React.useEffect(() => {
++    mounted.current = true;
++    return () => {
++      mounted.current = false;
++    };
++  }, []);
++  const turn = async (command: () => Promise<unknown>) => {
++    if (inFlight.current) return;
++    inFlight.current = true;
++    setBusy(true);
++    setError('');
++    try {
++      await command();
++    } catch (reason) {
++      if (mounted.current) setError(reason instanceof Error ? reason.message : '翻页失败，请重试');
++    } finally {
++      inFlight.current = false;
++      if (mounted.current) setBusy(false);
++    }
++  };
++  const percent = Math.max(0, Math.min(100, Math.round(percentage * 100))) || 0;
++  return <><header className={css.header}><Button variant="ghost" aria-label="回到书库" disabled={blocked} onClick={onBack}><ReaderIcon name="library" /></Button><div className={css.bookTitle}><strong title={title}>{title}</strong>{chapter && <span aria-label="当前章节" title={chapter}>{chapter}</span>}</div><div className={css.headerActions}>{bookmark}<Button variant="ghost" aria-label={mode === 'dark' ? '切换到浅色模式' : '切换到深色模式'} disabled={blocked} onClick={() => setMode(mode === 'dark' ? 'light' : 'dark')}><ReaderIcon name={mode === 'dark' ? 'sun' : 'moon'} /></Button></div></header><div className={css.toolbarDock} hidden={blocked}><Toolbar.Root ariaLabel="阅读工具栏" className={css.toolbar}><Toolbar.Button aria-label="上一页" disabled={busy} onClick={() => {
++          void turn(onPrevious);
++        }}><ReaderIcon name="previous" /></Toolbar.Button><Toolbar.Button aria-label={`阅读进度 ${percent}%`} aria-expanded={progressOpen} onClick={event => onProgress((event.currentTarget as HTMLButtonElement))}>{percent}%</Toolbar.Button><Toolbar.Button aria-label="下一页" disabled={busy} onClick={() => {
++          void turn(onNext);
++        }}><ReaderIcon name="next" /></Toolbar.Button><Toolbar.Separator />{actions.map(action => <Toolbar.Button key={action.id} title={action.id === 'speech' ? `朗读 · ${speechStatus}` : action.label} aria-label={action.label} aria-expanded={active === action.id} onClick={event => onSelect(action.id, (event.currentTarget as HTMLButtonElement))}><ReaderIcon name={action.icon} /><span>{action.label}</span></Toolbar.Button>)}</Toolbar.Root></div>{error && <div className={css.navigationError}><Message error>{error}</Message><Button onClick={() => setError('')}>关闭提示</Button></div>}</>;
+ }
+diff --git a/src/reader-ui/reader/ReaderOperations.tsx b/src/reader-ui/reader/ReaderOperations.tsx
+index 5c5121d..6f56c69 100644
+--- a/src/reader-ui/reader/ReaderOperations.tsx
++++ b/src/reader-ui/reader/ReaderOperations.tsx
+@@ -1,16 +1,42 @@
+ import React from 'react';
+-import {Button,Message} from '../primitives/Controls';
+-import {ReaderIcon} from '../primitives/ReaderIcon';
++import { Button, Message } from '../primitives/Controls';
++import { ReaderIcon } from '../primitives/ReaderIcon';
+ import css from './ReaderChrome.module.css';
+-export function BookmarkControl({checked,busy,disabled,onClick,error}:{checked:boolean;busy?:boolean;disabled?:boolean;onClick:()=>void;error?:string}) {
+- const label=checked?'取消书签':'添加书签';
+- return <div className={css.bookmarkControl}><Button variant="ghost" aria-label={label} title={label} aria-pressed={checked} disabled={busy||disabled} onClick={onClick}><svg width="20" height="24" viewBox="0 0 22 28" aria-hidden="true"><path d="M4 2h14v23l-7-5-7 5Z" fill={checked?'currentColor':'none'} stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round"/></svg></Button>{error&&<div className={css.bookmarkError}><Message error>{error}</Message></div>}</div>;
++export function BookmarkControl({
++  checked,
++  busy,
++  disabled,
++  onClick,
++  error
++}: {
++  checked: boolean;
++  busy?: boolean;
++  disabled?: boolean;
++  onClick: () => void;
++  error?: string;
++}) {
++  const label = checked ? '取消书签' : '添加书签';
++  return <div className={css.bookmarkControl}><Button variant="ghost" aria-label={label} title={label} aria-pressed={checked} disabled={busy || disabled} onClick={onClick}><svg width="20" height="24" viewBox="0 0 22 28" aria-hidden="true"><path d="M4 2h14v23l-7-5-7 5Z" fill={checked ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" /></svg></Button>{error && <div className={css.bookmarkError}><Message error>{error}</Message></div>}</div>;
+ }
+-export function FullscreenControl({active,onClick,error}:{active:boolean;onClick:()=>void;error?:string}){
+- const label=active?'退出全屏':'全屏';
+- return <><Button aria-label={label} aria-pressed={active} onClick={onClick}><ReaderIcon name="fullscreen"/>{label}</Button>{error&&<Message error>{error}</Message>}</>;
++export function FullscreenControl({
++  active,
++  onClick,
++  error
++}: {
++  active: boolean;
++  onClick: () => void;
++  error?: string;
++}) {
++  const label = active ? '退出全屏' : '全屏';
++  return <><Button aria-label={label} aria-pressed={active} onClick={onClick}><ReaderIcon name="fullscreen" />{label}</Button>{error && <Message error>{error}</Message>}</>;
+ }
+-export function ReadingStatistics({currentSeconds,remainingSeconds}:{currentSeconds:number;remainingSeconds:number}){
+- const remaining=Math.ceil(remainingSeconds/60);
+- return <dl aria-label="阅读统计" className={css.statistics}><div><dt>本次阅读</dt><dd>{Math.max(0,Math.floor(currentSeconds/60))}<small> 分钟</small></dd></div><div><dt>预计剩余</dt><dd>{remaining>0?remaining:'—'}{remaining>0&&<small> 分钟</small>}</dd></div></dl>;
++export function ReadingStatistics({
++  currentSeconds,
++  remainingSeconds
++}: {
++  currentSeconds: number;
++  remainingSeconds: number;
++}) {
++  const remaining = Math.ceil(remainingSeconds / 60);
++  return <dl aria-label="阅读统计" className={css.statistics}><div><dt>本次阅读</dt><dd>{Math.max(0, Math.floor(currentSeconds / 60))}<small> 分钟</small></dd></div><div><dt>预计剩余</dt><dd>{remaining > 0 ? remaining : '—'}{remaining > 0 && <small> 分钟</small>}</dd></div></dl>;
+ }
+diff --git a/src/reader-ui/reader/ReaderPaperThemeSync.tsx b/src/reader-ui/reader/ReaderPaperThemeSync.tsx
+new file mode 100644
+index 0000000..4766f47
+--- /dev/null
++++ b/src/reader-ui/reader/ReaderPaperThemeSync.tsx
+@@ -0,0 +1,44 @@
++import React from 'react';
++import { ConfigService, KookitConfig } from '../../assets/lib/kookit-extra-browser.min';
++import { readReaderContentThemeMode } from '../../utils/reader/readerCenterThemeFollow';
++import { syncFollowPaperTheme } from '../adapters/paperThemeCommands';
++import { useAppearance } from '../theme/AppearanceProvider';
++import { Button, Message } from '../primitives/Controls';
++import css from './ReaderChrome.module.css';
++/** Follows app appearance even while the preference panel is closed; manual paper is never rewritten. */
++export function ReaderPaperThemeSync(props: {
++  bookKey: string;
++  onBackground: (value: string) => void;
++  onRender: () => unknown;
++}) {
++  const {
++      mode
++    } = useAppearance(),
++    [revision, retry] = React.useReducer(n => n + 1, 0),
++    [error, setError] = React.useState(''),
++    latest = React.useRef(props);
++  latest.current = props;
++  React.useEffect(() => {
++    let disposed = false;
++    void (async () => {
++      try {
++        const colors = syncFollowPaperTheme(ConfigService, {
++          mode: readReaderContentThemeMode(),
++          appearance: mode,
++          presets: KookitConfig.PresetThemeList
++        });
++        if (colors) {
++          latest.current.onBackground(colors.backgroundColor);
++          await latest.current.onRender();
++        }
++        if (!disposed) setError('');
++      } catch (reason) {
++        if (!disposed) setError(reason instanceof Error ? reason.message : '纸张主题应用失败，请重试');
++      }
++    })();
++    return () => {
++      disposed = true;
++    };
++  }, [mode, props.bookKey, revision]);
++  return error ? <div className={css.navigationError}><Message error>{error}</Message><Button onClick={retry}>重新应用纸张主题</Button></div> : null;
++}
+diff --git a/src/reader-ui/reader/ReadingSwitches.test.ts b/src/reader-ui/reader/ReadingSwitches.test.ts
+new file mode 100644
+index 0000000..e5b8940
+--- /dev/null
++++ b/src/reader-ui/reader/ReadingSwitches.test.ts
+@@ -0,0 +1,89 @@
++import ReadingSwitches from '../../components/readerSettings/settingSwitch/component';
++declare const it: any, jest: any, expect: any;
++const mockConfig: any = {
++  isHideBackground: 'yes',
++  isShowPageBorder: 'no'
++};
++jest.mock('../../assets/lib/kookit-extra-browser.min', () => ({
++  ConfigService: {
++    getReaderConfig: (key: string) => mockConfig[key] || '',
++    setReaderConfig: (key: string, value: string) => {
++      mockConfig[key] = value;
++    },
++    getAllListConfig: () => []
++  }
++}));
++jest.mock('../../constants/dropdownList', () => ({
++  wordFrequencyList: []
++}));
++jest.mock('../../constants/settingList', () => ({
++  readerSettingList: [{
++    title: 'Show page border',
++    propName: 'isShowPageBorder',
++    isPDF: true
++  }]
++}));
++jest.mock('../../utils/common', () => ({
++  detectLocalLanguage: () => 'en'
++}));
++jest.mock('../../utils/file/bookUtil', () => ({
++  __esModule: true,
++  default: {
++    reloadBooks: () => {}
++  }
++}));
++function instance(rendition?: any) {
++  const props: any = {
++    currentBook: {
++      key: 'a',
++      format: 'EPUB'
++    },
++    htmlBook: rendition ? {
++      key: 'a',
++      rendition
++    } : null,
++    t: (v: string) => v,
++    renderBookFunc: jest.fn(),
++    handleHideBackground: jest.fn(),
++    handleShowBorder: jest.fn()
++  };
++  const component = new (ReadingSwitches as any)(props);
++  component.setState = (next: any) => {
++    component.state = {
++      ...component.state,
++      ...next
++    };
++  };
++  return component;
++}
++it('enabling page border sets rather than toggles an already hidden paper background', async () => {
++  const component = instance();
++  await component.applyFlag('isShowPageBorder', true);
++  expect(mockConfig.isHideBackground).toBe('yes');
++  expect(component.state.isHideBackground).toBe(true);
++  expect(mockConfig.isShowPageBorder).toBe('yes');
++  expect(component.props.handleHideBackground).toHaveBeenCalledWith(true);
++});
++it('language detection removes only its rendered listener on close and does not duplicate on reopen', async () => {
++  const other = () => {},
++    callbacks = {
++      base: {
++        rendered: ([other] as any[])
++      }
++    },
++    rendition = {
++      callbacks,
++      on: (name: string, fn: any) => callbacks.base.rendered.push(fn),
++      audioText: async () => ['sample']
++    };
++  const first = instance(rendition);
++  first.componentDidMount();
++  expect(callbacks.base.rendered).toHaveLength(2);
++  first.componentWillUnmount();
++  expect(callbacks.base.rendered).toEqual([other]);
++  const second = instance(rendition);
++  second.componentDidMount();
++  expect(callbacks.base.rendered).toHaveLength(2);
++  second.componentWillUnmount();
++  expect(callbacks.base.rendered).toEqual([other]);
++});
+diff --git a/src/reader-ui/reader/ReadingSwitches.tsx b/src/reader-ui/reader/ReadingSwitches.tsx
+new file mode 100644
+index 0000000..fbc8781
+--- /dev/null
++++ b/src/reader-ui/reader/ReadingSwitches.tsx
+@@ -0,0 +1,185 @@
++import React from "react";
++import { SettingSwitchProps, SettingSwitchState } from "../../components/readerSettings/settingSwitch/interface";
++import { ConfigService } from "../../assets/lib/kookit-extra-browser.min";
++import { readerSettingList } from "../../constants/settingList";
++import { wordFrequencyList } from "../../constants/dropdownList";
++import { detectLocalLanguage } from "../../utils/common";
++import BookUtil from "../../utils/file/bookUtil";
++import { subscribeRendition } from "../adapters/readerEngine";
++import { saveSettings } from "../adapters/settingsCommands";
++import { SettingsToggle } from "../settings/SettingsFields";
++import { Button, Field, Message, Textarea } from "../primitives/Controls";
++import { PreferenceSelect } from "./PreferenceSelect";
++import css from "./AppearancePanel.module.css";
++class ReadingSwitches extends React.Component<SettingSwitchProps, SettingSwitchState> {
++  private mounted = false;
++  private unsubscribe: () => void = () => {};
++  private languageRequest = 0;
++  constructor(props: SettingSwitchProps) {
++    super(props);
++    this.state = {
++      isBold: ConfigService.getReaderConfig("isBold") === "yes",
++      isIndent: ConfigService.getReaderConfig("isIndent") === "yes",
++      isUnderline: ConfigService.getReaderConfig("isUnderline") === "yes",
++      isShadow: ConfigService.getReaderConfig("isShadow") === "yes",
++      isItalic: ConfigService.getReaderConfig("isItalic") === "yes",
++      isInvert: ConfigService.getReaderConfig("isInvert") === "yes",
++      isBionic: ConfigService.getReaderConfig("isBionic") === "yes",
++      isHyphenation: ConfigService.getReaderConfig("isHyphenation") === "yes",
++      isOrphanWidow: ConfigService.getReaderConfig("isOrphanWidow") === "yes",
++      isKeepPDFBackground: ConfigService.getReaderConfig("isKeepPDFBackground") === "yes",
++      isAllowScript: ConfigService.getReaderConfig("isAllowScript") === "yes",
++      isStartFromEven: ConfigService.getReaderConfig("isStartFromEven") === "yes",
++      isHideBackground: ConfigService.getReaderConfig("isHideBackground") === "yes",
++      isHideFooter: ConfigService.getReaderConfig("isHideFooter") === "yes",
++      isHideHeader: ConfigService.getReaderConfig("isHideHeader") === "yes",
++      isShowPageBorder: ConfigService.getReaderConfig("isShowPageBorder") === "yes",
++      isCustomBookCSS: ConfigService.getReaderConfig("isCustomBookCSS") === "yes",
++      customBookCSS: ConfigService.getReaderConfig("customBookCSS") || "",
++      isWordDefinition: ConfigService.getAllListConfig("wordDefinitionBooks").includes(props.currentBook?.key),
++      isSeperateStyle: ConfigService.getAllListConfig("seperateStyleBooks").includes(props.currentBook?.key),
++      wordDefinitionLang: "",
++      currentChineseLevel: ConfigService.getReaderConfig("currentChineseLevel") || "HSK3",
++      currentJapaneseLevel: ConfigService.getReaderConfig("currentJapaneseLevel") || "N3",
++      currentEnglishLevel: ConfigService.getReaderConfig("currentEnglishLevel") || "四级"
++    };
++  }
++  componentDidMount() {
++    this.mounted = true;
++    this.bindLanguage();
++  }
++  componentDidUpdate(previous: SettingSwitchProps) {
++    if (previous.currentBook?.key !== this.props.currentBook?.key || previous.htmlBook?.rendition !== this.props.htmlBook?.rendition) {
++      this.unsubscribe();
++      this.languageRequest++;
++      this.bindLanguage();
++      this.setState({
++        isWordDefinition: ConfigService.getAllListConfig("wordDefinitionBooks").includes(this.props.currentBook.key),
++        isSeperateStyle: ConfigService.getAllListConfig("seperateStyleBooks").includes(this.props.currentBook.key)
++      });
++    }
++  }
++  componentWillUnmount() {
++    this.mounted = false;
++    this.languageRequest++;
++    this.unsubscribe();
++  }
++  private bindLanguage() {
++    const rendition = this.props.htmlBook?.rendition;
++    if (!rendition) return;
++    const detect = async () => {
++      const request = ++this.languageRequest;
++      try {
++        const text = await rendition.audioText();
++        if (this.mounted && request === this.languageRequest && rendition === this.props.htmlBook?.rendition) this.setState({
++          wordDefinitionLang: text?.length ? detectLocalLanguage(text.slice(0, 500).join(" ")) : ""
++        });
++      } catch {/* The explicit enable action reports service errors; passive language detection does not change preferences. */}
++    };
++    this.unsubscribe = subscribeRendition(rendition, ["rendered"], () => {
++      void detect();
++    });
++    void detect();
++  }
++  applyFlag = async (name: string, next: boolean) => {
++    const value = next ? "yes" : "no";
++    if (name === "isShowPageBorder") {
++      saveSettings(ConfigService, {
++        isShowPageBorder: value,
++        ...(next ? {
++          isHideBackground: "yes"
++        } : {})
++      });
++      this.setState({
++        isShowPageBorder: next,
++        isHideBackground: next ? true : this.state.isHideBackground
++      });
++      if (next) this.props.handleHideBackground(true);
++      this.props.handleShowBorder(next);
++      return;
++    }
++    ConfigService.setReaderConfig(name, value);
++    this.setState(({
++      [name]: next
++    } as any));
++    const dispatch = {
++      isHideHeader: this.props.handleHideHeader,
++      isHideFooter: this.props.handleHideFooter,
++      isHideBackground: this.props.handleHideBackground
++    };
++    if (name in dispatch) {
++      dispatch[name](next);
++      return;
++    }
++    if (name === "isAllowScript") {
++      BookUtil.reloadBooks(this.props.currentBook);
++      return;
++    }
++    await this.props.renderBookFunc();
++  };
++  private applyListFlag = async (name: "isSeperateStyle" | "isWordDefinition", next: boolean) => {
++    const book = this.props.currentBook;
++    let lang = "";
++    if (name === "isWordDefinition" && next) {
++      if (!this.props.isAuthed) throw new Error(this.props.t("Please upgrade to Pro to use this feature"));
++      const text = await this.props.htmlBook?.rendition.audioText();
++      lang = text?.length ? detectLocalLanguage(text.slice(0, 500).join(" ")) : "";
++      if (book.key !== this.props.currentBook.key) throw new Error("当前图书已切换，请重新操作");
++      if (lang === "ko") throw new Error(this.props.t("Unsupported language for word definition, currently only Chinese, Japanese and English are supported"));
++    }
++    const key = name === "isSeperateStyle" ? "seperateStyleBooks" : "wordDefinitionBooks";
++    if (next) ConfigService.setListConfig(book.key, key);else ConfigService.deleteListConfig(book.key, key);
++    this.setState(({
++      [name]: next,
++      ...(name === "isWordDefinition" ? {
++        wordDefinitionLang: lang
++      } : {})
++    } as any));
++    if (name === "isSeperateStyle") this.props.handleBackgroundColor(ConfigService.getReaderConfig("backgroundColor") || "");
++    await this.props.renderBookFunc();
++  };
++  render() {
++    const isPDF = this.props.currentBook.format === "PDF" && !ConfigService.getAllListConfig("convertPDFBooks").includes(this.props.currentBook.key);
++    const langKey = this.state.wordDefinitionLang === "zh" ? "currentChineseLevel" : this.state.wordDefinitionLang === "ja" ? "currentJapaneseLevel" : this.state.wordDefinitionLang === "en" ? "currentEnglishLevel" : "";
++    const level = wordFrequencyList.find(item => item.value === langKey);
++    return <div className={css.fields}>
++   <SettingsToggle label={this.props.t("Custom book style (CSS)")} checked={this.state.isCustomBookCSS} onChange={async next => {
++        ConfigService.setReaderConfig("isCustomBookCSS", next ? "yes" : "no");
++        this.setState({
++          isCustomBookCSS: next
++        });
++        if (this.state.customBookCSS) await this.props.renderBookFunc();
++      }} />
++   {this.state.isCustomBookCSS && <form className={css.fields} onSubmit={async event => {
++        event.preventDefault();
++        try {
++          ConfigService.setReaderConfig("customBookCSS", this.state.customBookCSS);
++          await this.props.renderBookFunc();
++          if (this.mounted) this.setState({
++            cssError: ""
++          });
++        } catch (reason) {
++          if (this.mounted) this.setState({
++            cssError: reason instanceof Error ? reason.message : "样式保存失败"
++          });
++        }
++      }}><Field label={this.props.t("Custom book style (CSS)")}><Textarea value={this.state.customBookCSS} onChange={event => this.setState({
++            customBookCSS: event.target.value
++          })} /></Field><Button type="submit">应用正文样式</Button>{this.state.cssError && <Message error>{this.state.cssError}</Message>}</form>}
++   <SettingsToggle label={this.props.t("Enable seperate style for this book")} checked={this.state.isSeperateStyle} onChange={next => this.applyListFlag("isSeperateStyle", next)} />
++   <SettingsToggle label={this.props.t("Enable word definitions")} description={this.props.t("Add definition next to the English, Chinese, Japanese words")} checked={this.state.isWordDefinition} onChange={next => this.applyListFlag("isWordDefinition", next)} />
++   {this.state.isWordDefinition && level && <PreferenceSelect label={this.props.t(level.title)} value={this.state[langKey]} options={level.option.map(option => ({
++        value: option.value,
++        label: this.props.t(option.label)
++      }))} onChange={async value => {
++        ConfigService.setReaderConfig(langKey, value);
++        this.setState(({
++          [langKey]: value
++        } as any));
++        await this.props.renderBookFunc();
++      }} />}
++   {readerSettingList.filter(item => !isPDF || item.isPDF).map(item => <SettingsToggle key={item.propName} label={this.props.t(item.title)} checked={this.state[item.propName]} onChange={next => this.applyFlag(item.propName, next)} />)}
++  </div>;
++  }
++}
++export default ReadingSwitches;
+diff --git a/src/setupTests.ts b/src/setupTests.ts
+index 0c76d49..8e9ed73 100644
+--- a/src/setupTests.ts
++++ b/src/setupTests.ts
+@@ -130,8 +130,8 @@ jest.mock("@flowstack-ui/brick", () => {
+   };
+   const Pass = ({ children }: any) => React.createElement(React.Fragment, null, children);
+ 
+-  const ToolbarRoot = ({ children, ...props }: any) =>
+-    React.createElement("div", { role: "toolbar", ...props }, children);
++  const ToolbarRoot = ({ children, ariaLabel, ...props }: any) =>
++    React.createElement("div", { role: "toolbar", ...props, "aria-label": ariaLabel }, children);
+   const ToolbarButton = ({ children, ...props }: any) =>
+     React.createElement("button", { type: "button", ...props }, children);
+ 
+-- 
+2.50.1 (Apple Git-155)
+

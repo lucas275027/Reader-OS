@@ -1,0 +1,205 @@
+diff --git a/src/reader-ui/library/LibraryWorkspace.tsx b/src/reader-ui/library/LibraryWorkspace.tsx
+--- a/src/reader-ui/library/LibraryWorkspace.tsx
++++ b/src/reader-ui/library/LibraryWorkspace.tsx
+@@ -20,6 +20,7 @@
+ import { Button, Input, Message } from '../primitives/Controls';
+ import { ReaderIcon } from '../primitives/ReaderIcon';
+ import { Menu } from '../overlays/Menu';
++import { Popover } from '../overlays/Popover';
+ import { Drawer } from '../overlays/Drawer';
+ import { BookCover, BookProgress, BookInspector } from './BookInspector';
+ import { BatchActions } from './BatchActions';
+@@ -160,7 +161,6 @@
+     {id:'recent', label:'最近阅读', href:'#/manager/recent'},
+     {id:'favorite', label:'收藏', href:'#/manager/favorite'},
+   ];
+-  const coverSizeInput=view==='grid'?<div className={css.coverSizeControl}><input type="range" min="80" max="240" step="8" value={coverSize} aria-label="封面大小" aria-valuetext={`${coverSize} 像素`} onChange={e=>resizeCovers(Number(e.currentTarget.value))}/></div>:null;
+   const importActions=[{id:'local',label:'导入本地图书',onSelect:p.onImport},{id:'folder',label:'导入文件夹',onSelect:p.onImportFolder},{id:'url',label:'从链接导入',onSelect:p.onImportURL},{id:'cloud',label:'从云端导入',onSelect:p.onImportCloud},{id:'opds',label:'从 OPDS 导入',onSelect:p.onImportOPDS}];
+   const libraryActions=[{id:'classify',label:'AI 分类',onSelect:()=>setClassificationOpen(true)},{id:'select',label:'多选',onSelect:()=>{p.handleSelectedBooks([]);p.handleSelectBook(true);}},{id:'manage',label:'管理书架',onSelect:p.onManage}];
+   const headerActions=<div className={css.headerCommands}>
+@@ -193,7 +193,55 @@
+       )}
+     </nav>
+   )}
+-  <div className={css.browseControls} hidden={home}><div className={css.filterRow}><ToggleGroup.Root type="single" value={filter} onValueChange={value=>{if(value)setFilter(value as ReadingFilter);}} aria-label="筛选阅读状态" className={css.readingSwitch} shape="pill" size="sm" variant="ghost" tone="accent">{[{id:'all',label:'全部'},{id:'reading',label:'在读'},{id:'finished',label:'已读'}].map(item=><ToggleGroup.Item key={item.id} value={item.id}>{item.label}</ToggleGroup.Item>)}</ToggleGroup.Root><div className={css.filterTools}>{phone?<><span className={css.mobileBookCount} aria-live="polite">{items.length} 本</span><Menu glass trigger={<Button variant="ghost" tone="neutral" shape="pill" aria-label="筛选与排序">筛选<ReaderIcon name="down"/></Button>} actions={[{id:'category',label:'主分类',children:categoryActions},...(tags.length?[{id:'tags',label:'标签',children:tagActions}]:[]),{id:'sort',label:'排序',onSelect:p.onSort,disabled:p.section==='recent'},{id:'view',label:view==='grid'?'切换列表视图':'切换网格视图',onSelect:()=>setView(view==='grid'?'list':'grid')}]}/></>:<><div className={css.filterCommands}><Menu glass trigger={<Button variant="ghost" tone="neutral" shape="pill" aria-label="按主分类筛选">分类<ReaderIcon name="down"/></Button>} actions={[{id:'all',label:'全部分类',onSelect:()=>setCategory('')},...[...PRIMARY_CATEGORIES,'未分类'].map(name=>({id:name,label:name,onSelect:()=>setCategory(name==='未分类'?':unclassified':name)}))]}/>{tags.length>0&&<Menu glass trigger={<Button variant="ghost" tone="neutral" shape="pill" aria-label="按标签筛选">标签<ReaderIcon name="down"/></Button>} actions={[{id:'clear',label:'清除标签筛选',onSelect:()=>setTag('')},...tags.map(t=>({id:t.tag,label:`${t.tag} · ${t.count}`,onSelect:()=>setTag(t.tag)}))]}/>}<Button variant="ghost" tone="neutral" shape="pill" onClick={p.onSort} disabled={p.section==='recent'}>排序</Button></div><div className={css.viewTools}>{coverSizeInput}<ToggleGroup.Root type="single" value={view} onValueChange={value=>{if(value)setView(value);}} aria-label="书库视图" className={css.viewSwitch} shape="pill" size="sm" variant="ghost" tone="neutral"><ToggleGroup.Item iconOnly value="grid" aria-label="网格视图"><ReaderIcon name="grid"/></ToggleGroup.Item><ToggleGroup.Item iconOnly value="list" aria-label="列表视图"><ReaderIcon name="list"/></ToggleGroup.Item></ToggleGroup.Root></div></>}</div></div>{phone&&coverSizeInput}{(category||tag)&&<div className={css.activeFilters} aria-label="当前筛选条件">{category&&<Button size="sm" variant="soft" onClick={()=>setCategory('')} aria-label="清除主分类筛选">{category===':unclassified'?'未分类':category.startsWith(':tag:')?category.slice(5):category} ×</Button>}{tag&&<Button size="sm" variant="soft" onClick={()=>setTag('')} aria-label="清除标签筛选">#{tag} ×</Button>}</div>}{syncStatus&&syncStatus.text!=='已读取 Vault 中的阅读状态'&&(syncStatus.error?<Message error>{syncStatus.text}</Message>:<p className={css.syncStatus} role="status">{syncStatus.text}</p>)}</div>
++  <div className={css.browseControls} hidden={home}>
++    <div className={css.filterRow}>
++      <ToggleGroup.Root type="single" value={filter} onValueChange={value=>{if(value)setFilter(value as ReadingFilter);}}
++        aria-label="筛选阅读状态" className={css.readingSwitch} shape="pill" size="sm" variant="ghost" tone="accent">
++        <ToggleGroup.Item value="all">全部</ToggleGroup.Item>
++        <ToggleGroup.Item value="reading">在读</ToggleGroup.Item>
++        <ToggleGroup.Item value="finished">已读</ToggleGroup.Item>
++      </ToggleGroup.Root>
++      {phone&&<span className={css.mobileBookCount} aria-live="polite">{items.length} 本</span>}
++      <div className={css.filterTools} role="group" aria-label="书架工具">
++        <Menu glass
++          trigger={<Button size="sm" variant="ghost" tone="neutral" data-active={Boolean(category||tag)}>
++            筛选<ReaderIcon name="down"/>
++          </Button>}
++          actions={[
++            {id:'category',label:'分类',children:categoryActions},
++            ...(tags.length ? [{id:'tags',label:'标签',children:tagActions}] : []),
++          ]}/>
++        <Button size="sm" variant="ghost" tone="neutral" onClick={p.onSort}
++          disabled={p.section==='recent'} title={p.section==='recent'?'最近阅读按阅读时间排列':undefined}>排序</Button>
++        <Popover label="书架视图"
++          trigger={<Button size="sm" variant="ghost" tone="neutral" aria-label="视图">
++            <ReaderIcon name={view==='grid'?'grid':'list'}/>视图
++          </Button>}>
++          <div className={css.viewOptions}>
++            <ToggleGroup.Root type="single" value={view} onValueChange={value=>{if(value)setView(value);}}
++              aria-label="书架布局" className={css.viewSwitch} shape="rounded" size="sm" variant="ghost" tone="accent">
++              <ToggleGroup.Item value="grid" aria-label="网格视图"><ReaderIcon name="grid"/>网格</ToggleGroup.Item>
++              <ToggleGroup.Item value="list" aria-label="列表视图"><ReaderIcon name="list"/>列表</ToggleGroup.Item>
++            </ToggleGroup.Root>
++            {view==='grid'&&<div className={css.coverSizeControl}>
++              <input type="range" min="80" max="240" step="8" value={coverSize}
++                aria-label="封面大小" aria-valuetext={`${coverSize} 像素`}
++                onChange={e=>resizeCovers(Number(e.currentTarget.value))}/>
++            </div>}
++          </div>
++        </Popover>
++      </div>
++    </div>
++    {(category||tag)&&<div className={css.activeFilters} aria-label="当前筛选条件">
++      {category&&<Button size="sm" variant="soft" onClick={()=>setCategory('')} aria-label="清除主分类筛选">
++        {category===':unclassified'?'未分类':category.startsWith(':tag:')?category.slice(5):category} ×
++      </Button>}
++      {tag&&<Button size="sm" variant="soft" onClick={()=>setTag('')} aria-label="清除标签筛选">#{tag} ×</Button>}
++    </div>}
++    {syncStatus&&syncStatus.text!=='已读取 Vault 中的阅读状态'&&(
++      syncStatus.error ? <Message error>{syncStatus.text}</Message> : <p className={css.syncStatus} role="status">{syncStatus.text}</p>
++    )}
++  </div>
+   <div className={css.libraryScroll} data-reader-library-scroll="">{p.isSelectBook&&<BatchActions books={records} visibleBooks={items} selectedBooks={p.selectedBooks} searchResults={items} isSearch={!!query} handleSelectBook={p.handleSelectBook} handleSelectedBooks={p.handleSelectedBooks} handleAddDialog={p.handleAddDialog} handleDeleteDialog={p.handleDeleteDialog} t={text=>text}/>}{loading ? <p className={css.empty} role="status">正在读取书库…</p> : error ? <div className={css.empty}><Message error>{error}</Message><Button onClick={() => reload(old => old + 1)}>重试读取</Button></div> : <>
+     {home ? <div className={css.readingHome}>
+       {continuedBooks.length > 0 && <section aria-label="继续阅读" className={css.homeSection}>
+diff --git a/src/reader-ui/library/LibraryWorkspace.module.css b/src/reader-ui/library/LibraryWorkspace.module.css
+--- a/src/reader-ui/library/LibraryWorkspace.module.css
++++ b/src/reader-ui/library/LibraryWorkspace.module.css
+@@ -14,7 +14,7 @@
+ .titleGroup{display:flex;align-items:baseline;gap:10px;min-inline-size:0;flex-shrink:0}.titleGroup h1{margin:0;font-size:17px;font-weight:600;line-height:24px;letter-spacing:-.02em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.bookCount{font-size:11px;color:var(--ui-secondary);white-space:nowrap;font-variant-numeric:tabular-nums}
+ .topbarActions{display:flex;align-items:center;gap:12px;min-inline-size:0;flex:1}.headerCommands{display:flex;align-items:center;gap:2px;margin-inline-start:auto;flex-shrink:0}.headerCommands button{font-size:12px;min-block-size:32px;padding-inline:10px}.headerCommands svg{inline-size:17px;block-size:17px}
+ .searchSlot{min-inline-size:0;inline-size:240px;max-inline-size:42vw}.searchSlot .search{inline-size:100%;--brick-input-min-block-size:32px;--brick-input-radius:7px;--brick-input-background:transparent;--brick-input-border:transparent;--brick-input-foreground:var(--ui-text);--brick-input-placeholder-foreground:var(--ui-secondary);--brick-input-adornment-foreground:var(--ui-secondary);--brick-input-font-size:12px;--brick-input-font-weight:400}.searchSlot:focus-within{border-radius:7px;box-shadow:0 0 0 2px var(--ui-accent)}
+-.browseControls{padding:0 28px 16px;min-inline-size:0}.filterRow{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}.filterTools{display:flex;align-items:center;gap:12px;min-inline-size:0}.filterCommands{display:flex;align-items:center;gap:0;background:transparent;border:0;box-shadow:none}.filterCommands>button{font-size:11px;min-block-size:30px;padding-inline:8px;white-space:nowrap}.filterTools svg{inline-size:13px;block-size:13px}.readingSwitch,.viewSwitch{padding:2px;background:transparent;border:0;box-shadow:none;border-radius:7px;min-block-size:30px}.readingSwitch>button,.viewSwitch>button{min-block-size:28px;font-size:11px;border-radius:5px}.activeFilters{display:flex;gap:6px;flex-wrap:wrap;margin-block-start:8px}.syncStatus{margin:8px 0 0;font-size:11px;color:var(--ui-secondary);line-height:1.5;overflow-wrap:anywhere}
++.browseControls{padding:0 28px 16px;min-inline-size:0}.filterRow{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}.filterTools{display:flex;align-items:center;gap:12px;min-inline-size:0}.filterTools svg{inline-size:13px;block-size:13px}.readingSwitch,.viewSwitch{padding:2px;background:transparent;border:0;box-shadow:none;border-radius:7px;min-block-size:30px}.readingSwitch>button,.viewSwitch>button{min-block-size:28px;font-size:11px;border-radius:5px}.activeFilters{display:flex;gap:6px;flex-wrap:wrap;margin-block-start:8px}.syncStatus{margin:8px 0 0;font-size:11px;color:var(--ui-secondary);line-height:1.5;overflow-wrap:anywhere}
+ .libraryScroll{overflow:auto;min-block-size:0;padding:4px 28px 32px;scrollbar-gutter:stable;scroll-padding-block:16px}
+ .books{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,var(--library-cover-size,96px)),min(100%,var(--library-cover-size,96px))));gap:28px 18px;align-items:stretch;justify-content:start}
+ .book{position:relative;display:flex;flex-direction:column;min-inline-size:0;border-radius:4px}.library .bookSelect.bookSelect{display:flex;flex-direction:column;align-items:stretch;justify-content:flex-start;inline-size:100%;flex:1;min-block-size:0;padding:0;gap:0;white-space:normal;text-align:start;background:transparent;color:var(--ui-text)}
+@@ -41,13 +41,13 @@
+ .inspectorTags{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 20px;}
+ .inspectorTags span{font-size:12px;line-height:24px;padding-inline:8px;border-radius:6px;background:var(--ui-subtle);color:var(--ui-secondary);overflow-wrap:anywhere;}
+ @media(max-width:759px){.categoryRow{gap:6px;margin-bottom:14px;padding-bottom:12px;}.categoryChoices :global(.brick-toggle-group-item){min-height:44px;max-width:180px;}}
+-@media(max-width:900px) and (min-width:651px){.topbar.quietHeader{padding-inline:20px;gap:12px}.titleGroup{gap:6px}.titleGroup h1{font-size:15px}.bookCount{font-size:10px}.searchSlot{inline-size:180px}.browseControls,.libraryScroll{padding-inline:20px}.filterTools{gap:6px}.filterCommands>button{padding-inline:6px}}
++@media(max-width:900px) and (min-width:651px){.topbar.quietHeader{padding-inline:20px;gap:12px}.titleGroup{gap:6px}.titleGroup h1{font-size:15px}.bookCount{font-size:10px}.searchSlot{inline-size:180px}.browseControls,.libraryScroll{padding-inline:20px}.filterTools{gap:6px}}
+ @media(max-width:650px){
+  .app,.app[data-state="expanded"]{grid-template-columns:minmax(0,1fr);padding:0;gap:0}.app>.mainContent{grid-area:1/1;padding-block:52px calc(64px + env(safe-area-inset-bottom,0px))}.app>.sidebar{display:none}
+  .mobileHeader{position:absolute;z-index:5;inset:0 0 auto;block-size:52px;display:flex;align-items:center;justify-content:space-between;padding-inline:12px;box-sizing:border-box;background:var(--glass-canvas);border-bottom:1px solid var(--ui-border-subtle)}.mobileHeader strong{font-size:16px;font-weight:600;flex:1;min-inline-size:0;padding-inline:8px;text-align:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.mobileHeader button{flex-shrink:0;min-inline-size:44px;min-block-size:44px}.mobileHeader .headerCommands{margin:0}.mobileHeader .headerCommands button{padding-inline:8px}
+  .mobileTabs{position:absolute;z-index:5;inset:auto 0 0;display:flex;justify-content:space-around;align-items:center;min-block-size:64px;padding-block-end:env(safe-area-inset-bottom,0px);background:var(--glass-canvas);border-top:1px solid var(--ui-border-subtle)}.mobileTabs>button{min-inline-size:84px;min-block-size:52px;padding:8px;color:var(--ui-secondary)}.mobileTabs>button[aria-current="page"]{color:var(--ui-accent-text)}.mobileTabs .tabContent{display:flex;flex-direction:column;align-items:center;gap:3px;font-size:11px}.mobileDrawer .navLabel{display:block}.mobileDrawer{display:grid;gap:20px}
+  .topbar.quietHeader{display:block;height:0;min-block-size:0;margin:0;padding:0;overflow:hidden}.quietHeader .titleGroup{display:none}.topbar.quietHeader[data-phone-search="true"]{height:auto;padding:8px 16px;overflow:visible}.quietHeader .searchSlot[data-open="true"]{display:block;inline-size:100%;max-inline-size:none}.searchSlot .search{--brick-input-min-block-size:40px}
+- .browseControls{padding:8px 16px 12px}.filterRow{flex-wrap:nowrap;gap:8px}.filterTools{gap:6px}.filterTools .viewSwitch{display:none}.filterTools>button,.readingSwitch>button{min-block-size:40px;font-size:12px}.libraryScroll{padding:2px 16px 28px}.books{gap:24px 16px}.bookActions{opacity:1}.bookActions button{min-block-size:40px;block-size:40px;min-inline-size:30px}.bookCopy h2{font-size:12px}.bookMeta>p{font-size:10px}
++ .browseControls{padding:8px 16px 12px}.filterRow{gap:8px}.filterTools{gap:6px}.filterTools>button,.readingSwitch>button{min-block-size:40px;font-size:12px}.libraryScroll{padding:2px 16px 28px}.books{gap:24px 16px}.bookActions{opacity:1}.bookActions button{min-block-size:40px;block-size:40px;min-inline-size:30px}.bookCopy h2{font-size:12px}.bookMeta>p{font-size:10px}
+ }
+ 
+ @media(hover:none){.bookActions{opacity:1}}
+@@ -55,23 +55,22 @@
+ .library[data-cover-motion="off"] .bookCover,.library[data-cover-motion="off"] .coverImage img{transition:none!important;transform:none!important}
+ 
+ /* Cover scale belongs to the view tools, without another toolbar row. */
+-.viewTools{display:flex;align-items:center;gap:12px;flex-shrink:0}
+-.coverSizeControl{display:flex;align-items:center;justify-content:flex-end;min-block-size:32px;flex-shrink:0}
+-.coverSizeControl input{appearance:none;inline-size:84px;block-size:28px;margin:0;background:transparent;cursor:pointer;accent-color:var(--ui-accent)}
++.coverSizeControl{display:flex;align-items:center;border-block-start:1px solid var(--ui-border-subtle);padding-block-start:8px}
++.coverSizeControl input{appearance:none;inline-size:100%;block-size:32px;margin:0;background:transparent;cursor:pointer;accent-color:var(--ui-accent)}
+ .coverSizeControl input::-webkit-slider-runnable-track{block-size:3px;border-radius:2px;background:var(--ui-border-subtle)}
+ .coverSizeControl input::-webkit-slider-thumb{appearance:none;inline-size:11px;block-size:11px;margin-block-start:-4px;border:0;border-radius:50%;background:var(--ui-secondary);transition:background 120ms ease-out}
+ .coverSizeControl input::-moz-range-track{block-size:3px;border:0;border-radius:2px;background:var(--ui-border-subtle)}
+ .coverSizeControl input::-moz-range-thumb{inline-size:11px;block-size:11px;border:0;border-radius:50%;background:var(--ui-secondary)}
+ .coverSizeControl input:hover::-webkit-slider-thumb,.coverSizeControl input:focus-visible::-webkit-slider-thumb{background:var(--ui-accent)}
+ .coverSizeControl input:focus-visible{outline:2px solid var(--ui-accent);outline-offset:3px;border-radius:4px}
+-@media(max-width:650px){.browseControls>.coverSizeControl{min-block-size:28px}.coverSizeControl input{block-size:40px}}
++@media(max-width:650px){.coverSizeControl input{block-size:40px}}
+ 
+ .titleGroup h1 { font-size: var(--reader-page-title); line-height: 1.3; }
+ .navigation { font-size: .8125rem; }
+ .bookCopy h2 { font-size: .8125rem; line-height: 1.4; }
+ .bookMeta > p { font-size: .6875rem; }
+ .searchSlot .search { --brick-input-background: var(--ui-subtle); }
+-.filterCommands > button, .readingSwitch > button, .viewSwitch > button { font-size: .75rem; }
++.readingSwitch > button, .viewSwitch > button { font-size: .75rem; }
+ @media (max-width: 760px) {
+   .topbarActions { gap: 6px; }
+   .titleGroup { flex-shrink: 1; }
+@@ -207,3 +206,23 @@
+  .mobileTabs .tabContent { font-size: .6875rem; line-height: 1.2; }
+  .mobileDrawer { gap: 14px; }
+ }
++
++.filterTools { margin-inline-start:auto; gap:2px; }
++.filterTools > button {
++ min-block-size:32px;
++ padding-inline:8px;
++ color:var(--ui-secondary);
++ white-space:nowrap;
++}
++.filterTools > button:is([aria-expanded="true"],[data-active="true"]) {
++ background:var(--ui-accent-soft);
++ color:var(--ui-accent-text);
++}
++.viewOptions { display:grid; gap:8px; inline-size:min(176px, 68vw); }
++.viewOptions .viewSwitch { display:flex; gap:2px; padding:2px; }
++.viewOptions .viewSwitch > button { flex:1; min-block-size:32px; }
++.viewSwitch svg { inline-size:15px; block-size:15px; }
++@media(max-width:650px) {
++ .filterTools > button, .viewOptions .viewSwitch > button { min-block-size:44px; }
++ .mobileBookCount { margin-inline-start:auto; }
++}
+diff --git a/src/reader-ui/library/LibraryWorkspace.test.tsx b/src/reader-ui/library/LibraryWorkspace.test.tsx
+--- a/src/reader-ui/library/LibraryWorkspace.test.tsx
++++ b/src/reader-ui/library/LibraryWorkspace.test.tsx
+@@ -64,7 +64,13 @@
+   Menu: ({
+     trigger,
+     actions
+-  }: any) => <div>{trigger}{actions.map((a: any) => <button key={a.id} onClick={a.onSelect}>{a.label}</button>)}</div>
++  }: any) => <div>{trigger}{actions.map((a: any) => <div key={a.id}><button onClick={a.onSelect}>{a.label}</button>{a.children?.map((child:any)=><button key={child.id} onClick={child.onSelect}>{child.label}</button>)}</div>)}</div>
++}));
++jest.mock('../overlays/Popover', () => ({
++  Popover: ({trigger,children,label}:any) => {
++    const [open,setOpen] = require('react').useState(false);
++    return <>{require('react').cloneElement(trigger,{onClick:()=>setOpen(!open)})}{open&&<div role="dialog" aria-label={label}>{children}</div>}</>;
++  }
+ }));
+ jest.mock('../primitives/Controls', () => {
+   const React = require('react');
+@@ -268,6 +274,8 @@
+   localStorage.removeItem('reader-center:cover-size');
+   const p=props();
+   await act(async()=>root.render(<LibraryWorkspace {...p}/>));
++  expect(host.querySelector('input[aria-label="封面大小"]')).toBeNull();
++  await click('视图');
+   const slider=host.querySelector('input[aria-label="封面大小"]') as HTMLInputElement;
+   expect(slider.value).toBe('96');
+   expect(slider.parentElement?.parentElement?.querySelector('[aria-label="网格视图"]')).not.toBeNull();
+@@ -275,8 +283,13 @@
+   expect(slider.parentElement?.querySelector('output')).toBeNull();
+   await act(async()=>{slider.value='176';Simulate.change(slider);});
+   expect((host.querySelector('section') as HTMLElement).style.getPropertyValue('--library-cover-size')).toBe('176px');
++  await click('列表');
++  expect(host.querySelector('input[aria-label="封面大小"]')).toBeNull();
++  await click('网格');
++  expect((host.querySelector('input[aria-label="封面大小"]') as HTMLInputElement).value).toBe('176');
+   await act(async()=>root.render(<div/>));
+   await act(async()=>root.render(<LibraryWorkspace {...p}/>));
++  await click('视图');
+   expect((host.querySelector('input[aria-label="封面大小"]') as HTMLInputElement).value).toBe('176');
+   localStorage.removeItem('reader-center:cover-size');
+ });
+@@ -284,6 +297,7 @@
+ it('falls back to the default cover size for an invalid saved preference', async () => {
+   localStorage.setItem('reader-center:cover-size','9999');
+   await act(async()=>root.render(<LibraryWorkspace {...props()}/>));
++  await click('视图');
+   expect((host.querySelector('input[aria-label="封面大小"]') as HTMLInputElement).value).toBe('96');
+   localStorage.removeItem('reader-center:cover-size');
+ });

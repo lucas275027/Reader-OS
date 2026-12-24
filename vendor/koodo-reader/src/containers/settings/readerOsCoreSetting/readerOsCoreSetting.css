@@ -1,0 +1,96 @@
+/* Reader OS · settings-only containment and Flowstack Select polish. */
+
+.reader-os-startup-shelf-select {
+  width: 116px;
+  min-width: 116px;
+  min-height: 30px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 9px;
+  border: 1px solid var(--ros-border-soft, rgba(127, 127, 127, 0.24));
+  border-radius: 7px;
+  background: var(--ros-surface-1, var(--background-primary, transparent));
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.reader-os-startup-shelf-select:focus-visible {
+  outline: 2px solid color-mix(in srgb, currentColor 24%, transparent);
+  outline-offset: 1px;
+}
+
+.reader-os-setting-select-menu {
+  min-width: 116px;
+  max-width: 240px;
+  max-height: 240px;
+  box-sizing: border-box;
+  padding: 4px;
+  overflow: hidden;
+  border: 1px solid var(--ros-border-soft, rgba(127, 127, 127, 0.22));
+  border-radius: 10px;
+  background: var(--ros-surface-1, var(--background-primary, #fff));
+  color: var(--ros-text-primary, var(--text-normal, #1f1f1f));
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.16);
+}
+
+.reader-os-setting-select-viewport {
+  padding: 0;
+}
+
+.reader-os-setting-select-item {
+  min-height: 32px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 0 9px;
+  border-radius: 7px;
+  outline: none;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.reader-os-setting-select-item[data-highlighted],
+.reader-os-setting-select-item:focus-visible {
+  background: var(--ros-surface-2, var(--background-modifier-hover, rgba(127, 127, 127, 0.12)));
+}
+
+.reader-os-setting-select-item[data-state="checked"] {
+  color: var(--ros-accent, var(--interactive-accent, #c72b23));
+  font-weight: 600;
+}
+
+.reader-os-advanced-settings {
+  min-width: 0;
+  padding-bottom: 12px;
+}
+
+.reader-os-advanced-settings .setting-dialog-new-plugin {
+  position: static !important;
+  width: calc(100% - 50px);
+  min-width: 0;
+  margin: 14px 25px 22px;
+  display: flex !important;
+  flex-wrap: wrap !important;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px 16px !important;
+  line-height: 1.4;
+}
+
+.reader-os-advanced-settings .setting-dialog-new-plugin > span {
+  min-width: 0;
+  white-space: normal;
+}
+
+.reader-os-advanced-settings .setting-dialog-new-title {
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+.reader-os-advanced-settings .setting-dialog-new-title > span {
+  min-width: 0;
+}

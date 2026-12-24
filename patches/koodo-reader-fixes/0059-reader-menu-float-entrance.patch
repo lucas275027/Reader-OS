@@ -1,0 +1,31 @@
+From 2098875d61e4cb2aa1aee95fd199f7a57ccfee1b Mon Sep 17 00:00:00 2001
+From: lucas275027 <lucas.yelei@icloud.com>
+Date: Sun, 18 Oct 2026 15:38:43 +0800
+Subject: [PATCH] style(reader-ui): add subtle mount-only floating entrance
+
+---
+ src/reader-ui/reader/ReaderPanel.module.css | 10 ++++++++--
+ 1 file changed, 8 insertions(+), 2 deletions(-)
+
+diff --git a/src/reader-ui/reader/ReaderPanel.module.css b/src/reader-ui/reader/ReaderPanel.module.css
+index 3c9430c..0f644ea 100644
+--- a/src/reader-ui/reader/ReaderPanel.module.css
++++ b/src/reader-ui/reader/ReaderPanel.module.css
+@@ -9,6 +9,12 @@
+ .scrim.scrim { background:rgba(20,24,30,.14); }
+ @media(max-width:759px) { .panel.panel { border-radius:14px; } .header.header{padding:16px;} .body.body{padding:0 16px 16px;} }
+ 
+-/* Page-aligned menus appear in place; the viewport-edge Drawer entrance would sweep across the rail. */
+-.panel.panel[data-state]{transform:none;transition:none;}
++/* Animate once on mount, independently of the Drawer positioned-state handoff. */
++.panel.panel[data-state]{transform:none;transition:none;animation:readerPanelFloatIn 160ms cubic-bezier(.2,.8,.2,1) backwards;}
+ .scrim.scrim[data-state]{opacity:1;transition:none;}
++
++@keyframes readerPanelFloatIn {
++ from {opacity:.88;transform:translateY(8px);}
++ to {opacity:1;transform:translateY(0);}
++}
++@media(prefers-reduced-motion:reduce){.panel.panel[data-state]{animation:none;}}
+-- 
+2.50.1 (Apple Git-155)
+

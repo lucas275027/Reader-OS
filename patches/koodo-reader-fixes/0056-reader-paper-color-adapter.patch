@@ -1,0 +1,77 @@
+From a14546c2e9618f3a7cbc7bac343a4e3153f6e704 Mon Sep 17 00:00:00 2001
+From: lucas275027 <lucas.yelei@icloud.com>
+Date: Sun, 18 Oct 2026 11:39:50 +0800
+Subject: [PATCH] Use actual paper color for the legacy frame adapter
+
+---
+ src/pages/reader/component.test.tsx | 9 +++++++--
+ src/pages/reader/component.tsx      | 5 +----
+ 2 files changed, 8 insertions(+), 6 deletions(-)
+
+diff --git a/src/pages/reader/component.test.tsx b/src/pages/reader/component.test.tsx
+index ceb5158..224fb33 100644
+--- a/src/pages/reader/component.test.tsx
++++ b/src/pages/reader/component.test.tsx
+@@ -326,6 +326,11 @@ describe("Reader panel visibility", () => {
+     expect(markup).toContain('aria-label="下一页"');
+   });
+ 
++  it("uses the actual paper color instead of a legacy derived frame tint",()=>{
++    const reader=createReader();reader.props.backgroundColor='#1e1e20';
++    expect(reader.render().props.style['--reader-center-page-background']).toBe('#1e1e20');
++  });
++
+   it("reserves a content-safe area above the page controls", () => {
+     const reader = createReader();
+     const rendered = reader.render() as any;
+@@ -504,14 +509,14 @@ describe("Reader panel visibility", () => {
+     expect(focus).toHaveBeenCalledTimes(1);
+   });
+ 
+-  it("keeps the paper palette independent and assigns stage paint to app tokens", () => {
++  it("uses the current paper color verbatim and assigns stage paint to app tokens", () => {
+     const reader = createReader({
+       backgroundColor: "rgba(197, 231, 207,1)",
+     });
+     const rendered = reader.render() as any;
+     const style = rendered.props.style as Record<string, string>;
+ 
+-    expect(style["--reader-center-page-background"]).toBe("#edf4ee");
++    expect(style["--reader-center-page-background"]).toBe("rgba(197, 231, 207,1)");
+     expect(style["--reader-center-stage-background"]).toBe("var(--ui-canvas)");
+   });
+ 
+diff --git a/src/pages/reader/component.tsx b/src/pages/reader/component.tsx
+index aad481a..69cf116 100644
+--- a/src/pages/reader/component.tsx
++++ b/src/pages/reader/component.tsx
+@@ -18,7 +18,6 @@ import { ReaderProps, ReaderState } from "./interface";
+ import {
+   CLOSED_READER_CHROME_STATE,
+   doesReaderMenuItemUsePanelPosition,
+-  getReaderContextTheme,
+   getReaderContextPresentation,
+   getReaderChromeStateAfterSurfaceClick,
+   getReaderChromeStateForMenuItem,
+@@ -850,9 +849,7 @@ class Reader extends React.Component<ReaderProps, ReaderState> {
+       this.props.backgroundColor ||
+       ConfigService.getReaderConfig("backgroundColor") ||
+       "";
+-    const readerContextTheme = getReaderContextTheme(pageBackground);
+     const readerPanelThemeStyle: React.CSSProperties = {};
+-    const readerSurfaceTheme = readerContextTheme.surface;
+     const readerShellStyle = {
+       "--reader-center-shell-margin": `${this.state.readerShellMetrics.inlineMargin}px`,
+       "--reader-center-shell-top": `${this.state.readerShellMetrics.topMargin}px`,
+@@ -861,7 +858,7 @@ class Reader extends React.Component<ReaderProps, ReaderState> {
+       "--reader-center-page-inline-inset": `${this.state.readerShellMetrics.pageInlineInset}px`,
+       "--reader-center-page-top-inset": `${this.state.readerShellMetrics.pageTopInset}px`,
+       "--reader-center-page-bottom-inset": `${this.state.readerShellMetrics.pageBottomInset}px`,
+-      "--reader-center-page-background": readerSurfaceTheme.pageBackground,
++      "--reader-center-page-background": pageBackground || (readerChromeTheme === "dark" ? "#1e1e20" : "#ffffff"),
+       "--reader-center-stage-background": "var(--ui-canvas)",
+       "--reader-center-stage-foreground":
+         readerChromeTheme === "dark" ? "#b1aaa1" : "#746d65",
+-- 
+2.50.1 (Apple Git-155)
+

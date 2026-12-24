@@ -1,0 +1,269 @@
+diff --git a/src/reader-ui/library/LibraryWorkspace.tsx b/src/reader-ui/library/LibraryWorkspace.tsx
+--- a/src/reader-ui/library/LibraryWorkspace.tsx
++++ b/src/reader-ui/library/LibraryWorkspace.tsx
+@@ -150,6 +150,9 @@
+   const motion = React.useRef<HTMLDivElement>(null);
+   const title = p.shelfTitle || (p.section === 'home' ? '首页' : '我的书架');
+   const filterActive = filter!=='all'||Boolean(category||tag);
++  const showSyncStatus = !!syncStatus && syncStatus.text!=='已读取 Vault 中的阅读状态';
++  const showShelfNavigation = p.section!=='home'&&p.onNavigateShelf;
++
+   const tags=bookTagOptions(records);
+   const inspector = selected ? <BookInspector key={selected.key} book={selected} notes={selectedNotes} location={locations[selected.key] || {}} onRead={read} onOpenNotes={p.onOpenNotes} /> : <p className={css.empty}>选中一本书，查看详情与笔记。</p>;
+   const searchInput=<div className={css.searchSlot} data-open={searchOpen||!!query}><Input className={`${css.search} ${shelf.search}`} startAdornment={<ReaderIcon name="search"/>} type="search" aria-label="搜索书名、作者、标签或分类" placeholder="搜索书库" value={query} onChange={e=>setQuery(e.currentTarget.value)}/></div>;
+@@ -166,75 +169,80 @@
+   const libraryActions=[{id:'classify',label:'AI 分类',onSelect:()=>setClassificationOpen(true)},{id:'select',label:'多选',onSelect:()=>{p.handleSelectedBooks([]);p.handleSelectBook(true);}},{id:'manage',label:'管理书架',onSelect:p.onManage}];
+   const headerActions=<div className={css.headerCommands}>
+     {phone&&<Button variant="ghost" tone="neutral" aria-label="搜索书库" aria-expanded={searchOpen} onClick={()=>setSearchOpen(open=>!open)}><ReaderIcon name="search"/></Button>}
+-    {!phone&&<Menu glass trigger={<Button variant="ghost" tone="neutral" aria-label="导入图书">导入</Button>} actions={importActions}/>}
+-    <Menu glass trigger={<Button variant="ghost" tone="neutral" aria-label="书库更多操作"><ReaderIcon name="more"/></Button>} actions={phone?[{id:'import',label:'导入图书',children:importActions},...libraryActions]:libraryActions}/>
++    {!phone&&p.section==='home'&&<Menu glass trigger={<Button variant="ghost" tone="neutral" aria-label="导入图书">导入</Button>} actions={importActions}/>}
++    <Menu glass trigger={<Button variant="ghost" tone="neutral" aria-label="书库更多操作" title="更多操作"><ReaderIcon name="more"/></Button>} actions={phone||p.section!=='home'?[{id:'import',label:'导入图书',children:importActions},...libraryActions]:libraryActions}/>
+   </div>;
+   const categoryActions=[{id:'all',label:'全部分类',onSelect:()=>setCategory('')},...[...PRIMARY_CATEGORIES,'未分类'].map(name=>({id:name,label:name,onSelect:()=>setCategory(name==='未分类'?':unclassified':name)}))];
+   const tagActions=[{id:'clear',label:'清除标签筛选',onSelect:()=>setTag('')},...tags.map(t=>({id:t.tag,label:`${t.tag} · ${t.count}`,onSelect:()=>setTag(t.tag)}))];
+   const showDetails=(book:Book,trigger:HTMLElement|null)=>{detailTrigger.current=trigger;setSelectedKey(book.key);setDetailOpen(true);};
++  const shelfNavigation = showShelfNavigation ? (
++  <nav className={css.shelfViews} aria-label="我的书架视图">
++    {shelfViews.map(view=>(
++      <a key={view.id} href={view.href} aria-current={!p.shelfTitle&&p.section===view.id?'page':undefined}
++        onClick={event=>{event.preventDefault();p.onNavigateShelf?.(view.id);}}>
++        {view.label}
++      </a>
++    ))}
++    {savedShelves.length>0&&(
++      <Menu glass trigger={
++        <Button variant="ghost" tone="neutral" size="sm" aria-label={p.shelfTitle?`自建书架：${p.shelfTitle}`:'自建书架'} data-active={Boolean(p.shelfTitle)}>
++          <span>{p.shelfTitle||'自建书架'}</span><ReaderIcon name="down"/>
++        </Button>
++      } actions={savedShelves.map(name=>({id:name,label:name,onSelect:()=>p.onNavigateShelf?.('shelf:'+name)}))}/>
++    )}
++  </nav>
++) : null;
++  const shelfTools = (
++  <div className={css.filterTools} role="group" aria-label="书架工具">
++    <Menu glass
++      trigger={<Button size="sm" variant="ghost" tone="neutral" data-active={filterActive} aria-label="筛选与排序" title="筛选与排序">
++        <ReaderIcon name="filter"/>
++      </Button>}
++      actions={[
++        {
++          id:'reading-status',label:'阅读状态',
++          children:[
++            {id:'all',label:'全部状态',onSelect:()=>setFilter('all')},
++            {id:'reading',label:'在读',onSelect:()=>setFilter('reading')},
++            {id:'finished',label:'已读',onSelect:()=>setFilter('finished')},
++          ],
++        },
++        {id:'category',label:'分类',children:categoryActions},
++        ...(tags.length ? [{id:'tags',label:'标签',children:tagActions}] : []),
++        {id:'sort',label:'排序',group:'sort',onSelect:p.onSort,disabled:p.section==='recent'},
++      ]}/>
++    <Popover label="书架视图"
++      trigger={<Button size="sm" variant="ghost" tone="neutral" aria-label="视图" title="视图">
++        <ReaderIcon name={view==='grid'?'grid':'list'}/>
++      </Button>}>
++      <div className={css.viewOptions}>
++        <ToggleGroup.Root type="single" value={view} onValueChange={value=>{if(value)setView(value);}}
++          aria-label="书架布局" className={css.viewSwitch} shape="rounded" size="sm" variant="ghost" tone="accent">
++          <ToggleGroup.Item value="grid" aria-label="网格视图"><ReaderIcon name="grid"/>网格</ToggleGroup.Item>
++          <ToggleGroup.Item value="list" aria-label="列表视图"><ReaderIcon name="list"/>列表</ToggleGroup.Item>
++        </ToggleGroup.Root>
++        {view==='grid'&&<div className={css.coverSizeControl}>
++          <input type="range" min="80" max="240" step="8" value={coverSize}
++            aria-label="封面大小" aria-valuetext={`${coverSize} 像素`}
++            onChange={e=>resizeCovers(Number(e.currentTarget.value))}/>
++        </div>}
++      </div>
++    </Popover>
++  </div>
++  );
+   return <><section className={css.library} aria-label={title} data-cover-motion={coverMotion} style={{'--library-cover-size':`${coverSize}px`} as React.CSSProperties} data-selecting={p.isSelectBook||undefined}><div ref={motion} className={css.libraryMain}>
+-  <header className={`${css.topbar} ${css.quietHeader}`} data-phone-search={phone&&(searchOpen||!!query)||undefined}>
+-    <div className={css.titleGroup}><h1>{title}</h1>{!home&&<span className={css.bookCount}>{loading?'正在读取…':`${items.length} 本图书`}</span>}</div>
+-    {phone ? <>{mobileHeader?createPortal(headerActions,mobileHeader):headerActions}{(searchOpen||!!query)&&searchInput}</> : <div className={css.topbarActions}>{searchInput}{headerActions}</div>}
++  <header className={`${css.topbar} ${css.quietHeader}`} data-shelf-header={p.section!=='home'||undefined} data-phone-search={phone&&(searchOpen||!!query)||undefined}>
++    <div className={css.titleGroup}>
++      <h1>{title}</h1>
++      {p.section==='home'&&!home&&<span className={css.bookCount}>{loading?'正在读取…':`${items.length} 本图书`}</span>}
++    </div>
++    {phone ? <>{mobileHeader?createPortal(headerActions,mobileHeader):headerActions}{(searchOpen||!!query)&&searchInput}</> : <>
++      {shelfNavigation}
++      <div className={css.topbarActions}>{searchInput}{!home&&shelfTools}{headerActions}</div>
++    </>}
+   </header>
+-  <div className={css.browseControls} hidden={home}>
+-    <div className={css.filterRow}>
+-      {p.section!=='home'&&p.onNavigateShelf&&(
+-        <nav className={css.shelfViews} aria-label="我的书架视图">
+-          {shelfViews.map(view=>(
+-            <a key={view.id} href={view.href} aria-current={!p.shelfTitle&&p.section===view.id?'page':undefined}
+-              onClick={event=>{event.preventDefault();p.onNavigateShelf?.(view.id);}}>
+-              {view.label}
+-            </a>
+-          ))}
+-          {savedShelves.length>0&&(
+-            <Menu glass trigger={
+-              <Button variant="ghost" tone="neutral" size="sm" aria-label={p.shelfTitle?`自建书架：${p.shelfTitle}`:'自建书架'} data-active={Boolean(p.shelfTitle)}>
+-                <span>{p.shelfTitle||'自建书架'}</span><ReaderIcon name="down"/>
+-              </Button>
+-            } actions={savedShelves.map(name=>({id:name,label:name,onSelect:()=>p.onNavigateShelf?.('shelf:'+name)}))}/>
+-          )}
+-        </nav>
+-      )}
+-      {phone&&<span className={css.mobileBookCount} aria-live="polite">{items.length} 本</span>}
+-      <div className={css.filterTools} role="group" aria-label="书架工具">
+-        <Menu glass
+-          trigger={<Button size="sm" variant="ghost" tone="neutral" data-active={filterActive}>
+-            筛选<ReaderIcon name="down"/>
+-          </Button>}
+-          actions={[
+-            {
+-              id:'reading-status',label:'阅读状态',
+-              children:[
+-                {id:'all',label:'全部状态',onSelect:()=>setFilter('all')},
+-                {id:'reading',label:'在读',onSelect:()=>setFilter('reading')},
+-                {id:'finished',label:'已读',onSelect:()=>setFilter('finished')},
+-              ],
+-            },
+-            {id:'category',label:'分类',children:categoryActions},
+-            ...(tags.length ? [{id:'tags',label:'标签',children:tagActions}] : []),
+-          ]}/>
+-        <Button size="sm" variant="ghost" tone="neutral" onClick={p.onSort}
+-          disabled={p.section==='recent'} title={p.section==='recent'?'最近阅读按阅读时间排列':undefined}>排序</Button>
+-        <Popover label="书架视图"
+-          trigger={<Button size="sm" variant="ghost" tone="neutral" aria-label="视图">
+-            <ReaderIcon name={view==='grid'?'grid':'list'}/>视图
+-          </Button>}>
+-          <div className={css.viewOptions}>
+-            <ToggleGroup.Root type="single" value={view} onValueChange={value=>{if(value)setView(value);}}
+-              aria-label="书架布局" className={css.viewSwitch} shape="rounded" size="sm" variant="ghost" tone="accent">
+-              <ToggleGroup.Item value="grid" aria-label="网格视图"><ReaderIcon name="grid"/>网格</ToggleGroup.Item>
+-              <ToggleGroup.Item value="list" aria-label="列表视图"><ReaderIcon name="list"/>列表</ToggleGroup.Item>
+-            </ToggleGroup.Root>
+-            {view==='grid'&&<div className={css.coverSizeControl}>
+-              <input type="range" min="80" max="240" step="8" value={coverSize}
+-                aria-label="封面大小" aria-valuetext={`${coverSize} 像素`}
+-                onChange={e=>resizeCovers(Number(e.currentTarget.value))}/>
+-            </div>}
+-          </div>
+-        </Popover>
+-      </div>
+-    </div>
++  <div className={css.browseControls} hidden={home||(!phone&&!filterActive&&!showSyncStatus)}>
++    {phone&&<div className={css.filterRow}>{shelfNavigation}{shelfTools}</div>}
+     {filterActive&&<div className={css.activeFilters} role="group" aria-label="当前筛选条件">
+       {filter!=='all'&&<Button size="sm" variant="soft" onClick={()=>setFilter('all')} aria-label="清除阅读状态筛选">
+         {filter==='reading'?'在读':'已读'} ×
+@@ -244,10 +252,11 @@
+       </Button>}
+       {tag&&<Button size="sm" variant="soft" onClick={()=>setTag('')} aria-label="清除标签筛选">#{tag} ×</Button>}
+     </div>}
+-    {syncStatus&&syncStatus.text!=='已读取 Vault 中的阅读状态'&&(
++    {showSyncStatus&&syncStatus&&(
+       syncStatus.error ? <Message error>{syncStatus.text}</Message> : <p className={css.syncStatus} role="status">{syncStatus.text}</p>
+     )}
+   </div>
++  {!home&&<span className={css.shelfCount} role="status">{loading?'正在读取书库…':`${items.length} 本图书`}</span>}
+   <div className={css.libraryScroll} data-reader-library-scroll="">{p.isSelectBook&&<BatchActions books={records} visibleBooks={items} selectedBooks={p.selectedBooks} searchResults={items} isSearch={!!query} handleSelectBook={p.handleSelectBook} handleSelectedBooks={p.handleSelectedBooks} handleAddDialog={p.handleAddDialog} handleDeleteDialog={p.handleDeleteDialog} t={text=>text}/>}{loading ? <p className={css.empty} role="status">正在读取书库…</p> : error ? <div className={css.empty}><Message error>{error}</Message><Button onClick={() => reload(old => old + 1)}>重试读取</Button></div> : <>
+     {home ? <div className={css.readingHome}>
+       {continuedBooks.length > 0 && <section aria-label="继续阅读" className={css.homeSection}>
+diff --git a/src/reader-ui/library/LibraryWorkspace.module.css b/src/reader-ui/library/LibraryWorkspace.module.css
+--- a/src/reader-ui/library/LibraryWorkspace.module.css
++++ b/src/reader-ui/library/LibraryWorkspace.module.css
+@@ -26,7 +26,7 @@
+ .bookActions{display:flex;align-items:center;gap:0;flex-shrink:0;opacity:0;transition:opacity 120ms ease-out}.book:hover .bookActions,.book:focus-within .bookActions{opacity:1}.bookActions button{min-block-size:26px;block-size:26px;min-inline-size:26px;padding:2px;color:var(--ui-secondary)}.bookActions .detailsButton{font-size:10px;padding-inline:3px;min-inline-size:28px}.bookActions svg{inline-size:14px;block-size:14px}.library[data-selecting] .selected{outline:2px solid var(--ui-accent);outline-offset:4px;background:var(--ui-accent-soft)}
+ .coverFallback{box-sizing:border-box;display:flex;flex-direction:column;justify-content:space-between;align-items:flex-start;gap:8px;block-size:100%;inline-size:100%;padding:12px;background:var(--library-nav-surface);color:var(--ui-text);text-align:start}.coverFallback svg{color:var(--ui-secondary);inline-size:16px}.coverFallback strong{font-family:Georgia,"Songti SC",serif;font-size:16px;line-height:1.5;font-weight:500;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;min-block-size:0;overflow:hidden;overflow-wrap:anywhere}.coverFallback span{font-size:10px;color:var(--ui-secondary);max-inline-size:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+ .bookList{display:grid;gap:4px}.library .bookList .bookSelect{flex-direction:row;gap:16px;padding:8px 0}.bookList .bookCover{inline-size:48px;block-size:72px;aspect-ratio:auto;flex-shrink:0;margin:0}.bookList .bookCopy{flex:1;min-inline-size:0;min-block-size:72px;justify-content:center}.bookList .bookCopy h2{font-size:13px}.bookList .bookMeta>p{font-size:11px}.bookList .bookFooter{margin-inline-start:64px}.bookList .progressSlot{max-inline-size:220px}.bookList .bookActions{opacity:1}.bookList .coverFallback{padding:6px;gap:4px}.bookList .coverFallback strong{font-size:10px;-webkit-line-clamp:3}.bookList .coverFallback span,.bookList .coverFallback svg{display:none}
+-.mobileHeaderTools{display:flex;align-items:center;flex-shrink:0}.mobileBookCount{font-size:12px;color:var(--ui-secondary);white-space:nowrap}
++.mobileHeaderTools{display:flex;align-items:center;flex-shrink:0}
+ .empty{padding:56px 20px;color:var(--ui-secondary);text-align:center;line-height:1.8}.empty h2{font-size:20px;color:var(--ui-text)}.empty p{font-size:14px;margin-block-end:20px}
+ .inspector{min-inline-size:0;min-block-size:0;overflow:auto;border-inline-start:1px solid var(--ui-border-subtle);background:var(--ui-base)}.inspectorContent{padding:34px 24px;min-inline-size:0}.overview{display:grid;grid-template-columns:100px minmax(0,1fr);gap:18px;align-items:start}.inspectorCover{inline-size:100px;block-size:144px;position:relative}.overview h2{font-size:18px;font-weight:650;line-height:1.5;margin:0;overflow-wrap:anywhere}.author{font-size:13px;color:var(--ui-secondary);margin:10px 0 20px}.muted{font-size:13px;color:var(--ui-secondary);line-height:1.8;margin:0 0 8px}.chapter{font-size:13px;color:var(--ui-text);line-height:1.7;margin:0}.readActions{display:flex;gap:8px;margin:24px 0}.description{font-size:14px;line-height:1.9;color:var(--ui-secondary);margin:20px 0;overflow-wrap:anywhere}.facts{margin:0;font-size:13px;line-height:1.8;color:var(--ui-text)}.facts>div{display:grid;grid-template-columns:65px minmax(0,1fr);gap:10px;margin-block:6px}.facts dt{color:var(--ui-secondary)}.facts dd{margin:0;overflow-wrap:anywhere}.notesHeading{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:24px 0 14px;padding-block-start:20px;border-block-start:1px solid var(--ui-border-subtle)}.notesHeading h3{font-size:14px;margin:0}.note{margin:18px 0;padding-inline-start:12px;border-inline-start:3px solid var(--ui-accent);font-size:13px;line-height:1.8;color:var(--ui-secondary)}.note p{margin:0 0 8px;white-space:pre-wrap;display:-webkit-box;-webkit-line-clamp:5;-webkit-box-orient:vertical;overflow:hidden}.note footer{font-size:12px}.categoryRow{display:flex;align-items:center;gap:8px 12px;flex-wrap:wrap;margin:0 28px 20px;padding-bottom:16px;border-bottom:1px solid var(--ui-border-subtle);min-width:0;}
+ .categoryLabel{font-size:12px;color:var(--ui-secondary);flex:none;margin-right:4px;}
+@@ -223,8 +223,44 @@
+ .viewSwitch svg { inline-size:15px; block-size:15px; }
+ @media(max-width:650px) {
+  .filterTools > button, .viewOptions .viewSwitch > button { min-block-size:44px; }
+- .mobileBookCount { margin-inline-start:auto; }
+  .filterRow { gap:4px 8px; }
+  .shelfViews { gap:2px; }
+  .shelfViews > a, .shelfViews > button { padding-inline:8px; }
+ }
++
++
++.topbar[data-shelf-header="true"] {
++ justify-content:flex-start;
++ gap:12px;
++ flex-wrap:wrap;
++ min-block-size:64px;
++ padding-block:12px;
++}
++.topbar[data-shelf-header="true"] .topbarActions {
++ flex:0 1 auto;
++ gap:7px;
++ margin-inline-start:auto;
++ flex-wrap:wrap;
++ justify-content:flex-end;
++}
++.topbar[data-shelf-header="true"] .searchSlot { inline-size:min(200px, 30vw); }
++.topbar[data-shelf-header="true"] .headerCommands { margin-inline-start:0; }
++.topbar[data-shelf-header="true"] .shelfViews { background:var(--ui-subtle); padding:3px; border-radius:9px; gap:2px; }
++.topbar[data-shelf-header="true"] .shelfViews > :is(a,button) { min-block-size:28px; padding-inline:8px; }
++.topbar[data-shelf-header="true"] .shelfViews > :is([aria-current="page"],[data-active="true"]) {
++ background:var(--ui-overlay);
++ box-shadow:0 1px 2px rgb(0 0 0 / 10%);
++}
++.filterTools > button {
++ inline-size:32px;
++ padding-inline:0;
++}
++.filterTools > button svg { inline-size:16px; block-size:16px; }
++.browseControls:has(> .activeFilters):not(:has(> .filterRow)) { padding-block-end:8px; }
++.activeFilters { margin-block-start:2px; }
++.shelfCount { position:absolute; inline-size:1px; block-size:1px; overflow:hidden; clip-path:inset(50%); }
++@media (max-width:650px) {
++ .topbar.quietHeader[data-shelf-header="true"] { display:none; }
++ .topbar.quietHeader[data-shelf-header="true"][data-phone-search="true"] { display:block; min-block-size:0; padding:8px 16px; }
++ .filterTools > button { inline-size:44px; }
++}
+diff --git a/src/reader-ui/library/LibraryWorkspace.test.tsx b/src/reader-ui/library/LibraryWorkspace.test.tsx
+--- a/src/reader-ui/library/LibraryWorkspace.test.tsx
++++ b/src/reader-ui/library/LibraryWorkspace.test.tsx
+@@ -276,7 +276,7 @@
+   const p=props();
+   await act(async()=>root.render(<LibraryWorkspace {...p}/>));
+   expect(host.querySelector('input[aria-label="封面大小"]')).toBeNull();
+-  await click('视图');
++  await act(async()=>Simulate.click(host.querySelector('[aria-label="视图"]')!));
+   const slider=host.querySelector('input[aria-label="封面大小"]') as HTMLInputElement;
+   expect(slider.value).toBe('96');
+   expect(slider.parentElement?.parentElement?.querySelector('[aria-label="网格视图"]')).not.toBeNull();
+@@ -290,7 +290,7 @@
+   expect((host.querySelector('input[aria-label="封面大小"]') as HTMLInputElement).value).toBe('176');
+   await act(async()=>root.render(<div/>));
+   await act(async()=>root.render(<LibraryWorkspace {...p}/>));
+-  await click('视图');
++  await act(async()=>Simulate.click(host.querySelector('[aria-label="视图"]')!));
+   expect((host.querySelector('input[aria-label="封面大小"]') as HTMLInputElement).value).toBe('176');
+   localStorage.removeItem('reader-center:cover-size');
+ });
+@@ -298,7 +298,7 @@
+ it('falls back to the default cover size for an invalid saved preference', async () => {
+   localStorage.setItem('reader-center:cover-size','9999');
+   await act(async()=>root.render(<LibraryWorkspace {...props()}/>));
+-  await click('视图');
++  await act(async()=>Simulate.click(host.querySelector('[aria-label="视图"]')!));
+   expect((host.querySelector('input[aria-label="封面大小"]') as HTMLInputElement).value).toBe('96');
+   localStorage.removeItem('reader-center:cover-size');
+ });
+diff --git a/src/reader-ui/primitives/ReaderIcon.tsx b/src/reader-ui/primitives/ReaderIcon.tsx
+--- a/src/reader-ui/primitives/ReaderIcon.tsx
++++ b/src/reader-ui/primitives/ReaderIcon.tsx
+@@ -4,6 +4,7 @@
+   check: <path d="m5 12 4 4L19 6" />,
+   down: <path d="m6 9 6 6 6-6"/>,
+   menu: <path d="M4 6h16 M4 12h16 M4 18h16"/>,
++  filter: <path d="M4 6h16 M7 12h10 M10 18h4"/>,
+   refresh: <><path d="M20 11a8 8 0 1 0-2 6 M20 5v6h-6"/></>,
+   search: <><circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/></>,
+   fullscreen: <path d="M8 3H3v5 M16 3h5v5 M21 16v5h-5 M8 21H3v-5"/>,

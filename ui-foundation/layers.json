@@ -1,0 +1,13 @@
+{
+  "schema": "reader-os.layer-system.v4.1",
+  "layers": {
+    "base": 0,
+    "sticky": 10,
+    "header": 20,
+    "dropdown": 40,
+    "popover": 50,
+    "selection": 60,
+    "modal": 80,
+    "toast": 100
+  }
+}

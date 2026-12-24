@@ -1,0 +1,308 @@
+From 428a741d4939fff08219503f12c1b9e9669a3a48 Mon Sep 17 00:00:00 2001
+From: lucas275027 <lucas.yelei@icloud.com>
+Date: Fri, 23 Oct 2026 12:41:30 +0800
+Subject: [PATCH] feat: add restrained interface transitions without remounting
+ reading state
+
+---
+ src/pages/reader/component.tsx                |  4 +--
+ src/reader-ui/entry.css                       | 22 +++++++++++++++
+ .../library/LibraryWorkspace.module.css       |  4 +++
+ src/reader-ui/library/LibraryWorkspace.tsx    |  4 ++-
+ src/reader-ui/motion/RouteSurface.tsx         | 10 +++++++
+ .../motion/useSurfaceMotion.test.tsx          | 28 +++++++++++++++++++
+ src/reader-ui/motion/useSurfaceMotion.ts      | 15 ++++++++++
+ src/reader-ui/reader/ReaderPanel.module.css   | 17 ++++++-----
+ src/reader-ui/reader/ReaderPanel.test.tsx     | 24 ++++++++++++++++
+ src/reader-ui/reader/ReaderPanel.tsx          | 15 ++++++----
+ src/reader-ui/reader/SpeechWorkspace.tsx      |  2 +-
+ src/router/index.tsx                          |  5 ++--
+ 12 files changed, 129 insertions(+), 21 deletions(-)
+ create mode 100644 src/reader-ui/motion/RouteSurface.tsx
+ create mode 100644 src/reader-ui/motion/useSurfaceMotion.test.tsx
+ create mode 100644 src/reader-ui/motion/useSurfaceMotion.ts
+ create mode 100644 src/reader-ui/reader/ReaderPanel.test.tsx
+
+diff --git a/src/pages/reader/component.tsx b/src/pages/reader/component.tsx
+index 6f33a79..565ff76 100644
+--- a/src/pages/reader/component.tsx
++++ b/src/pages/reader/component.tsx
+@@ -983,12 +983,12 @@ class Reader extends React.Component<ReaderProps, ReaderState> {
+           <span className="icon-grid panel-icon"></span>
+         </div>
+ 
+-        {!isReaderChromeBlocked && this.state.activeReadingMenuItem && ["contents","notes","appearance","ai"].includes(this.state.activeReadingMenuItem) && <ReaderPanel
++        <ReaderPanel open={!isReaderChromeBlocked && !!this.state.activeReadingMenuItem && ["contents","notes","appearance","ai"].includes(this.state.activeReadingMenuItem)}
+           label={this.state.activeReadingMenuItem === "appearance" ? "字体与排版" : this.state.activeReadingMenuItem === "ai" ? "AI 问书" : this.state.activeReadingMenuItem === "notes" ? "笔记" : "目录"}
+           wide={this.state.activeReadingMenuItem === "ai"} style={readerShellStyle}
+           triggerRef={{current:this.readerContextTrigger}} onClose={this.closeReaderContextPanel}
+           rail={<ReaderToolRail active={this.state.activeReadingMenuItem} onSelect={this.handleReadingMenuItem} speechStatus={PLAYBACK_STATE_LABEL[this.state.readerCenterPlaybackState]}/>}
+-        >{this.state.activeReadingMenuItem === "appearance" ? <SettingPanel advancedControls={<><OperationPanel variant="stats"/>{this.renderAdvancedTools()}</>}/> : this.renderContextPanelContent()}</ReaderPanel>}
++        >{this.state.activeReadingMenuItem === "appearance" ? <SettingPanel advancedControls={<><OperationPanel variant="stats"/>{this.renderAdvancedTools()}</>}/> : this.renderContextPanelContent()}</ReaderPanel>
+ 
+         <SpeechWorkspace open={!isReaderChromeBlocked && this.state.activeReadingMenuItem === "speech"}
+           label="朗读" style={readerShellStyle} triggerRef={{current:this.readerContextTrigger}} onClose={this.closeReaderContextPanel}
+diff --git a/src/reader-ui/entry.css b/src/reader-ui/entry.css
+index d3e8685..5f1b4af 100644
+--- a/src/reader-ui/entry.css
++++ b/src/reader-ui/entry.css
+@@ -5,3 +5,25 @@
+   height: 100dvh;
+   min-height: 0;
+ }
++
++/* Shared interface rhythm; rendered book pages keep their own pagination motion. */
++[data-reader-ui-root], [data-reader-ui-portals] {
++  --brick-motion-duration-fast: 180ms;
++  --brick-motion-duration-normal: 240ms;
++  --brick-motion-easing-exit: cubic-bezier(.22,1,.36,1);
++}
++[data-reader-ui-dialog][data-state=open] {
++  animation: reader-task-enter 220ms cubic-bezier(.22,1,.36,1) backwards;
++}
++@keyframes reader-task-enter {
++  from { opacity:0; scale:.985; }
++  to { opacity:1; scale:1; }
++}
++[data-reader-ui-root] [role=tabpanel][data-state=active] {
++  animation: reader-tab-enter 180ms ease-out backwards;
++}
++@keyframes reader-tab-enter { from {opacity:.6;} to {opacity:1;} }
++@media(prefers-reduced-motion:reduce) {
++  [data-reader-ui-dialog][data-state],
++  [data-reader-ui-root] [role=tabpanel][data-state=active] {animation:none;}
++}
+diff --git a/src/reader-ui/library/LibraryWorkspace.module.css b/src/reader-ui/library/LibraryWorkspace.module.css
+index 9ad1a61..f34fac0 100644
+--- a/src/reader-ui/library/LibraryWorkspace.module.css
++++ b/src/reader-ui/library/LibraryWorkspace.module.css
+@@ -28,3 +28,7 @@
+ .bookCover [data-slot="image"]{background:transparent;border-radius:0;}
+ 
+ .books .bookCover{aspect-ratio:2 / 3;border-radius:8px;overflow:hidden;}
++/* Selected-book ownership already changes; reveal its details without moving the shelf. */
++.inspector > * { animation:detailsReveal 180ms ease-out backwards; }
++@keyframes detailsReveal { from{opacity:.6;} to{opacity:1;} }
++@media(prefers-reduced-motion:reduce){.inspector > *{animation:none;}}
+diff --git a/src/reader-ui/library/LibraryWorkspace.tsx b/src/reader-ui/library/LibraryWorkspace.tsx
+index 77bf907..94b880d 100644
+--- a/src/reader-ui/library/LibraryWorkspace.tsx
++++ b/src/reader-ui/library/LibraryWorkspace.tsx
+@@ -1,3 +1,4 @@
++import {useSurfaceMotion} from '../motion/useSurfaceMotion';
+ import React from 'react';
+ import { ToggleGroup } from '@flowstack-ui/brick';
+ import type Book from '../../models/Book';
+@@ -101,9 +102,10 @@ export function LibraryWorkspace(p: LibraryWorkspaceProps) {
+     p.handleReadingBook(book);
+     BookUtil.redirectBook(book);
+   };
++  const motion = useSurfaceMotion(`${p.section}:${p.shelfTitle || ''}:${filter}:${view}`);
+   const title = p.shelfTitle || (p.section === 'recent' ? '最近阅读' : p.section === 'favorite' ? '收藏' : '书库');
+   const inspector = selected ? <BookInspector key={selected.key} book={selected} notes={selectedNotes} location={locations[selected.key] || {}} onRead={read} onOpenNotes={p.onOpenNotes} /> : <p className={css.empty}>选中一本书，查看详情与笔记。</p>;
+-  return <section className={css.library} aria-label={title}><div className={css.libraryMain}><header className={css.heading}><div><h1>{title}</h1><p>{loading ? '正在读取书库…' : `${items.length} 本图书`}</p></div><Input className={css.search} type="search" aria-label="搜索书名、作者" placeholder="搜索书名、作者或关键词" value={query} onChange={e => setQuery(e.currentTarget.value)} /><Menu trigger={<Button variant="solid" tone="accent">导入图书</Button>} actions={[{
++  return <section className={css.library} aria-label={title}><div ref={motion} className={css.libraryMain}><header className={css.heading}><div><h1>{title}</h1><p>{loading ? '正在读取书库…' : `${items.length} 本图书`}</p></div><Input className={css.search} type="search" aria-label="搜索书名、作者" placeholder="搜索书名、作者或关键词" value={query} onChange={e => setQuery(e.currentTarget.value)} /><Menu trigger={<Button variant="solid" tone="accent">导入图书</Button>} actions={[{
+           id: 'local',
+           label: '导入本地图书',
+           onSelect: p.onImport
+diff --git a/src/reader-ui/motion/RouteSurface.tsx b/src/reader-ui/motion/RouteSurface.tsx
+new file mode 100644
+index 0000000..a0807f5
+--- /dev/null
++++ b/src/reader-ui/motion/RouteSurface.tsx
+@@ -0,0 +1,10 @@
++import React from 'react';
++import {useLocation} from 'react-router-dom';
++import {useSurfaceMotion} from './useSurfaceMotion';
++export function RouteSurface({children}:{children:React.ReactNode}) {
++ const {pathname}=useLocation();
++ // Library subviews animate their own content; reading navigation keeps the same engine owner.
++ const key=pathname.startsWith('/manager')?'/manager':pathname;
++ const ref=useSurfaceMotion(key,true);
++ return <div ref={ref} style={{height:'100%',minHeight:0}} data-reader-route-surface="">{children}</div>;
++}
+diff --git a/src/reader-ui/motion/useSurfaceMotion.test.tsx b/src/reader-ui/motion/useSurfaceMotion.test.tsx
+new file mode 100644
+index 0000000..b2e8cb8
+--- /dev/null
++++ b/src/reader-ui/motion/useSurfaceMotion.test.tsx
+@@ -0,0 +1,28 @@
++import React,{act} from 'react';
++import {createRoot} from 'react-dom/client';
++import {useSurfaceMotion} from './useSurfaceMotion';
++declare const jest:any,it:any,expect:any;
++it('cancels interrupted motion without remounting content and respects reduced motion',()=>{
++ (globalThis as any).IS_REACT_ACT_ENVIRONMENT=true;
++ const host=document.createElement('div');document.body.append(host);
++ const root=createRoot(host),cancel=jest.fn(),animate=jest.fn(()=>({cancel}));
++ let reduced=false;
++ const previous=window.matchMedia;
++ window.matchMedia=(()=>({matches:reduced,addEventListener:()=>{},removeEventListener:()=>{}})) as any;
++ function Probe({value}:{value:string}){const ref=useSurfaceMotion(value);return <div ref={ref}><input defaultValue="keep"/></div>}
++ const previousAnimate=HTMLElement.prototype.animate;
++ HTMLElement.prototype.animate=animate as any;
++ try {
++  act(()=>root.render(<Probe value="one"/>));
++  const input=host.querySelector('input');
++  expect(animate).toHaveBeenCalledTimes(1);
++  act(()=>root.render(<Probe value="two"/>));
++  expect(cancel).toHaveBeenCalledTimes(1);
++  expect(host.querySelector('input')).toBe(input);
++  expect(animate).toHaveBeenCalledTimes(2);
++  reduced=true;
++  act(()=>root.render(<Probe value="three"/>));
++  expect(cancel).toHaveBeenCalledTimes(2);
++  expect(animate).toHaveBeenCalledTimes(2);
++ } finally {act(()=>root.unmount());window.matchMedia=previous;HTMLElement.prototype.animate=previousAnimate;host.remove()}
++});
+diff --git a/src/reader-ui/motion/useSurfaceMotion.ts b/src/reader-ui/motion/useSurfaceMotion.ts
+new file mode 100644
+index 0000000..cda43e1
+--- /dev/null
++++ b/src/reader-ui/motion/useSurfaceMotion.ts
+@@ -0,0 +1,15 @@
++import React from 'react';
++/** Animate the existing surface; never remount reading state or queue navigation. */
++export function useSurfaceMotion(key: string, fadeOnly = false) {
++ const ref=React.useRef<HTMLDivElement>(null);
++ React.useLayoutEffect(()=>{
++  const node=ref.current,view=node?.ownerDocument.defaultView;
++  const media=view?.matchMedia?.('(prefers-reduced-motion: reduce)');
++  if(!node?.animate || media?.matches)return;
++  const animation=node.animate(fadeOnly ? [{opacity:.65},{opacity:1}] : [{opacity:.7,translate:'0 6px'},{opacity:1,translate:'0 0'}],{duration:220,easing:'cubic-bezier(.22,1,.36,1)'});
++  const stop=()=>animation.cancel();
++  media?.addEventListener?.('change',stop);
++  return ()=>{stop();media?.removeEventListener?.('change',stop);};
++ },[key,fadeOnly]);
++ return ref;
++}
+diff --git a/src/reader-ui/reader/ReaderPanel.module.css b/src/reader-ui/reader/ReaderPanel.module.css
+index 0660e81..e89f639 100644
+--- a/src/reader-ui/reader/ReaderPanel.module.css
++++ b/src/reader-ui/reader/ReaderPanel.module.css
+@@ -9,15 +9,14 @@
+ .scrim.scrim { background:rgba(20,24,30,.14); }
+ @media(max-width:759px) { .panel.panel { border-radius:14px; } .header.header{padding:16px;} .body.body{padding:0 16px 16px;} }
+ 
+-/* Animate once on mount, independently of the Drawer positioned-state handoff. */
+-.panel.panel[data-state]{transform:none;transition:none;animation:readerPanelFloatIn 160ms cubic-bezier(.2,.8,.2,1) backwards;}
+-.scrim.scrim[data-state]{opacity:1;transition:none;}
+-
+-@keyframes readerPanelFloatIn {
+- from {opacity:.88;transform:translateY(8px);}
+- to {opacity:1;transform:translateY(0);}
+-}
+-@media(prefers-reduced-motion:reduce){.panel.panel[data-state]{animation:none;}}
++/* Public Drawer presence owns exit lifetime and focus restoration. */
++.panel.panel[data-state]{transition:opacity 180ms ease,transform 240ms cubic-bezier(.22,1,.36,1);}
++.panel.panel[data-state=open]{opacity:1;transform:translateX(0);}
++.panel.panel[data-state=closed]{opacity:0;transform:translateX(18px);}
++.scrim.scrim[data-state]{transition:opacity 180ms ease;}
++.scrim.scrim[data-state=open]{opacity:1;}
++.scrim.scrim[data-state=closed]{opacity:0;}
++@media(prefers-reduced-motion:reduce){.panel.panel[data-state],.scrim.scrim[data-state]{transition:none;transform:none;}}
+ /* A single elevated reading-tool surface, shared by contents, notes, AI, audio and typography. */
+ .panel.panel{border-radius:22px;box-shadow:0 16px 48px rgba(0,0,0,.18),0 2px 10px rgba(0,0,0,.07);border:1px solid var(--ui-border-subtle);}
+ .panel.panel[data-reader-ui-theme=dark]{--ui-base:#242426;--ui-subtle:#2e2e31;--ui-raised:#333336;--ui-border:#45454a;--ui-border-subtle:#303034;box-shadow:0 18px 56px rgba(0,0,0,.55),0 2px 10px rgba(0,0,0,.24);}
+diff --git a/src/reader-ui/reader/ReaderPanel.test.tsx b/src/reader-ui/reader/ReaderPanel.test.tsx
+new file mode 100644
+index 0000000..7626ed7
+--- /dev/null
++++ b/src/reader-ui/reader/ReaderPanel.test.tsx
+@@ -0,0 +1,24 @@
++import React,{act} from 'react';
++import {createRoot} from 'react-dom/client';
++import {ReaderUiRoot} from '../ReaderUiRoot';
++import {ReaderPanel} from './ReaderPanel';
++declare const jest:any,it:any,expect:any;
++jest.mock('@flowstack-ui/brick',()=>{
++ const React=require('react');
++ const Pass=({children}:any)=><>{children}</>;
++ return {Drawer:{Root:({children,open}:any)=><div data-open={String(open)}>{children}</div>,Portal:Pass,Overlay:()=>null,Content:Pass,Header:Pass,Title:Pass,Close:Pass,Body:Pass,Branch:Pass},Button:React.forwardRef(({children,...props}:any,ref:any)=><button ref={ref} {...props}>{children}</button>)};
++});
++it('closes the public Drawer while retaining its last content for the exit, then uses fresh content on reopen',()=>{
++ (globalThis as any).IS_REACT_ACT_ENVIRONMENT=true;
++ const host=document.createElement('div');document.body.append(host);const root=createRoot(host);
++ const render=(open:boolean,label:string)=>act(()=>root.render(<ReaderUiRoot><ReaderPanel open={open} label={label} onClose={()=>{}} style={{}} rail={<span>tools</span>}><p>{label} content</p></ReaderPanel></ReaderUiRoot>));
++ try {
++  render(true,'目录');render(false,'默认');
++  expect(host.querySelector('[data-open]')?.getAttribute('data-open')).toBe('false');
++  expect(host.textContent).toContain('目录 content');
++  expect(host.textContent).not.toContain('tools');
++  render(true,'AI');
++  expect(host.textContent).toContain('AI content');
++  expect(host.textContent).not.toContain('目录 content');
++ }finally{act(()=>root.unmount());host.remove()}
++});
+diff --git a/src/reader-ui/reader/ReaderPanel.tsx b/src/reader-ui/reader/ReaderPanel.tsx
+index d5b5798..a033cd2 100644
+--- a/src/reader-ui/reader/ReaderPanel.tsx
++++ b/src/reader-ui/reader/ReaderPanel.tsx
+@@ -9,17 +9,20 @@ import tokens from '../theme/tokens.module.css';
+ import surface from './ReaderSurface.module.css';
+ import css from './ReaderPanel.module.css';
+ /** Page-aligned presentation; Brick still owns modal focus, branches and dismissal. */
+-export function ReaderPanel({label,onClose,children,triggerRef,rail,style,wide=false}:Omit<DialogProps,'open'> & {rail:React.ReactNode;style:React.CSSProperties;wide?:boolean}) {
++export function ReaderPanel({label,onClose,children,triggerRef,rail,style,wide=false,open=true}:Omit<DialogProps,'open'> & {rail:React.ReactNode;style:React.CSSProperties;wide?:boolean;open?:boolean}) {
+  const {mode}=useAppearance(),container=useOverlayContainer();
++ const last=React.useRef({label,wide,children});
++ if(open)last.current={label,wide,children};
++ const visible=last.current;
+  const scope=`${tokens.scope} ${surface.surface}`;
+- return <Drawer.Root open onOpenChange={(open,reason)=>{if(!open)onClose(reason==='escapeKeyDown'?'escape':reason==='backdropClick'?'outside':'action');}}>
++ return <Drawer.Root open={open} onOpenChange={(open,reason)=>{if(!open)onClose(reason==='escapeKeyDown'?'escape':reason==='backdropClick'?'outside':'action');}}>
+   <Drawer.Portal container={container}>
+    <Drawer.Overlay className={`${scope} ${css.scrim}`} data-reader-ui-theme={mode} data-ui-mode={mode}/>
+-   <Drawer.Content size={wide?'lg':'md'} finalFocus={triggerRef} className={`${scope} ${css.panel}`} style={style} data-reader-ui-theme={mode} data-ui-mode={mode} data-reader-panel={wide?'wide':'standard'} onKeyDown={event=>{if(isTaskNavigationKey(event))event.stopPropagation();}}>
+-    <Drawer.Header className={css.header}><Drawer.Title>{label}</Drawer.Title><Drawer.Close asChild><Button size="sm" variant="ghost" tone="neutral" aria-label={`关闭${label}`}>关闭</Button></Drawer.Close></Drawer.Header>
+-    <Drawer.Body className={css.body}><OverlayProvider>{children}</OverlayProvider></Drawer.Body>
++   <Drawer.Content size={visible.wide?'lg':'md'} finalFocus={triggerRef} className={`${scope} ${css.panel}`} style={style} data-reader-ui-theme={mode} data-ui-mode={mode} data-reader-panel={visible.wide?'wide':'standard'} onKeyDown={event=>{if(isTaskNavigationKey(event))event.stopPropagation();}}>
++    <Drawer.Header className={css.header}><Drawer.Title>{visible.label}</Drawer.Title><Drawer.Close asChild><Button size="sm" variant="ghost" tone="neutral" aria-label={`关闭${label}`}>关闭</Button></Drawer.Close></Drawer.Header>
++    <Drawer.Body className={css.body}><OverlayProvider>{visible.children}</OverlayProvider></Drawer.Body>
+    </Drawer.Content>
+-   <Drawer.Branch className={`${scope} ${css.rail}`} style={style} data-reader-ui-theme={mode} data-ui-mode={mode} onKeyDown={event=>{if(isTaskNavigationKey(event))event.stopPropagation();}}>{rail}</Drawer.Branch>
++   {open&&<Drawer.Branch className={`${scope} ${css.rail}`} style={style} data-reader-ui-theme={mode} data-ui-mode={mode} onKeyDown={event=>{if(isTaskNavigationKey(event))event.stopPropagation();}}>{rail}</Drawer.Branch>}
+   </Drawer.Portal>
+  </Drawer.Root>;
+ }
+diff --git a/src/reader-ui/reader/SpeechWorkspace.tsx b/src/reader-ui/reader/SpeechWorkspace.tsx
+index 1709e2c..92952e4 100644
+--- a/src/reader-ui/reader/SpeechWorkspace.tsx
++++ b/src/reader-ui/reader/SpeechWorkspace.tsx
+@@ -4,5 +4,5 @@ import { PersistentTaskContent } from './PersistentTaskContent';
+ type PanelProps=React.ComponentProps<typeof ReaderPanel>;
+ export function SpeechWorkspace({open,children,...panel}:{open:boolean}&PanelProps) {
+  const [target,setTarget]=React.useState<HTMLDivElement|null>(null);
+- return <><PersistentTaskContent target={open?target:null}>{children}</PersistentTaskContent>{open&&<ReaderPanel {...panel}><div ref={setTarget}/></ReaderPanel>}</>;
++ return <><PersistentTaskContent target={open?target:null}>{children}</PersistentTaskContent><ReaderPanel {...panel} open={open}><div ref={setTarget}/></ReaderPanel></>;
+ }
+diff --git a/src/router/index.tsx b/src/router/index.tsx
+index 3443ab1..f826116 100644
+--- a/src/router/index.tsx
++++ b/src/router/index.tsx
+@@ -1,3 +1,4 @@
++import {RouteSurface} from '../reader-ui/motion/RouteSurface';
+ import React, { useEffect } from "react";
+ import { Redirect, Route, Switch, HashRouter } from "react-router-dom";
+ import Manager from "../pages/manager";
+@@ -141,7 +142,7 @@ const Router = () => {
+     }
+   }, []);
+   return (
+-    <HashRouter>
++    <HashRouter><RouteSurface>
+       <Switch>
+         <Route component={Manager} path="/manager" />
+         <Route component={Stats} path="/stats" />
+@@ -166,7 +167,7 @@ const Router = () => {
+         <Route component={HtmlReader} path="/pdf" />
+         <Redirect to="/manager/home" />
+       </Switch>
+-    </HashRouter>
++    </RouteSurface></HashRouter>
+   );
+ };
+ 
+-- 
+2.50.1 (Apple Git-155)
+

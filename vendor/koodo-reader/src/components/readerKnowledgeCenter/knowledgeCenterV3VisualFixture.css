@@ -1,0 +1,12 @@
+.reader-v3-knowledge-visual-fixture {
+  position: fixed;
+  inset: 0;
+  z-index: 260;
+  width: 100vw;
+  height: 100vh;
+  overflow: hidden;
+  background: inherit;
+  color: var(--ros-v3-text-primary);
+  font-family: "Noto Sans SC", "PingFang SC", -apple-system, BlinkMacSystemFont,
+    "Segoe UI", sans-serif;
+}

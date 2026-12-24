@@ -1,0 +1,15 @@
+/* Shared shelf rhythm for local and synced collections. */
+.grid.grid { gap: 28px 18px; }
+.title.title { font-size: .8125rem; font-weight: 550; line-height: 1.4; }
+.author.author { font-size: .75rem; line-height: 1.4; }
+.search.search {
+  --brick-input-min-block-size: 32px;
+  --brick-input-background: var(--ui-subtle);
+  --brick-input-border: var(--ui-border-subtle);
+  --brick-input-font-size: .8125rem;
+  --brick-input-font-weight: 400;
+}
+@media (max-width: 650px) {
+  .grid.grid { gap: 24px 16px; }
+  .search.search { --brick-input-min-block-size: 40px; }
+}

@@ -1,0 +1,65 @@
+From 993803b451c6f484d89c517477f85943ed743dc8 Mon Sep 17 00:00:00 2001
+From: lucas275027 <lucas.yelei@icloud.com>
+Date: Fri, 16 Oct 2026 09:45:58 +0800
+Subject: [PATCH] fix: restore dialog focus through the public menu trigger ref
+
+---
+ src/reader-ui/library/BookActions.tsx | 4 +---
+ src/reader-ui/overlays/Menu.test.tsx  | 7 +++++++
+ src/reader-ui/overlays/Menu.tsx       | 4 +++-
+ 3 files changed, 11 insertions(+), 4 deletions(-)
+ create mode 100644 src/reader-ui/overlays/Menu.test.tsx
+
+diff --git a/src/reader-ui/library/BookActions.tsx b/src/reader-ui/library/BookActions.tsx
+index cba82c0..e842c7d 100644
+--- a/src/reader-ui/library/BookActions.tsx
++++ b/src/reader-ui/library/BookActions.tsx
+@@ -88,9 +88,7 @@ export function BookActions({
+       setPanel('tools');
+     }
+   }, item('delete', '移入回收站…', 'danger', true)];
+-  return <><Menu trigger={React.cloneElement(trigger, {
+-      ref: triggerRef
+-    })} actions={actions} />{message && !panel && <Message error={message !== '操作已完成'}>{message}</Message>}<Dialog open={!!panel} label={panel === 'export' ? '导出图书内容' : '文件与离线工具'} description={bookName} triggerRef={triggerRef} onClose={() => {
++  return <><Menu trigger={trigger} triggerRef={triggerRef} actions={actions} />{message && !panel && <Message error={message !== '操作已完成'}>{message}</Message>}<Dialog open={!!panel} label={panel === 'export' ? '导出图书内容' : '文件与离线工具'} description={bookName} triggerRef={triggerRef} onClose={() => {
+       if (!busy) setPanel(null);
+     }}>{panel === 'export' ? <BookExportPanel busy={busy} onExport={payload => {
+         void run('export', payload);
+diff --git a/src/reader-ui/overlays/Menu.test.tsx b/src/reader-ui/overlays/Menu.test.tsx
+new file mode 100644
+index 0000000..1b9867e
+--- /dev/null
++++ b/src/reader-ui/overlays/Menu.test.tsx
+@@ -0,0 +1,7 @@
++import React,{act} from 'react';
++import {createRoot} from 'react-dom/client';
++import {ReaderUiRoot} from '../ReaderUiRoot';
++import {Menu} from './Menu';
++declare const jest:any,it:any,expect:any;
++jest.mock('@flowstack-ui/brick',()=>{const React=require('react');const Pass=({children}:any)=><>{children}</>;return {DropdownMenu:{Root:Pass,Trigger:React.forwardRef(({children}:any,ref:any)=>React.cloneElement(children,{ref})),Portal:Pass,Content:Pass,Item:Pass,ItemLabel:Pass,Separator:()=>null}}});
++it('passes the return-focus ref to the public menu Trigger, independent of React 18 child-ref composition',()=>{(globalThis as any).IS_REACT_ACT_ENVIRONMENT=true;const host=document.createElement('div');document.body.append(host);const root=createRoot(host),ref=React.createRef<HTMLElement>();const props:any={trigger:<button>操作</button>,triggerRef:ref,actions:[]};try{act(()=>root.render(<ReaderUiRoot><Menu {...props}/></ReaderUiRoot>));expect(ref.current).toBe(host.querySelector('button'))}finally{act(()=>root.unmount());host.remove()}});
+diff --git a/src/reader-ui/overlays/Menu.tsx b/src/reader-ui/overlays/Menu.tsx
+index eb5bb00..1eeb326 100644
+--- a/src/reader-ui/overlays/Menu.tsx
++++ b/src/reader-ui/overlays/Menu.tsx
+@@ -13,14 +13,16 @@ export interface MenuAction {
+ }
+ export function Menu({
+   trigger,
++  triggerRef,
+   actions
+ }: {
+   trigger: React.ReactElement;
++  triggerRef?: React.RefObject<HTMLElement>;
+   actions: MenuAction[];
+ }) {
+   const {
+     mode
+   } = useAppearance();
+   const container = useOverlayContainer();
+-  return <DropdownMenu.Root><DropdownMenu.Trigger asChild>{trigger}</DropdownMenu.Trigger><DropdownMenu.Portal container={container}><DropdownMenu.Content className={tokens.scope} data-ui-mode={mode} align="end" sideOffset={8}>{actions.map((action, index) => <React.Fragment key={action.id}>{index > 0 && action.group !== actions[index - 1].group && <DropdownMenu.Separator />}<DropdownMenu.Item value={action.id} textValue={action.label} disabled={action.disabled} tone={action.danger ? 'danger' : undefined} onSelect={action.onSelect}><DropdownMenu.ItemLabel>{action.label}</DropdownMenu.ItemLabel></DropdownMenu.Item></React.Fragment>)}</DropdownMenu.Content></DropdownMenu.Portal></DropdownMenu.Root>;
++  return <DropdownMenu.Root><DropdownMenu.Trigger ref={triggerRef} asChild>{trigger}</DropdownMenu.Trigger><DropdownMenu.Portal container={container}><DropdownMenu.Content className={tokens.scope} data-ui-mode={mode} align="end" sideOffset={8}>{actions.map((action, index) => <React.Fragment key={action.id}>{index > 0 && action.group !== actions[index - 1].group && <DropdownMenu.Separator />}<DropdownMenu.Item value={action.id} textValue={action.label} disabled={action.disabled} tone={action.danger ? 'danger' : undefined} onSelect={action.onSelect}><DropdownMenu.ItemLabel>{action.label}</DropdownMenu.ItemLabel></DropdownMenu.Item></React.Fragment>)}</DropdownMenu.Content></DropdownMenu.Portal></DropdownMenu.Root>;
+ }
+-- 
+2.50.1 (Apple Git-155)
+

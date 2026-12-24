@@ -1,0 +1,77 @@
+From 7caf6cba6514ed4006b43af8743a68fbf17c02b8 Mon Sep 17 00:00:00 2001
+From: lucas275027 <lucas.yelei@icloud.com>
+Date: Sun, 18 Oct 2026 18:28:30 +0800
+Subject: [PATCH] style(reader-ui): unify cover masks and simplify view switch
+ outline
+
+---
+ src/reader-ui/library/BookInspector.tsx           | 5 +++--
+ src/reader-ui/library/LibraryWorkspace.module.css | 4 ++--
+ src/reader-ui/library/LibraryWorkspace.tsx        | 4 ++--
+ 3 files changed, 7 insertions(+), 6 deletions(-)
+
+diff --git a/src/reader-ui/library/BookInspector.tsx b/src/reader-ui/library/BookInspector.tsx
+index 40db26a..a2ce23e 100644
+--- a/src/reader-ui/library/BookInspector.tsx
++++ b/src/reader-ui/library/BookInspector.tsx
+@@ -9,9 +9,10 @@ import { Button } from '../primitives/Controls';
+ import { ReaderIcon } from '../primitives/ReaderIcon';
+ import css from './LibraryWorkspace.module.css';
+ export function BookCover({
+-  book
++  book, fit = "contain"
+ }: {
+   book: Book;
++  fit?: "contain" | "cover";
+ }) {
+   const [src, setSrc] = React.useState('');
+   React.useEffect(() => {
+@@ -27,7 +28,7 @@ export function BookCover({
+       if (owned) URL.revokeObjectURL(owned);
+     };
+   }, [book]);
+-  return <Image.Root src={src} fill fit="contain" position="center" radius="sm"><Image.Content alt="" loading="lazy" draggable={false} onLoad={event=>{const image=event.currentTarget;const frame=image.closest<HTMLElement>("[data-reader-book-cover]");if(frame&&image.naturalWidth>0&&image.naturalHeight>0)frame.style.setProperty("--reader-cover-ratio",`${image.naturalWidth} / ${image.naturalHeight}`);}} /><Image.Fallback className={css.coverFallback}><ReaderIcon name="book" /><span>{book.format}</span><strong>{book.name}</strong></Image.Fallback></Image.Root>;
++  return <Image.Root src={src} fill fit={fit} position="center" radius="sm"><Image.Content alt="" loading="lazy" draggable={false} /><Image.Fallback className={css.coverFallback}><ReaderIcon name="book" /><span>{book.format}</span><strong>{book.name}</strong></Image.Fallback></Image.Root>;
+ }
+ export function BookProgress({
+   value,
+diff --git a/src/reader-ui/library/LibraryWorkspace.module.css b/src/reader-ui/library/LibraryWorkspace.module.css
+index 56aa0eb..9ad1a61 100644
+--- a/src/reader-ui/library/LibraryWorkspace.module.css
++++ b/src/reader-ui/library/LibraryWorkspace.module.css
+@@ -23,8 +23,8 @@
+ @media(max-width:650px){.brandRow{flex-direction:column;gap:8px;}.brandRow .wordmark{padding:0;}.bookSelect.bookSelect{padding:10px 8px 16px;}.bookList .bookSelect{padding:12px 42px 12px 10px;gap:12px;}.progress{padding-inline-end:26px;gap:6px;}}
+ 
+ .viewActions{display:flex;align-items:center;gap:12px;margin-inline-start:auto;}
+-.viewSwitch{border:1px solid var(--ui-border);border-radius:9px;overflow:hidden;}
++.viewSwitch{border:1px solid var(--ui-border);border-radius:10px;overflow:hidden;padding:2px;gap:2px;background:var(--ui-base);}
+ .bookCover{background:transparent;}
+ .bookCover [data-slot="image"]{background:transparent;border-radius:0;}
+ 
+-.books .bookCover{aspect-ratio:var(--reader-cover-ratio,2 / 3);}
++.books .bookCover{aspect-ratio:2 / 3;border-radius:8px;overflow:hidden;}
+diff --git a/src/reader-ui/library/LibraryWorkspace.tsx b/src/reader-ui/library/LibraryWorkspace.tsx
+index 48fbfc0..278831f 100644
+--- a/src/reader-ui/library/LibraryWorkspace.tsx
++++ b/src/reader-ui/library/LibraryWorkspace.tsx
+@@ -123,7 +123,7 @@ export function LibraryWorkspace(p: LibraryWorkspaceProps) {
+             if (v) setFilter((v as ReadingFilter));
+           }} aria-label="阅读状态" attached variant="solid" shape="pill"><ToggleGroup.Item value="all">全部</ToggleGroup.Item><ToggleGroup.Item value="reading">在读</ToggleGroup.Item><ToggleGroup.Item value="finished">已读</ToggleGroup.Item></ToggleGroup.Root><div className={css.viewActions}><Button onClick={p.onSort} disabled={p.section === 'recent'}>排序</Button><ToggleGroup.Root type="single" value={view} onValueChange={v => {
+             if (v) setView(v);
+-          }} aria-label="书库视图" className={css.viewSwitch} attached variant="soft" tone="neutral"><ToggleGroup.Item iconOnly value="grid" aria-label="网格视图"><ReaderIcon name="grid" /></ToggleGroup.Item><ToggleGroup.Item iconOnly value="list" aria-label="列表视图"><ReaderIcon name="list" /></ToggleGroup.Item></ToggleGroup.Root></div></>}</div><div className={css.libraryScroll}>{loading ? <p className={css.empty} role="status">正在读取书库…</p> : error ? <div className={css.empty}><Message error>{error}</Message><Button onClick={() => reload(old => old + 1)}>重试读取</Button></div> : <><div className={view === 'grid' ? css.books : css.bookList}>{items.map(book => {
++          }} aria-label="书库视图" className={css.viewSwitch} size="sm" variant="ghost" tone="neutral"><ToggleGroup.Item iconOnly value="grid" aria-label="网格视图"><ReaderIcon name="grid" /></ToggleGroup.Item><ToggleGroup.Item iconOnly value="list" aria-label="列表视图"><ReaderIcon name="list" /></ToggleGroup.Item></ToggleGroup.Root></div></>}</div><div className={css.libraryScroll}>{loading ? <p className={css.empty} role="status">正在读取书库…</p> : error ? <div className={css.empty}><Message error>{error}</Message><Button onClick={() => reload(old => old + 1)}>重试读取</Button></div> : <><div className={view === 'grid' ? css.books : css.bookList}>{items.map(book => {
+               const active = p.isSelectBook ? p.selectedBooks.includes(book.key) : selected?.key === book.key;
+               return <article className={`${css.book}${active ? ' ' + css.selected : ''}`} key={book.key}><Button asChild variant="ghost" className={css.bookSelect}><button type="button" aria-label={`${p.isSelectBook ? '选择图书' : '查看详情'}：${book.name}`} aria-pressed={active} onClick={event => {
+                     if (p.isSelectBook) p.handleSelectedBooks(toggleNativeSelection(p.selectedBooks, book.key));else {
+@@ -133,7 +133,7 @@ export function LibraryWorkspace(p: LibraryWorkspaceProps) {
+                     }
+                   }} onDoubleClick={() => {
+                     if (!p.isSelectBook) read(book);
+-                  }}><div className={css.bookCover} data-reader-book-cover=""><BookCover book={book} /></div><div className={css.bookCopy}><h2 title={book.name}>{book.name}</h2><p title={book.author || '未知作者'}>{book.author || '未知作者'}</p><BookProgress value={locations[book.key]?.percentage} label={`${book.name} 阅读进度`} /></div></button></Button>{!p.isSelectBook && <div className={css.bookActions}><ReaderBookActionMenu book={book}><Button size="sm" variant="ghost" aria-label={`更多操作：${book.name}`}><ReaderIcon name="more" /></Button></ReaderBookActionMenu></div>}</article>;
++                  }}><div className={css.bookCover} data-reader-book-cover=""><BookCover book={book} fit="cover" /></div><div className={css.bookCopy}><h2 title={book.name}>{book.name}</h2><p title={book.author || '未知作者'}>{book.author || '未知作者'}</p><BookProgress value={locations[book.key]?.percentage} label={`${book.name} 阅读进度`} /></div></button></Button>{!p.isSelectBook && <div className={css.bookActions}><ReaderBookActionMenu book={book}><Button size="sm" variant="ghost" aria-label={`更多操作：${book.name}`}><ReaderIcon name="more" /></Button></ReaderBookActionMenu></div>}</article>;
+             })}</div>{!items.length && <div className={css.empty}><h2>{query ? '没有找到图书' : filter === 'finished' ? '还没有已读图书' : filter === 'reading' ? '还没有在读图书' : p.section === 'favorite' ? '收藏喜欢的图书' : p.section === 'recent' ? '从一本书开始' : '你的书库，从这里开始'}</h2><p>{query ? '试试其他书名或作者。' : '导入图书后，选中封面即可查看详情并开始阅读。'}</p>{query || filter !== 'all' ? <Button onClick={() => {
+               setQuery('');
+               setFilter('all');
+-- 
+2.50.1 (Apple Git-155)
+

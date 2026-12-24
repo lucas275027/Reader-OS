@@ -1,0 +1,319 @@
+diff --git a/src/reader-ui/theme/tokens.module.css b/src/reader-ui/theme/tokens.module.css
+--- a/src/reader-ui/theme/tokens.module.css
++++ b/src/reader-ui/theme/tokens.module.css
+@@ -151,52 +151,53 @@
+ 
+ /* Reader OS chrome. Book paper colors belong to the reading surface. */
+ .scope {
+-  --ui-canvas: #fcfcfd;
++  --ui-canvas: #f8f9fb;
+   --ui-base: #fff;
+-  --ui-subtle: #f0f2f5;
++  --ui-subtle: #edf0f4;
+   --ui-overlay: #fff;
+   --ui-raised: #fff;
+-  --ui-text: #202124;
+-  --ui-secondary: #535e6c;
+-  --ui-muted: #626d7b;
++  --ui-text: #20252c;
++  --ui-secondary: #505c6b;
++  --ui-muted: #5d6a79;
+   --ui-border: #818a97;
+-  --ui-border-subtle: #dce0e6;
++  --ui-border-subtle: #dbe1e8;
+   --ui-border-strong: #596574;
+-  --ui-accent: #065fbd;
+-  --ui-accent-hover: #0555aa;
+-  --ui-accent-pressed: #044685;
+-  --ui-accent-text: #065fbd;
+-  --ui-accent-soft: #e3eeff;
+-  --ui-accent-soft-hover: #d5e6fb;
+-  --ui-accent-soft-pressed: #c7dcf9;
++  --ui-accent: #365d86;
++  --ui-accent-hover: #304f73;
++  --ui-accent-pressed: #25425f;
++  --ui-accent-text: #365d86;
++  --ui-accent-soft: #e4edf7;
++  --ui-accent-soft-hover: #dce7f4;
++  --ui-accent-soft-pressed: #cedeef;
+   --ui-on-accent: #fff;
+-  --reader-sidebar: #f2f3f6;
+-  --reader-floating: rgb(252 252 253 / 94%);
++  --reader-sidebar: #f0f2f5;
++  --reader-floating: rgb(252 253 255 / 96%);
+   --reader-page-gutter: clamp(16px, 3vw, 28px);
+   --reader-page-title: 1.375rem;
+   --reader-ui-radius: 10px;
+ }
+ .scope[data-ui-mode="dark"] {
+-  --ui-canvas: #1e1e1e;
+-  --ui-base: #26272a;
+-  --ui-subtle: #2d2f34;
+-  --ui-overlay: #292b30;
+-  --ui-raised: #292b30;
+-  --ui-text: #f2f3f6;
+-  --ui-secondary: #b2bac6;
+-  --ui-muted: #a1aab7;
++  --ui-canvas: #1d1f22;
++  --ui-base: #25282d;
++  --ui-subtle: #30343b;
++  --ui-overlay: #2a2e34;
++  --ui-raised: #2a2e34;
++  --ui-text: #edf0f4;
++  --ui-secondary: #b5bfcc;
++  --ui-muted: #a6b1c0;
+   --ui-border: #747f8e;
+-  --ui-border-subtle: #41454d;
+-  --ui-border-strong: #a1aab7;
+-  --ui-accent: #1765c4;
+-  --ui-accent-hover: #236dc8;
+-  --ui-accent-pressed: #1454a0;
+-  --ui-accent-text: #85baff;
+-  --ui-accent-soft: #233e60;
+-  --ui-accent-soft-hover: #294a73;
+-  --ui-accent-soft-pressed: #315682;
+-  --reader-sidebar: #25262a;
+-  --reader-floating: rgb(41 43 48 / 94%);
++  --ui-border-subtle: #414952;
++  --ui-border-strong: #a6b1c0;
++  --ui-accent: #a9c4e5;
++  --ui-accent-hover: #bfd4ee;
++  --ui-accent-pressed: #94b3d8;
++  --ui-accent-text: #afc9eb;
++  --ui-accent-soft: #2c3949;
++  --ui-accent-soft-hover: #354558;
++  --ui-accent-soft-pressed: #40536b;
++  --ui-on-accent: #142031;
++  --reader-sidebar: #23262b;
++  --reader-floating: rgb(42 46 52 / 96%);
+ }
+ .scope :is(button, a, input, select, textarea, summary):focus-visible {
+   outline: 2px solid var(--ui-accent-text);
+diff --git a/src/reader-ui/reader/ReaderSurface.module.css b/src/reader-ui/reader/ReaderSurface.module.css
+--- a/src/reader-ui/reader/ReaderSurface.module.css
++++ b/src/reader-ui/reader/ReaderSurface.module.css
+@@ -1,18 +1,8 @@
+-/* Reader-only neutral palette, independent of host and library accent choices. */
+-.surface[data-reader-ui-theme] {
+- --ui-canvas:#f5f5f7; --ui-base:#fff; --ui-subtle:#f5f5f7; --ui-overlay:#fff; --ui-raised:#fff;
+- --ui-text:#252a32; --ui-secondary:#7b8491; --ui-muted:#9299a3;
+- --ui-border:#d9dde3; --ui-border-subtle:#eceef2; --ui-accent:#3488fa; --ui-accent-text:#287ae7;
+- --ui-accent-hover:#2378e4; --ui-accent-pressed:#1768ce; --ui-accent-soft-pressed:#d2e6ff; --ui-on-accent:#fff;
+- --ui-accent-soft:#edf5ff; --ui-accent-soft-hover:#e2efff; --reader-control-bg:#fff;
+- background:var(--ui-canvas); color:var(--ui-text);
+-}
+-.surface[data-reader-ui-theme=dark] {
+- --ui-canvas:#262629; --ui-base:#1e1e20; --ui-subtle:#28282c; --ui-overlay:#242427; --ui-raised:#303034;
+- --ui-text:#c6c7cb; --ui-secondary:#94959c; --ui-muted:#82838a;
+- --ui-border:#45464c; --ui-border-subtle:#34353a; --ui-accent:#619dff; --ui-accent-text:#78adff;
+- --ui-accent-hover:#78adff; --ui-accent-pressed:#4f8eea; --ui-accent-soft-pressed:#3b5073; --ui-on-accent:#172232;
+- --ui-accent-soft:#29364c; --ui-accent-soft-hover:#344563; --reader-control-bg:#1e1e20;
++/* Reading controls inherit the shared Reader OS palette. */
++.surface {
++ background:var(--ui-canvas);
++ color:var(--ui-text);
++ --reader-control-bg:var(--ui-base);
+ }
+ .surface :global(.previous-chapter-single-container),.surface :global(.reader-center-next-page-control){display:none;}
+ 
+@@ -80,26 +70,7 @@
+  --reader-stage-left:20px;
+  --reader-stage-right:20px;
+  --reader-rule:color-mix(in srgb, var(--ui-text) 11%, var(--ui-canvas));
+- --reader-pane:#f4f5f3;
+- --ui-canvas:#fbfcfa;
+- --ui-text:#202927;
+- --ui-secondary:#50615b;
+- --ui-muted:#50615b;
+- --ui-accent-text:#216455;
+- --ui-accent-soft:#e3efe9;
+- --ui-subtle:#ecf0ed;
+- --ui-border-subtle:var(--reader-rule);
+  background:var(--reader-center-page-background, var(--ui-canvas));
+-}
+-.surface[data-reader-ui-theme=dark][data-reader-split] {
+- --reader-pane:#1c2426;
+- --ui-canvas:#171e20;
+- --ui-text:#e0e9e6;
+- --ui-secondary:#abbcb7;
+- --ui-muted:#9eafa9;
+- --ui-accent-text:#94d8c5;
+- --ui-accent-soft:#273c39;
+- --ui-subtle:#253034;
+ }
+ .surface:is([data-reader-split=left], [data-reader-split=both]) { --reader-stage-left:calc(var(--reader-left-column) + 20px); }
+ .surface:is([data-reader-split=right], [data-reader-split=both]) { --reader-stage-right:calc(var(--reader-right-column) + 20px); }
+@@ -139,6 +110,13 @@
+ .leftDock, .rightDock {
+  inset-block-start:54px;
+  padding:12px 13px 18px;
+- background:var(--reader-pane, var(--ui-base));
++ background:var(--reader-sidebar);
+  scrollbar-width:thin;
+ }
++
++@media (prefers-reduced-motion: no-preference) {
++ .leftDock { animation: reader-contents-in 155ms cubic-bezier(.2,.75,.25,1); }
++ .rightDock { animation: reader-inspector-in 155ms cubic-bezier(.2,.75,.25,1); }
++}
++@keyframes reader-contents-in { from { opacity:.45; translate:-5px 0; } to { opacity:1; translate:0 0; } }
++@keyframes reader-inspector-in { from { opacity:.45; translate:5px 0; } to { opacity:1; translate:0 0; } }
+diff --git a/src/reader-ui/reader/ReaderPanel.module.css b/src/reader-ui/reader/ReaderPanel.module.css
+--- a/src/reader-ui/reader/ReaderPanel.module.css
++++ b/src/reader-ui/reader/ReaderPanel.module.css
+@@ -1,15 +1,6 @@
+ 
+ /* The same temporary panel serves all reader tools. */
+ .panel.panel {
+-  --ui-base:#fbfcfa;
+-  --ui-text:#202927;
+-  --ui-secondary:#50615b;
+-  --ui-subtle:#ecf0ed;
+-  --ui-raised:#fff;
+-  --ui-border-subtle:#d9e1dc;
+-  --ui-accent:#216455;
+-  --ui-accent-text:#216455;
+-  --ui-accent-soft:#e3efe9;
+   inset:62px 14px auto auto;
+   display:flex;
+   flex-direction:column;
+@@ -18,23 +9,12 @@
+   width:min(370px, calc(100vw - 28px));
+   border:1px solid var(--ui-border-subtle);
+   border-radius:12px;
+-  background:var(--ui-base);
++  background:var(--ui-overlay);
+   color:var(--ui-text);
+   box-shadow:0 8px 28px rgb(16 24 20 / 16%);
+   overflow:hidden;
+ }
+-.panel.panel[data-reader-ui-theme=dark] {
+-  --ui-base:#1c2426;
+-  --ui-text:#e0e9e6;
+-  --ui-secondary:#abbcb7;
+-  --ui-subtle:#253034;
+-  --ui-raised:#253034;
+-  --ui-border-subtle:#354446;
+-  --ui-accent:#94d8c5;
+-  --ui-accent-text:#94d8c5;
+-  --ui-accent-soft:#273c39;
+-  box-shadow:0 8px 28px rgb(0 0 0 / 32%);
+-}
++.panel.panel[data-reader-ui-theme=dark] { box-shadow:0 8px 28px rgb(0 0 0 / 32%); }
+ .panel[data-reader-panel=wide] { width:min(460px, calc(100vw - 28px)); }
+ .header.header {
+   display:flex;
+diff --git a/src/pages/reader/component.tsx b/src/pages/reader/component.tsx
+--- a/src/pages/reader/component.tsx
++++ b/src/pages/reader/component.tsx
+@@ -907,10 +907,8 @@
+       "--reader-center-page-bottom-inset": `${this.state.readerShellMetrics.pageBottomInset}px`,
+       "--reader-center-page-background": pageBackground || (readerChromeTheme === "dark" ? "#1e1e20" : "#ffffff"),
+       "--reader-center-stage-background": "var(--ui-canvas)",
+-      "--reader-center-stage-foreground":
+-        readerChromeTheme === "dark" ? "#b1aaa1" : "#746d65",
+-      "--reader-center-control-background":
+-        readerChromeTheme === "dark" ? "#242321" : "#fffdf9",
++      "--reader-center-stage-foreground": "var(--ui-secondary)",
++      "--reader-center-control-background": "var(--ui-overlay)",
+     } as React.CSSProperties;
+     const renditionProps = {
+       readerPaneLayout: paneLayout,
+diff --git a/src/reader-ui/reader/NavigationWorkspace.module.css b/src/reader-ui/reader/NavigationWorkspace.module.css
+--- a/src/reader-ui/reader/NavigationWorkspace.module.css
++++ b/src/reader-ui/reader/NavigationWorkspace.module.css
+@@ -45,3 +45,9 @@
+ }
+ .workspace[data-navigation-pane] .quote { border-inline-start:2px solid var(--ui-accent-text); padding-inline-start:10px; }
+ .inspectorTabs .askTab { flex:1; min-height:0; }
++
++.tabs {
++ --brick-tabs-indicator-color:var(--ui-accent-text);
++ --brick-tabs-selected-foreground:var(--ui-accent-text);
++ --brick-tabs-hover-background:var(--ui-subtle);
++}
+diff --git a/src/reader-ui/reader/ReaderChrome.module.css b/src/reader-ui/reader/ReaderChrome.module.css
+--- a/src/reader-ui/reader/ReaderChrome.module.css
++++ b/src/reader-ui/reader/ReaderChrome.module.css
+@@ -197,3 +197,9 @@
+  max-width:none;
+  margin:0;
+ }
++
++@media (prefers-reduced-motion: no-preference) {
++ .header[data-reader-document-toolbar] button {
++  transition:background-color 120ms ease-out, color 120ms ease-out;
++ }
++}
+diff --git a/src/reader-ui/overlays/GlassMaterial.module.css b/src/reader-ui/overlays/GlassMaterial.module.css
+--- a/src/reader-ui/overlays/GlassMaterial.module.css
++++ b/src/reader-ui/overlays/GlassMaterial.module.css
+@@ -11,3 +11,18 @@
+     .menu { background: var(--reader-floating); backdrop-filter: blur(16px); }
+   }
+ }
++
++/* Use individual transforms so floating placement and exit transitions retain their own transform. */
++@media (prefers-reduced-motion: no-preference) {
++ .arrival[data-state="open"] {
++  animation:reader-overlay-arrive 145ms cubic-bezier(.2,.75,.25,1) both;
++  transform-origin:var(--brick-floating-arrow-transform-origin, top right);
++ }
++ .arrival[data-side="top"] { --reader-menu-offset:4px; }
++ .arrival[data-side="left"] { transform-origin:right center; --reader-menu-offset:0px; }
++ .arrival[data-side="right"] { transform-origin:left center; --reader-menu-offset:0px; }
++}
++@keyframes reader-overlay-arrive {
++ from { opacity:.35; translate:0 var(--reader-menu-offset, -4px); scale:.985; }
++ to { opacity:1; translate:0 0; scale:1; }
++}
+diff --git a/src/reader-ui/overlays/Menu.tsx b/src/reader-ui/overlays/Menu.tsx
+--- a/src/reader-ui/overlays/Menu.tsx
++++ b/src/reader-ui/overlays/Menu.tsx
+@@ -40,7 +40,7 @@
+     // Start on the roomier side before the menu's available-height constraint is measured.
+     setSide(rect.top > height - rect.bottom ? "top" : "bottom");
+   };
+-  const contentClass = `${tokens.scope}${glass?' '+glassCss.menu:''}`;
++  const contentClass = `${tokens.scope} ${glassCss.arrival}${glass?' '+glassCss.menu:''}`;
+   const renderActions = (entries: MenuAction[]): React.ReactNode => entries.map((action,index)=><React.Fragment key={action.id}>
+     {index>0&&action.group!==entries[index-1].group&&<DropdownMenu.Separator/>}
+     {action.children?.length ? <DropdownMenu.Sub>
+diff --git a/src/reader-ui/overlays/Popover.tsx b/src/reader-ui/overlays/Popover.tsx
+--- a/src/reader-ui/overlays/Popover.tsx
++++ b/src/reader-ui/overlays/Popover.tsx
+@@ -3,6 +3,7 @@
+ import { useAppearance } from '../theme/AppearanceProvider';
+ import { useOverlayContainer } from './OverlayProvider';
+ import tokens from '../theme/tokens.module.css';
++import glassCss from './GlassMaterial.module.css';
+ export function Popover({
+   trigger,
+   children,
+@@ -16,5 +17,5 @@
+     mode
+   } = useAppearance();
+   const container = useOverlayContainer();
+-  return <BrickPopover.Root><BrickPopover.Trigger asChild>{trigger}</BrickPopover.Trigger><BrickPopover.Portal container={container}><BrickPopover.Content className={tokens.scope} data-ui-mode={mode} aria-label={label}><BrickPopover.Body>{children}</BrickPopover.Body></BrickPopover.Content></BrickPopover.Portal></BrickPopover.Root>;
++  return <BrickPopover.Root><BrickPopover.Trigger asChild>{trigger}</BrickPopover.Trigger><BrickPopover.Portal container={container}><BrickPopover.Content className={`${tokens.scope} ${glassCss.arrival}`} data-ui-mode={mode} aria-label={label}><BrickPopover.Body>{children}</BrickPopover.Body></BrickPopover.Content></BrickPopover.Portal></BrickPopover.Root>;
+ }
+diff --git a/src/reader-ui/reader/ReaderPanel.tsx b/src/reader-ui/reader/ReaderPanel.tsx
+--- a/src/reader-ui/reader/ReaderPanel.tsx
++++ b/src/reader-ui/reader/ReaderPanel.tsx
+@@ -9,6 +9,7 @@
+ import tokens from '../theme/tokens.module.css';
+ import surface from './ReaderSurface.module.css';
+ import css from './ReaderPanel.module.css';
++import glassCss from '../overlays/GlassMaterial.module.css';
+ /** Page-aligned presentation; Brick still owns modal focus, branches and dismissal. */
+ export function ReaderPanel({label,onClose,children,triggerRef,rail,style,wide=false,open=true}:Omit<DialogProps,'open'> & {rail?:React.ReactNode;style:React.CSSProperties;wide?:boolean;open?:boolean}) {
+  const {mode}=useAppearance(),container=useOverlayContainer();
+@@ -23,7 +24,7 @@
+  return <Drawer.Root key={session.current.id} open={open} onOpenChange={(open,reason)=>{if(!open)onClose(reason==='escapeKeyDown'?'escape':reason==='backdropClick'?'outside':'action');}}>
+   <Drawer.Portal container={container}>
+    <Drawer.Overlay className={`${scope} ${css.scrim}`} data-reader-ui-theme={mode} data-ui-mode={mode}/>
+-   <Drawer.Content size={visible.wide?'lg':'md'} finalFocus={triggerRef} className={`${scope} ${css.panel}`} style={style} data-reader-ui-theme={mode} data-ui-mode={mode} data-reader-panel={visible.wide?'wide':'standard'} onKeyDown={event=>{if(isTaskNavigationKey(event))event.stopPropagation();}}>
++   <Drawer.Content size={visible.wide?'lg':'md'} finalFocus={triggerRef} className={`${scope} ${css.panel} ${glassCss.arrival}`} style={style} data-reader-ui-theme={mode} data-ui-mode={mode} data-reader-panel={visible.wide?'wide':'standard'} onKeyDown={event=>{if(isTaskNavigationKey(event))event.stopPropagation();}}>
+     <Drawer.Header className={css.header}><Drawer.Title>{visible.label}</Drawer.Title><Drawer.Close asChild><Button size="sm" variant="ghost" tone="neutral" aria-label={`关闭${visible.label}`} title="关闭"><ReaderIcon name="close" /></Button></Drawer.Close></Drawer.Header>
+     <Drawer.Body className={css.body}><OverlayProvider>{visible.children}</OverlayProvider></Drawer.Body>
+    </Drawer.Content>

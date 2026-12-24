@@ -1,0 +1,268 @@
+From d56fc1a6037ad79c4636fbf28b14653c7d42810e Mon Sep 17 00:00:00 2001
+From: lucas275027 <lucas.yelei@icloud.com>
+Date: Wed, 28 Oct 2026 13:13:17 +0800
+Subject: [PATCH] Refine bookshelf with Apple-inspired hierarchy and responsive
+ navigation
+
+---
+ src/reader-ui/library/LibrarySidebar.test.tsx |  9 ++++--
+ src/reader-ui/library/LibrarySidebar.tsx      | 13 +++++---
+ .../library/LibraryWorkspace.module.css       | 21 +++++++++++++
+ .../library/LibraryWorkspace.test.tsx         | 16 ++++++++--
+ src/reader-ui/library/LibraryWorkspace.tsx    | 31 +++++++++----------
+ src/reader-ui/library/libraryCategory.ts      | 10 ++++++
+ 6 files changed, 72 insertions(+), 28 deletions(-)
+ create mode 100644 src/reader-ui/library/libraryCategory.ts
+
+diff --git a/src/reader-ui/library/LibrarySidebar.test.tsx b/src/reader-ui/library/LibrarySidebar.test.tsx
+index 1a48e01..1e10973 100644
+--- a/src/reader-ui/library/LibrarySidebar.test.tsx
++++ b/src/reader-ui/library/LibrarySidebar.test.tsx
+@@ -1,11 +1,14 @@
+ import React,{act} from 'react';
+ import {createRoot} from 'react-dom/client';
+-import {ReaderAppearanceSwitch} from './LibrarySidebar';
++import {LibrarySidebar,ReaderAppearanceSwitch} from './LibrarySidebar';
++import {setLibraryCategory,useLibraryCategory} from './libraryCategory';
+ import {AppearanceProvider} from '../theme/AppearanceProvider';
+ declare const jest:any,it:any,expect:any;
+ jest.mock('../../assets/lib/kookit-extra-browser.min',()=>({ConfigService:{getAllMapConfig:()=>({}),getAllListConfig:()=>[]}}));
+-jest.mock('../primitives/Controls',()=>({Button:({variant,size,...props}:any)=><button {...props}/>}));
+-jest.mock('@flowstack-ui/brick',()=>{const React=require('react');return {NavList:{},ToggleGroup:{Root:({children,onValueChange}:any)=><div>{React.Children.map(children,(child:any)=>React.cloneElement(child,{onClick:()=>onValueChange(child.props.value)}))}</div>,Item:({value,...props}:any)=><button {...props}/>}}});
++jest.mock('../primitives/Controls',()=>({Button:({variant,size,startIcon,children,...props}:any)=><button {...props}>{startIcon}{children}</button>}));
++jest.mock('@flowstack-ui/brick',()=>{const React=require('react');return {NavList:Object.fromEntries(['Root','List','Item','Section','SectionLabel','Link'].map(part=>[part,({children,active,startIcon,size,variant,...props}:any)=>part==='Link'?<a {...props} aria-current={active?'page':undefined}>{startIcon}{children}</a>:<div {...props}>{children}</div>])),ToggleGroup:{Root:({children,onValueChange}:any)=><div>{React.Children.map(children,(child:any)=>React.cloneElement(child,{onClick:()=>onValueChange(child.props.value)}))}</div>,Item:({value,...props}:any)=><button {...props}/>}}});
+ it('changes application appearance without rewriting legacy appSkin or paper settings',()=>{(globalThis as any).IS_REACT_ACT_ENVIRONMENT=true;localStorage.clear();const before=JSON.stringify({appSkin:'light',readerCenterContentThemeMode:'manual',readerCenterContentTheme:'sepia'});localStorage.setItem('readerConfig',before);const host=document.createElement('div');document.body.append(host);const root=createRoot(host);act(()=>root.render(<AppearanceProvider><ReaderAppearanceSwitch/></AppearanceProvider>));act(()=>(Array.from(host.querySelectorAll('button')).find(e=>e.getAttribute('aria-label')==='切换为 Dark 模式') as HTMLButtonElement).click());expect(localStorage.getItem('reader-os:appearance')).toBe('dark');expect(localStorage.getItem('readerConfig')).toBe(before);act(()=>root.unmount());host.remove()});
+ 
+ it('uses one icon theme control rather than two text selectors',()=>{const host=document.createElement('div'),root=createRoot(host);act(()=>root.render(<AppearanceProvider><ReaderAppearanceSwitch/></AppearanceProvider>));expect(host.querySelectorAll('button')).toHaveLength(1);expect(host.textContent).not.toMatch(/Light|Dark/);act(()=>root.unmount());});
++
++it('routes a primary category to the library and resets it when choosing a main destination',()=>{(globalThis as any).IS_REACT_ACT_ENVIRONMENT=true;setLibraryCategory('');const host=document.createElement('div'),root=createRoot(host),select=jest.fn();function Category(){const [category]=useLibraryCategory();return <output>{category}</output>;}try{act(()=>root.render(<AppearanceProvider><LibrarySidebar section="plan" onSelect={select} onSettings={()=>{}}/><Category/></AppearanceProvider>));act(()=>(host.querySelector('[aria-label="按分类筛选：思维与战略"]') as HTMLAnchorElement).click());expect(select).toHaveBeenCalledWith('library');expect(host.querySelector('output')?.textContent).toBe('思维与战略');act(()=>(host.querySelector('[aria-label="书架"]') as HTMLAnchorElement).click());expect(host.querySelector('output')?.textContent).toBe('');}finally{act(()=>root.unmount());setLibraryCategory('');}});
+diff --git a/src/reader-ui/library/LibrarySidebar.tsx b/src/reader-ui/library/LibrarySidebar.tsx
+index 0361164..3edc6b4 100644
+--- a/src/reader-ui/library/LibrarySidebar.tsx
++++ b/src/reader-ui/library/LibrarySidebar.tsx
+@@ -1,4 +1,6 @@
+ import React from 'react';
++import {useLibraryCategory,setLibraryCategory} from './libraryCategory';
++import {PRIMARY_CATEGORIES} from '../../models/bookCategories';
+ import { NavList } from '@flowstack-ui/brick';
+ import { ConfigService } from '../../assets/lib/kookit-extra-browser.min';
+ import { useAppearance } from '../theme/AppearanceProvider';
+@@ -21,10 +23,11 @@ export function LibrarySidebar({
+   onSelect: (section: string) => void;
+   onSettings: () => void;
+ }) {
++  const [category]=useLibraryCategory();
+   const shelves = Array.from(new Set([...(ConfigService.getAllListConfig('sortedShelfList') || []), ...Object.keys(ConfigService.getAllMapConfig('shelfList') || {})]));
+   const items = [{
+     id: 'library',
+-    label: '书库',
++    label: '书架',
+     icon: 'library',
+     href: '#/manager/home'
+   }, {
+@@ -45,11 +48,11 @@ export function LibrarySidebar({
+     icon: 'knowledge',
+     href: '#/manager/highlight'
+   }];
+-  return <><aside className={css.sidebar} aria-label="Reader OS 主导航"><div className={css.brandRow}><strong className={css.wordmark} aria-label="Reader OS"><span className={css.wordmarkFull}>Reader OS</span><span className={css.wordmarkCompact} aria-hidden="true">R</span></strong><ReaderAppearanceSwitch/></div><NavList.Root size="lg" variant="soft" className={css.navigation}><NavList.List>{items.map(item => <NavList.Item key={item.id}><NavList.Link aria-label={item.label} href={item.href} active={section === item.id} startIcon={<ReaderIcon name={item.icon} />} onClick={event => {
++  return <><aside className={css.sidebar} aria-label="Reader OS 主导航"><div className={css.brandRow}><strong className={css.wordmark} aria-label="Reader OS"><span className={css.wordmarkFull}>Reader OS</span><span className={css.wordmarkCompact} aria-hidden="true">R</span></strong><ReaderAppearanceSwitch/></div><NavList.Root size="lg" variant="soft" className={css.navigation}><NavList.List>{items.map(item => <NavList.Item key={item.id}><NavList.Link aria-label={item.label} href={item.href} active={section === item.id && !(item.id==='library'&&category)} startIcon={<ReaderIcon name={item.icon} />} onClick={event => {
+             event.preventDefault();
+-            onSelect(item.id);
+-          }}><span className={css.navLabel}>{item.label}</span></NavList.Link></NavList.Item>)}</NavList.List>{shelves.length > 0 && <NavList.Section><NavList.SectionLabel className={css.navSectionLabel}>我的书架</NavList.SectionLabel><NavList.List>{shelves.map(name => <NavList.Item key={name}><NavList.Link href="#/manager/shelf" active={section === `shelf:${name}`} aria-label={`书架：${name}`} startIcon={<ReaderIcon name="folder" />} onClick={event => {
++            setLibraryCategory('');onSelect(item.id);
++          }}><span className={css.navLabel}>{item.label}</span></NavList.Link></NavList.Item>)}</NavList.List><NavList.Section><NavList.SectionLabel className={css.navSectionLabel}>主分类</NavList.SectionLabel><NavList.List>{[...PRIMARY_CATEGORIES,'未分类'].map(name=><NavList.Item key={name}><NavList.Link href="#/manager/home" aria-label={`按分类筛选：${name}`} active={section==='library'&&category===(name==='未分类'?':unclassified':name)} startIcon={<ReaderIcon name="folder"/>} onClick={event=>{event.preventDefault();setLibraryCategory(name==='未分类'?':unclassified':name);onSelect('library');}}><span className={css.navLabel}>{name}</span></NavList.Link></NavList.Item>)}</NavList.List></NavList.Section>{shelves.length > 0 && <NavList.Section><NavList.SectionLabel className={css.navSectionLabel}>我的书架</NavList.SectionLabel><NavList.List>{shelves.map(name => <NavList.Item key={name}><NavList.Link href="#/manager/shelf" active={section === `shelf:${name}`} aria-label={`书架：${name}`} startIcon={<ReaderIcon name="folder" />} onClick={event => {
+               event.preventDefault();
+-              onSelect('shelf:' + name);
++              setLibraryCategory('');onSelect('shelf:' + name);
+             }}><span className={css.navLabel}>{name}</span></NavList.Link></NavList.Item>)}</NavList.List></NavList.Section>}</NavList.Root><div className={css.sidebarBottom}><div className={css.footerActions}><Button aria-label="设置" variant="ghost" startIcon={<ReaderIcon name="settings" />} onClick={onSettings}><span className={css.navLabel}>设置</span></Button></div></div></aside></>;
+ }
+diff --git a/src/reader-ui/library/LibraryWorkspace.module.css b/src/reader-ui/library/LibraryWorkspace.module.css
+index 510a606..d45924e 100644
+--- a/src/reader-ui/library/LibraryWorkspace.module.css
++++ b/src/reader-ui/library/LibraryWorkspace.module.css
+@@ -69,3 +69,24 @@
+ .browseTools .viewActions{gap:8px;flex-wrap:wrap}
+ .browseTools .categoryRow{margin:14px 0 0;padding:0;border:0;gap:8px 12px}
+ @media(max-width:650px){.libraryScroll{padding:4px 16px 24px}.browseTools{padding-block:0 16px;margin-bottom:20px}.browseTools .viewActions{margin-inline-start:0;gap:8px}.browseTools .toolbar{align-items:flex-start}.browseTools .categoryRow{margin-top:16px}}
++
++/* Native library composition: navigation, toolbar and book content have separate jobs. */
++.app{grid-template-columns:clamp(210px,16.6vw,280px) minmax(0,1fr);--ui-canvas:#fff;--ui-base:#fff;--ui-subtle:#f0f4f8;--ui-text:#1d1d1f;--ui-secondary:#68717d;--ui-border:#d7dce3;--ui-border-subtle:#e6e9ee;--ui-accent:#007aff;--ui-accent-hover:#0069dc;--ui-accent-pressed:#0058bc;--ui-accent-soft:#dcecff;--ui-accent-soft-hover:#cee4ff;--ui-accent-soft-pressed:#bbd9ff;--ui-accent-text:#0066d6;--ui-on-accent:#fff;--brick-color-accent-solid:var(--ui-accent);--brick-color-accent-solid-hover:var(--ui-accent-hover);--brick-color-accent-solid-pressed:var(--ui-accent-pressed);--brick-color-accent-soft:var(--ui-accent-soft);--brick-color-accent-soft-hover:var(--ui-accent-soft-hover);--brick-color-accent-soft-pressed:var(--ui-accent-soft-pressed);--brick-color-accent-text:var(--ui-accent-text);--brick-color-focus-ring:var(--ui-accent-text);--brick-color-text-primary:var(--ui-text);--brick-color-text-secondary:var(--ui-secondary);--brick-color-surface-canvas:var(--ui-canvas);--brick-color-surface-subtle:var(--ui-subtle);--brick-color-border-default:var(--ui-border);--brick-color-border-subtle:var(--ui-border-subtle)}
++:global([data-ui-mode="dark"]) .app{--ui-canvas:#1c1c1e;--ui-base:#242426;--ui-subtle:#25272b;--ui-text:#f5f5f7;--ui-secondary:#a8afb9;--ui-border:#4d535e;--ui-border-subtle:#363a42;--ui-accent:#0a84ff;--ui-accent-hover:#379bff;--ui-accent-pressed:#0071e3;--ui-accent-soft:#183c65;--ui-accent-soft-hover:#204b7a;--ui-accent-soft-pressed:#285989;--ui-accent-text:#67b0ff}
++.sidebar{padding:24px 16px 20px;gap:28px;background:var(--ui-subtle)}.brandRow .wordmark{padding:0 8px;font-size:20px;letter-spacing:-.03em;font-weight:600}.navigation{font-size:15px}.sidebarBottom .footerActions{gap:8px}.themeIcon{color:var(--ui-secondary)}
++.library{grid-template-columns:minmax(0,1fr)}.libraryMain,.libraryMain[data-book-categories]{grid-template-rows:auto auto minmax(0,1fr)}
++.topbar{display:flex;align-items:center;justify-content:space-between;gap:24px;padding:12px 24px;min-height:72px;box-sizing:border-box;border-bottom:1px solid var(--ui-border-subtle);background:var(--ui-base)}
++.topbarActions{display:flex;align-items:center;justify-content:flex-end;gap:12px;min-width:0}.topbar .search{width:310px;max-width:34vw;min-width:160px;margin:0;background:var(--ui-subtle)}
++.viewSwitch{border:0;border-radius:9px;background:var(--ui-subtle)}.heading{padding:28px 40px 24px;gap:20px;align-items:center}.heading h1{font-size:36px;letter-spacing:-.035em;line-height:1.2}.heading p{font-size:14px;margin-top:8px}.headingActions{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-inline-start:auto}
++.libraryScroll{padding:0 40px 40px}.books{grid-template-columns:repeat(5,minmax(0,1fr));gap:32px 48px;align-items:start}.library .book{border:0;background:transparent;border-radius:8px}.library .book:hover,.library .selected,.library .selected:hover{background:transparent}.library .bookSelect.bookSelect{padding:0;max-width:220px;margin-inline:auto;gap:0}.books .bookCover{margin-bottom:12px}.bookCopy{display:grid;grid-template-rows:auto auto auto;gap:6px}.bookCopy h2{min-height:0;font-size:15px;line-height:1.45;font-weight:600;letter-spacing:-.012em}.bookCopy>p{display:block;font-size:13px;line-height:1.5;white-space:nowrap;margin:0;color:var(--ui-secondary)}.progress{margin-top:6px;padding-inline-end:0;max-width:145px;gap:8px}.progress meter{height:3px}.progress span{font-size:11px}.bookActions{inset-inline-end:0;inset-block-end:0;opacity:0;transition:opacity 120ms ease}.book:hover .bookActions,.book:focus-within .bookActions{opacity:1}.library[data-selecting] .selected{outline:2px solid var(--ui-accent);outline-offset:8px;background:var(--ui-accent-soft)}
++.library .bookList .bookSelect{max-width:none;margin:0;padding:14px 44px 14px 0;gap:20px}.bookList .bookCover{width:60px;height:90px;margin:0}.bookList .bookCopy h2{-webkit-line-clamp:2}.bookList .bookActions{inset-block-start:14px}
++@media(max-width:1400px){.books{gap:32px}.heading{padding-inline:32px}.libraryScroll{padding-inline:32px}}
++@media(max-width:1200px){.books{grid-template-columns:repeat(4,minmax(0,1fr));gap:30px}.topbar{gap:14px;padding-inline:20px}.heading{padding-inline:24px}.libraryScroll{padding-inline:24px}}
++@media(max-width:1000px){.books{grid-template-columns:repeat(3,minmax(0,1fr));gap:28px}.topbar .search{width:230px;min-width:120px}.topbarActions{gap:6px}}
++@media(max-width:650px){.app{grid-template-columns:64px minmax(0,1fr)}.sidebar{padding:20px 5px;gap:20px}.brandRow .wordmark{padding:0;font-size:24px}.topbar{display:grid;grid-template-columns:1fr auto auto;padding:10px 16px;gap:10px}.topbarActions{display:contents}.topbar .search{grid-column:1/-1;max-width:none;min-width:0;width:100%;box-sizing:border-box}.heading{padding:22px 16px 20px;align-items:flex-start;gap:12px}.heading h1{font-size:28px}.headingActions{margin-inline-start:0;gap:8px}.libraryScroll{padding:0 16px 28px}.books{grid-template-columns:repeat(2,minmax(0,1fr));gap:28px 18px}.library .bookSelect.bookSelect{max-inline-size:none;max-width:none}.bookCopy h2{font-size:14px}.bookCopy>p{font-size:12px}.bookActions{opacity:1}.planBadge{font-size:10px;padding:4px 6px}.planBadge svg{width:11px;height:11px}}
++@media(hover:none){.bookActions{opacity:1}}@media(prefers-reduced-motion:reduce){.bookActions{transition:none}}
++/* Keep real 2:3 covers and two readable rows within a typical desktop window. */
++.books{row-gap:24px}.library .bookSelect.bookSelect{max-inline-size:180px;max-width:180px;margin-inline:0}.bookCopy{gap:2px}.progress{margin-top:0}.heading{padding-bottom:18px}
++@media(max-width:650px){.library .bookSelect.bookSelect{max-inline-size:none;max-width:none}.books{row-gap:28px}.heading{padding-bottom:20px}}
++.topbarActions>button{flex-shrink:0;white-space:nowrap}
++.library .bookList .bookSelect.bookSelect{max-inline-size:none;max-width:none}
+diff --git a/src/reader-ui/library/LibraryWorkspace.test.tsx b/src/reader-ui/library/LibraryWorkspace.test.tsx
+index e19646c..ca906d8 100644
+--- a/src/reader-ui/library/LibraryWorkspace.test.tsx
++++ b/src/reader-ui/library/LibraryWorkspace.test.tsx
+@@ -2,6 +2,7 @@ import React, { act } from 'react';
+ import { createRoot, Root } from 'react-dom/client';
+ import { Simulate } from 'react-dom/test-utils';
+ import { LibraryWorkspace } from './LibraryWorkspace';
++import {setLibraryCategory} from './libraryCategory';
+ declare const jest: any, it: any, expect: any, beforeEach: any, afterEach: any;
+ const mockLoad = jest.fn(),
+   mockRedirect = jest.fn();
+@@ -111,6 +112,7 @@ const records: any[] = [{
+ }];
+ let root: Root, host: HTMLDivElement;
+ beforeEach(() => {
++  setLibraryCategory('');
+   Object.defineProperty(window, 'innerWidth', {
+     configurable: true,
+     value: 1400
+@@ -154,6 +156,8 @@ it('hydrates key-only book records, keeps library order and opens the selected b
+   const p = props();
+   await act(async () => root.render(<LibraryWorkspace {...p} />));
+   expect(host.querySelectorAll('article')[0].textContent).toContain('Full B');
++  expect(host.textContent).not.toContain('Inspector: Full B');
++  await act(async()=>Simulate.click(host.querySelector('[aria-label="查看详情：Full B"]')!));
+   expect(host.textContent).toContain('Inspector: Full B');
+   await click('Read selected');
+   expect(p.handleReadingBook).toHaveBeenCalledWith(records[1]);
+@@ -197,13 +201,19 @@ it('renders the last hydrated shelf immediately on return, then revalidates it',
+ it('combines category, reading state and search while keeping untagged books discoverable',async()=>{
+  const p=props();mockLoad.mockResolvedValue([{...records[0],tags:['系统思考'],primaryCategory:'思维与战略'},records[1]]);
+  await act(async()=>root.render(<LibraryWorkspace {...p}/>));
+- const category=host.querySelector('[aria-label="按分类筛选：思维与战略"]')!;expect(category).not.toBeNull();
+- act(()=>Simulate.click(category));expect(host.querySelectorAll('article')).toHaveLength(1);expect(host.querySelector('article')?.textContent).toContain('Full A');
++ act(()=>setLibraryCategory('思维与战略'));expect(host.querySelectorAll('article')).toHaveLength(1);expect(host.querySelector('article')?.textContent).toContain('Full A');
+  await click('已读');expect(host.querySelectorAll('article')).toHaveLength(0);
+- await click('全部');act(()=>Simulate.click(host.querySelector('[aria-label="按分类筛选：未分类"]')!));
++ await click('全部');act(()=>setLibraryCategory(':unclassified'));
+  expect(host.querySelectorAll('article')).toHaveLength(1);expect(host.querySelector('article')?.textContent).toContain('Full B');
+ });
+ it('puts saved plan books first and labels their covers without bypassing filters',async()=>{
+  const p=props();localStorage.setItem('reader-os:reading-plan:v1',JSON.stringify({schema:1,goal:'目标',minutes:30,start:'2026-10-25',books:[{key:'b',reason:'r',question:'q'}],done:[],reflections:{}}));
+  try{await act(async()=>root.render(<LibraryWorkspace {...p}/>));expect(host.querySelector('article')?.textContent).toContain('Full B');expect(host.querySelectorAll('[aria-label="参与阅读计划"]')).toHaveLength(1);await click('在读');expect(host.querySelectorAll('article')).toHaveLength(1);expect(host.querySelector('article')?.textContent).toContain('Full A');}finally{localStorage.clear();}
+ });
++
++it('applies a category selected before the library mounts and lets search combine with it',async()=>{
++ const p=props();mockLoad.mockResolvedValue([{...records[0],primaryCategory:'思维与战略'},records[1]]);setLibraryCategory('思维与战略');
++ await act(async()=>root.render(<LibraryWorkspace {...p}/>));expect(host.querySelectorAll('article')).toHaveLength(1);expect(host.querySelector('h1')?.textContent).toBe('思维与战略');
++ const search=host.querySelector('input[type="search"]') as HTMLInputElement;act(()=>{search.value='Full B';Simulate.change(search);});expect(host.querySelectorAll('article')).toHaveLength(0);
++ await click('清除筛选');expect(host.querySelectorAll('article')).toHaveLength(2);
++});
+diff --git a/src/reader-ui/library/LibraryWorkspace.tsx b/src/reader-ui/library/LibraryWorkspace.tsx
+index 302bacf..23eeb40 100644
+--- a/src/reader-ui/library/LibraryWorkspace.tsx
++++ b/src/reader-ui/library/LibraryWorkspace.tsx
+@@ -1,6 +1,7 @@
+ import {STATE_STATUS,getReaderStateStatus} from '../../utils/reader/readerStateSync';
+ import {planBookKeys,prioritizePlanBooks,PLAN_CHANGED} from '../planning/readingPlan';
+-import {BookCategoryFilter} from './BookCategoryFilter';
++import {useLibraryCategory} from './libraryCategory';
++import {bookTagOptions} from '../adapters/bookTags';
+ import {classificationCategoryMatches} from '../adapters/bookClassification';
+ import {BookClassificationDialog} from './BookClassificationDialog';
+ import {BookTilt} from '../motion/BookTilt';
+@@ -47,14 +48,13 @@ const hydratedShelves = new WeakMap<Book[], Book[]>();
+ export function LibraryWorkspace(p: LibraryWorkspaceProps) {
+   const [syncStatus,setSyncStatus]=React.useState(getReaderStateStatus);
+   React.useEffect(()=>{const changed=(e:Event)=>setSyncStatus((e as CustomEvent).detail);window.addEventListener(STATE_STATUS,changed);return()=>window.removeEventListener(STATE_STATUS,changed);},[]);
+-  const [category,setCategory]=React.useState('');
++  const [category,setCategory]=useLibraryCategory();
+   const [classificationOpen,setClassificationOpen]=React.useState(false);
+   const [query, setQuery] = React.useState(''),
+     [filter, setFilter] = React.useState<ReadingFilter>('all'),
+     [view, setView] = React.useState('grid'),
+     [selectedKey, setSelectedKey] = React.useState(''),
+-    [detailOpen, setDetailOpen] = React.useState(false),
+-    [compact, setCompact] = React.useState(() => window.innerWidth <= 1100);
++    [detailOpen, setDetailOpen] = React.useState(false);
+   const [records, setRecords] = React.useState<Book[]>(() => hydratedShelves.get(p.books) || []),
+     [loading, setLoading] = React.useState(() => !hydratedShelves.has(p.books)),
+     [error, setError] = React.useState(''),
+@@ -92,17 +92,14 @@ export function LibraryWorkspace(p: LibraryWorkspaceProps) {
+   }, [p.books, revision]);
+   const [, refresh] = React.useState(0);
+   React.useEffect(() => {
+-    const focus = () => refresh(old => old + 1),
+-      resize = () => setCompact(window.innerWidth <= 1100);
++    const focus = () => refresh(old => old + 1);
+     window.addEventListener('focus', focus);
+     window.addEventListener(PLAN_CHANGED,focus);
+     window.addEventListener('storage',focus);
+-    window.addEventListener('resize', resize);
+     return () => {
+       window.removeEventListener('focus', focus);
+       window.removeEventListener(PLAN_CHANGED,focus);
+       window.removeEventListener('storage',focus);
+-      window.removeEventListener('resize', resize);
+     };
+   }, []);
+   const locations = ConfigService.getAllMapConfig('recordLocation') || {},
+@@ -119,9 +116,11 @@ export function LibraryWorkspace(p: LibraryWorkspaceProps) {
+     BookUtil.redirectBook(book);
+   };
+   const motion = useSurfaceMotion(`${p.section}:${p.shelfTitle || ''}:${filter}:${view}`);
+-  const title = p.shelfTitle || (p.section === 'recent' ? '最近阅读' : p.section === 'favorite' ? '收藏' : '书库');
++  const title = p.shelfTitle || (p.section === 'recent' ? '最近阅读' : p.section === 'favorite' ? '收藏' : category===':unclassified'?'未分类':category.startsWith(':tag:')?category.slice(5):category||'全部图书');
++  const tags=bookTagOptions(records);
+   const inspector = selected ? <BookInspector key={selected.key} book={selected} notes={selectedNotes} location={locations[selected.key] || {}} onRead={read} onOpenNotes={p.onOpenNotes} /> : <p className={css.empty}>选中一本书，查看详情与笔记。</p>;
+-  return <><section className={css.library} aria-label={title}><div ref={motion} className={css.libraryMain} data-book-categories={!p.isSelectBook||undefined}><header className={css.heading}><div><h1>{title}</h1><p>{loading ? '正在读取书库…' : `${items.length} 本图书`}</p>{syncStatus&&<p role="status" style={syncStatus.error?{color:"var(--ui-danger)"}:undefined}>{syncStatus.text}</p>}</div><Input className={css.search} type="search" aria-label="搜索书名、作者" placeholder="搜索书名、作者或关键词" value={query} onChange={e => setQuery(e.currentTarget.value)} /><Menu trigger={<Button variant="solid" tone="accent">导入图书</Button>} actions={[{
++  return <><section className={css.library} aria-label={title} data-selecting={p.isSelectBook||undefined}><div ref={motion} className={css.libraryMain}>
++  <div className={css.topbar}><ToggleGroup.Root type="single" value={view} onValueChange={v=>{if(v)setView(v);}} aria-label="书库视图" className={css.viewSwitch} size="sm" variant="ghost" tone="neutral"><ToggleGroup.Item iconOnly value="grid" aria-label="网格视图"><ReaderIcon name="grid"/></ToggleGroup.Item><ToggleGroup.Item iconOnly value="list" aria-label="列表视图"><ReaderIcon name="list"/></ToggleGroup.Item></ToggleGroup.Root><div className={css.topbarActions}><Menu trigger={<Button variant="ghost" tone="neutral" aria-label="导入图书">导入</Button>} actions={[{
+           id: 'local',
+           label: '导入本地图书',
+           onSelect: p.onImport
+@@ -146,11 +145,9 @@ export function LibraryWorkspace(p: LibraryWorkspaceProps) {
+           label: '管理书架',
+           group: 'organize',
+           onSelect: p.onManage
+-        }]} /></header><div className={css.libraryScroll} data-reader-library-scroll=""><section className={css.browseTools} aria-label="图书筛选与操作"><div className={css.toolbar}>{p.isSelectBook ? <BatchActions books={records} visibleBooks={items} selectedBooks={p.selectedBooks} searchResults={items} isSearch={!!query} handleSelectBook={p.handleSelectBook} handleSelectedBooks={p.handleSelectedBooks} handleAddDialog={p.handleAddDialog} handleDeleteDialog={p.handleDeleteDialog} t={text => text} /> : <><ToggleGroup.Root type="single" value={filter} onValueChange={v => {
+-            if (v) setFilter((v as ReadingFilter));
+-          }} aria-label="阅读状态" attached variant="solid" shape="pill"><ToggleGroup.Item value="all">全部</ToggleGroup.Item><ToggleGroup.Item value="reading">在读</ToggleGroup.Item><ToggleGroup.Item value="finished">已读</ToggleGroup.Item></ToggleGroup.Root><div className={css.viewActions}><Button variant="ghost" tone="neutral" onClick={()=>setClassificationOpen(true)}>AI 分类</Button><Button variant="ghost" tone="neutral" onClick={()=>{p.handleSelectedBooks([]);p.handleSelectBook(true);}}>多选</Button><Button variant="ghost" tone="neutral" onClick={p.onSort} disabled={p.section === 'recent'}>排序</Button><ToggleGroup.Root type="single" value={view} onValueChange={v => {
+-            if (v) setView(v);
+-          }} aria-label="书库视图" className={css.viewSwitch} size="sm" variant="ghost" tone="neutral"><ToggleGroup.Item iconOnly value="grid" aria-label="网格视图"><ReaderIcon name="grid" /></ToggleGroup.Item><ToggleGroup.Item iconOnly value="list" aria-label="列表视图"><ReaderIcon name="list" /></ToggleGroup.Item></ToggleGroup.Root></div></>}</div>{!p.isSelectBook&&<BookCategoryFilter books={baseItems} value={category} onChange={setCategory}/>}</section>{loading ? <p className={css.empty} role="status">正在读取书库…</p> : error ? <div className={css.empty}><Message error>{error}</Message><Button onClick={() => reload(old => old + 1)}>重试读取</Button></div> : <><div className={view === 'grid' ? css.books : css.bookList}>{items.map(book => {
++        }]} /><Menu trigger={<Button variant="ghost" tone="neutral" aria-label="书库更多操作"><ReaderIcon name="more"/></Button>} actions={[{id:'classify',label:'AI 分类',onSelect:()=>setClassificationOpen(true)},{id:'select',label:'多选',onSelect:()=>{p.handleSelectedBooks([]);p.handleSelectBook(true);}},{id:'manage',label:'管理书架',onSelect:p.onManage}]}/><Input className={css.search} type="search" aria-label="搜索书名、作者" placeholder="搜索书名、作者或关键词" value={query} onChange={e=>setQuery(e.currentTarget.value)}/></div></div>
++  <header className={css.heading}><div><h1>{title}</h1><p>{loading?'正在读取书库…':`${items.length} 本图书`}</p>{syncStatus&&<p role="status" style={syncStatus.error?{color:'var(--ui-danger)'}:undefined}>{syncStatus.text}</p>}</div><div className={css.headingActions}><Menu trigger={<Button variant="ghost" tone="neutral" aria-label="筛选阅读状态">{filter==='reading'?'正在阅读':filter==='finished'?'已读完':'全部状态'}</Button>} actions={([{id:'all',label:'全部'},{id:'reading',label:'在读'},{id:'finished',label:'已读'}] as const).map(a=>({...a,onSelect:()=>setFilter(a.id)}))}/><Button variant="ghost" tone="neutral" onClick={p.onSort} disabled={p.section==='recent'}>排序</Button>{tags.length>0&&<Menu trigger={<Button variant="ghost" tone="neutral">标签筛选</Button>} actions={[{id:'clear',label:'清除标签筛选',onSelect:()=>setCategory('')},...tags.map(t=>({id:t.tag,label:`${t.tag} · ${t.count}`,onSelect:()=>setCategory(':tag:'+t.tag)}))]}/>}</div></header>
++  <div className={css.libraryScroll} data-reader-library-scroll="">{p.isSelectBook&&<BatchActions books={records} visibleBooks={items} selectedBooks={p.selectedBooks} searchResults={items} isSearch={!!query} handleSelectBook={p.handleSelectBook} handleSelectedBooks={p.handleSelectedBooks} handleAddDialog={p.handleAddDialog} handleDeleteDialog={p.handleDeleteDialog} t={text=>text}/>}{loading ? <p className={css.empty} role="status">正在读取书库…</p> : error ? <div className={css.empty}><Message error>{error}</Message><Button onClick={() => reload(old => old + 1)}>重试读取</Button></div> : <><div className={view === 'grid' ? css.books : css.bookList}>{items.map(book => {
+               const active = p.isSelectBook ? p.selectedBooks.includes(book.key) : selected?.key === book.key;
+               return <article className={`${css.book}${active ? ' ' + css.selected : ''}`} key={book.key}><Button asChild variant="ghost" className={css.bookSelect}><button type="button" aria-label={`${p.isSelectBook ? '选择图书' : '查看详情'}：${book.name}`} aria-pressed={active} onClick={event => {
+                     if (p.isSelectBook) p.handleSelectedBooks(toggleNativeSelection(p.selectedBooks, book.key));else {
+@@ -160,9 +157,9 @@ export function LibraryWorkspace(p: LibraryWorkspaceProps) {
+                     }
+                   }} onDoubleClick={() => {
+                     if (!p.isSelectBook) read(book);
+-                  }}><div className={css.bookCover} data-reader-book-cover="" data-reader-book-key={book.key}><BookTilt enabled={view === 'grid' && !p.isSelectBook}><BookCover book={book} fit="cover" /></BookTilt>{plannedKeys.includes(book.key)&&<span className={css.planBadge} aria-label="参与阅读计划"><ReaderIcon name="spark"/>阅读计划</span>}</div><div className={css.bookCopy}><h2 title={book.name}>{book.name}</h2><p title={book.author || '未知作者'}>{book.author || '未知作者'}</p><div className={css.primaryCategory} aria-label={`主分类：${book.primaryCategory||"未分类"}`}>{book.primaryCategory||"未分类"}</div><div className={css.bookTags} aria-label={`跨领域标签：${(book.tags||[]).join('、')||'无标签'}`} title={(book.tags||[]).join(' · ')}>{(book.tags||[]).slice(0,2).map(tag=><span key={tag}>#{tag}</span>)}{(book.tags?.length||0)>2&&<span>+{book.tags!.length-2}</span>}</div><BookProgress value={locations[book.key]?.percentage} label={`${book.name} 阅读进度`} /></div></button></Button>{!p.isSelectBook && <div className={css.bookActions}><ReaderBookActionMenu book={book}><Button size="sm" variant="ghost" aria-label={`更多操作：${book.name}`}><ReaderIcon name="more" /></Button></ReaderBookActionMenu></div>}</article>;
++                  }}><div className={css.bookCover} data-reader-book-cover="" data-reader-book-key={book.key}><BookTilt enabled={view === 'grid' && !p.isSelectBook}><BookCover book={book} fit="cover" /></BookTilt>{plannedKeys.includes(book.key)&&<span className={css.planBadge} aria-label="参与阅读计划"><ReaderIcon name="spark"/>阅读计划</span>}</div><div className={css.bookCopy}><h2 title={book.name}>{book.name}</h2><p title={book.author || '未知作者'}>{book.author || '未知作者'}</p>{Number(locations[book.key]?.percentage)>0&&Number(locations[book.key]?.percentage)<1&&<BookProgress value={locations[book.key]?.percentage} label={`${book.name} 阅读进度`} />}</div></button></Button>{!p.isSelectBook && <div className={css.bookActions}><ReaderBookActionMenu book={book}><Button size="sm" variant="ghost" aria-label={`更多操作：${book.name}`}><ReaderIcon name="more" /></Button></ReaderBookActionMenu></div>}</article>;
+             })}</div>{!items.length && <div className={css.empty}><h2>{query || category ? '没有找到图书' : filter === 'finished' ? '还没有已读图书' : filter === 'reading' ? '还没有在读图书' : p.section === 'favorite' ? '收藏喜欢的图书' : p.section === 'recent' ? '从一本书开始' : '你的书库，从这里开始'}</h2><p>{category?'试试其他分类，或清除筛选。':query ? '试试其他书名或作者。' : '导入图书后，选中封面即可查看详情并开始阅读。'}</p>{query || category || filter !== 'all' ? <Button onClick={() => {
+               setQuery('');
+               setFilter('all');setCategory('');
+-            }}>清除筛选</Button> : <Button onClick={p.onImport}>导入图书</Button>}</div>}</>}</div></div>{!compact && <aside className={css.inspector} aria-label="图书详情">{inspector}</aside>}{compact && <Drawer open={detailOpen && !!selected && !p.isSelectBook} label="图书详情" triggerRef={detailTrigger} onClose={() => setDetailOpen(false)}>{inspector}</Drawer>}</section>{classificationOpen&&<BookClassificationDialog onClose={()=>setClassificationOpen(false)}/>}</>;
++            }}>清除筛选</Button> : <Button onClick={p.onImport}>导入图书</Button>}</div>}</>}</div></div><Drawer open={detailOpen && !!selected && !p.isSelectBook} label="图书详情" triggerRef={detailTrigger} onClose={()=>setDetailOpen(false)}>{inspector}</Drawer></section>{classificationOpen&&<BookClassificationDialog onClose={()=>setClassificationOpen(false)}/>}</>;
+ }
+diff --git a/src/reader-ui/library/libraryCategory.ts b/src/reader-ui/library/libraryCategory.ts
+new file mode 100644
+index 0000000..b51f696
+--- /dev/null
++++ b/src/reader-ui/library/libraryCategory.ts
+@@ -0,0 +1,10 @@
++import {useSyncExternalStore} from 'react';
++import {PRIMARY_CATEGORIES} from '../../models/bookCategories';
++let category='';
++const listeners=new Set<()=>void>();
++const subscribe=(listener:()=>void)=>{listeners.add(listener);return()=>{listeners.delete(listener);};};
++export function setLibraryCategory(value:string){
++ const next=value===''||value===':unclassified'||PRIMARY_CATEGORIES.includes(value as any)||value.startsWith(':tag:')&&value.length<=200?value:'';
++ if(next===category)return;category=next;listeners.forEach(listener=>listener());
++}
++export function useLibraryCategory():[string,typeof setLibraryCategory]{return [useSyncExternalStore(subscribe,()=>category,()=>''),setLibraryCategory];}
+-- 
+2.50.1 (Apple Git-155)
+

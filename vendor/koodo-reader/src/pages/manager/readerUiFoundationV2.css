@@ -1,0 +1,121 @@
+@import "../reader/readerUiReaderV2.css";
+@import "../reader/readerUiReaderV3.css";
+@import "./readerUiPolishV2.css";
+@import "../reader/readerUiReaderV3Polish.css";
+@import "./readerUiResponsiveV3.css";
+
+.reader-os-app {
+  --ros-font-ui: -apple-system, BlinkMacSystemFont, "SF Pro Text",
+    "SF Pro Display", "PingFang SC", "Microsoft YaHei", sans-serif;
+  min-width: 0;
+  min-height: 100%;
+  box-sizing: border-box;
+  font-family: var(--ros-font-ui);
+  background: var(--ros-bg-app);
+  color: var(--ros-text-primary);
+}
+
+.reader-os-app,
+.reader-os-app * {
+  box-sizing: border-box;
+}
+
+.reader-os-app[data-reader-ui-theme="light"] {
+  color-scheme: light;
+  --ros-bg-app: #f6f7f9;
+  --ros-bg-sidebar: #f1f3f5;
+  --ros-surface-1: #ffffff;
+  --ros-surface-2: #f8f9fa;
+  --ros-surface-raised: #ffffff;
+  --ros-text-primary: #171a1f;
+  --ros-text-secondary: #69707d;
+  --ros-text-tertiary: #989fa9;
+  --ros-border-soft: rgba(18, 24, 32, 0.08);
+  --ros-border-strong: rgba(18, 24, 32, 0.14);
+  --ros-accent: #e84d55;
+  --ros-accent-soft: #fdedee;
+  --ros-focus-ring: rgba(232, 77, 85, 0.36);
+  --ros-shadow-sm: 0 4px 20px rgba(20, 30, 45, 0.05);
+  --ros-shadow-md: 0 16px 44px rgba(20, 30, 45, 0.1);
+}
+
+.reader-os-app[data-reader-ui-theme="dark"] {
+  color-scheme: dark;
+  --ros-bg-app: #0e1318;
+  --ros-bg-sidebar: #11171d;
+  --ros-surface-1: #171e24;
+  --ros-surface-2: #1c242b;
+  --ros-surface-raised: #202830;
+  --ros-text-primary: #f3f5f7;
+  --ros-text-secondary: #aab3bd;
+  --ros-text-tertiary: #75808b;
+  --ros-border-soft: rgba(255, 255, 255, 0.08);
+  --ros-border-strong: rgba(255, 255, 255, 0.14);
+  --ros-accent: #ff646b;
+  --ros-accent-soft: rgba(255, 100, 107, 0.14);
+  --ros-focus-ring: rgba(255, 100, 107, 0.42);
+  --ros-shadow-sm: 0 4px 20px rgba(0, 0, 0, 0.18);
+  --ros-shadow-md: 0 18px 52px rgba(0, 0, 0, 0.28);
+}
+
+.reader-os-app :focus-visible {
+  outline: 2px solid var(--ros-focus-ring);
+  outline-offset: 2px;
+}
+
+/* Reader OS V3 · Apple Native Depth × Editorial Reading */
+.reader-os-app[data-reader-ui-theme="light"] {
+  --ros-v3-bg-app: #f5f2ec;
+  --ros-v3-bg-sidebar: #efebe4;
+  --ros-v3-surface: #fffdf9;
+  --ros-v3-surface-secondary: #fbf8f2;
+  --ros-v3-surface-frosted: rgba(255, 253, 249, 0.66);
+  --ros-v3-text-primary: #171411;
+  --ros-v3-text-secondary: #746d65;
+  --ros-v3-text-tertiary: #9d958b;
+  --ros-v3-brand: #c72b23;
+  --ros-v3-brand-soft: rgba(199, 43, 35, 0.075);
+  --ros-v3-line-soft: rgba(86, 70, 52, 0.10);
+  --ros-v3-focus-ring: rgba(199, 43, 35, 0.32);
+  --ros-v3-shadow-card: 0 1px 1px rgba(68, 53, 38, 0.04), 0 10px 26px rgba(68, 53, 38, 0.075);
+  --ros-v3-shadow-hover: 0 2px 4px rgba(68, 53, 38, 0.05), 0 18px 42px rgba(68, 53, 38, 0.12);
+  --ros-v3-shadow-float: 0 2px 8px rgba(68, 53, 38, 0.06), 0 26px 70px rgba(68, 53, 38, 0.20);
+}
+
+.reader-os-app[data-reader-ui-theme="dark"] {
+  --ros-v3-bg-app: #191817;
+  --ros-v3-bg-sidebar: #161514;
+  --ros-v3-surface: #242321;
+  --ros-v3-surface-secondary: #292725;
+  --ros-v3-surface-frosted: rgba(37, 35, 33, 0.64);
+  --ros-v3-text-primary: #f3f0eb;
+  --ros-v3-text-secondary: #b1aaa1;
+  --ros-v3-text-tertiary: #7e7870;
+  --ros-v3-brand: #d85b53;
+  --ros-v3-brand-soft: rgba(216, 91, 83, 0.105);
+  --ros-v3-line-soft: rgba(246, 238, 228, 0.075);
+  --ros-v3-focus-ring: rgba(216, 91, 83, 0.38);
+  --ros-v3-shadow-card: 0 1px 1px rgba(255, 255, 255, 0.015), 0 12px 30px rgba(0, 0, 0, 0.25);
+  --ros-v3-shadow-hover: 0 2px 4px rgba(0, 0, 0, 0.20), 0 20px 46px rgba(0, 0, 0, 0.36);
+  --ros-v3-shadow-float: 0 2px 8px rgba(0, 0, 0, 0.26), 0 30px 78px rgba(0, 0, 0, 0.48);
+}
+
+.ros-v3-depth-card {
+  background: var(--ros-v3-surface);
+  color: var(--ros-v3-text-primary);
+  border: 1px solid var(--ros-v3-line-soft);
+  box-shadow: var(--ros-v3-shadow-card);
+}
+
+.ros-v3-depth-card:hover {
+  box-shadow: var(--ros-v3-shadow-hover);
+}
+
+.ros-v3-frosted-surface {
+  background: var(--ros-v3-surface-frosted);
+  color: var(--ros-v3-text-primary);
+  border: 1px solid var(--ros-v3-line-soft);
+  box-shadow: var(--ros-v3-shadow-float);
+  -webkit-backdrop-filter: blur(24px) saturate(1.08);
+  backdrop-filter: blur(24px) saturate(1.08);
+}

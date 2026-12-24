@@ -1,0 +1,228 @@
+/* Lucas Reader OS · UI Foundation V2 · Knowledge Center shell */
+.reader-os-app.is-knowledge-center .reader-knowledge-header {
+  position: absolute;
+  top: 18px;
+  left: calc(var(--ros-sidebar-width) + 32px);
+  right: 72px;
+  z-index: 23;
+  color: var(--ros-text-primary);
+}
+
+.reader-knowledge-heading {
+  min-width: 0;
+}
+
+.reader-knowledge-heading h1 {
+  margin: 0;
+  color: var(--ros-text-primary);
+  font-size: 25px;
+  line-height: 1.2;
+  font-weight: 720;
+  letter-spacing: -0.45px;
+}
+
+.reader-knowledge-heading p {
+  margin: 5px 0 0;
+  color: var(--ros-text-secondary);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.reader-os-app.is-knowledge-center .reader-knowledge-toolbar {
+  position: static;
+  min-height: 46px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: 14px;
+  padding: 0;
+  border-bottom: 0;
+  color: var(--ros-text-primary);
+  z-index: auto;
+}
+
+.reader-os-app.is-knowledge-center .reader-center-knowledge-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--ros-border-soft);
+  border-radius: 12px;
+  background: var(--ros-surface-2);
+}
+
+.reader-os-app.is-knowledge-center .reader-center-knowledge-tabs button {
+  min-width: 56px;
+  height: 34px;
+  padding: 0 13px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--ros-text-secondary);
+  font-size: 12px;
+  font-weight: 590;
+}
+
+.reader-os-app.is-knowledge-center .reader-center-knowledge-tabs button:hover {
+  background: var(--ros-surface-1);
+  color: var(--ros-text-primary);
+}
+
+.reader-os-app.is-knowledge-center .reader-center-knowledge-tabs button.is-active {
+  background: var(--ros-surface-1);
+  color: var(--ros-accent);
+  font-weight: 680;
+  box-shadow: var(--ros-shadow-sm);
+}
+
+.reader-os-app.is-knowledge-center .reader-center-knowledge-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  min-width: 0;
+}
+
+.reader-os-app.is-knowledge-center .reader-center-knowledge-search {
+  width: min(300px, 28vw);
+  height: 38px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 11px;
+  border: 1px solid var(--ros-border-soft);
+  border-radius: 11px;
+  background: var(--ros-surface-1);
+  color: var(--ros-text-primary);
+}
+
+.reader-os-app.is-knowledge-center .reader-center-knowledge-search .icon-search {
+  color: var(--ros-text-tertiary);
+  opacity: 1;
+}
+
+.reader-os-app.is-knowledge-center .reader-center-knowledge-search input {
+  color: var(--ros-text-primary);
+}
+
+.reader-os-app.is-knowledge-center .reader-center-knowledge-search input::placeholder {
+  color: var(--ros-text-tertiary);
+  opacity: 1;
+}
+
+.reader-os-app.is-knowledge-center .reader-center-knowledge-filter,
+.reader-os-app.is-knowledge-center .reader-center-knowledge-layout-toggle {
+  border: 1px solid var(--ros-border-soft);
+  background: var(--ros-surface-2);
+  color: var(--ros-text-secondary);
+}
+
+.reader-os-app.is-knowledge-center .reader-center-knowledge-filter:hover,
+.reader-os-app.is-knowledge-center .reader-center-knowledge-layout-toggle button:hover {
+  background: var(--ros-surface-1);
+  color: var(--ros-text-primary);
+}
+
+.reader-os-app.is-knowledge-center .reader-center-knowledge-filter.is-active,
+.reader-os-app.is-knowledge-center
+  .reader-center-knowledge-layout-toggle button[aria-pressed="true"] {
+  background: var(--ros-accent-soft);
+  color: var(--ros-accent);
+}
+
+.reader-os-app.is-knowledge-center .reader-center-knowledge-filter-surface {
+  top: 112px;
+  right: 0;
+  border: 1px solid var(--ros-border-soft);
+  background: var(--ros-surface-raised);
+  color: var(--ros-text-primary);
+  box-shadow: var(--ros-shadow-md);
+}
+
+.reader-os-app.is-knowledge-center .reader-center-knowledge-filter-surface label {
+  color: var(--ros-text-secondary);
+}
+
+.reader-os-app.is-knowledge-center .reader-center-knowledge-filter-surface select {
+  border: 1px solid var(--ros-border-soft);
+  background: var(--ros-surface-1);
+  color: var(--ros-text-primary);
+}
+
+.reader-os-app.is-knowledge-center .reader-center-knowledge-tabs button:focus-visible,
+.reader-os-app.is-knowledge-center .reader-center-knowledge-search:focus-within,
+.reader-os-app.is-knowledge-center .reader-center-knowledge-filter:focus-visible,
+.reader-os-app.is-knowledge-center .reader-center-knowledge-layout-toggle button:focus-visible,
+.reader-os-app.is-knowledge-center .reader-center-knowledge-filter-surface select:focus-visible {
+  outline: 2px solid var(--ros-focus-ring);
+  outline-offset: 2px;
+}
+
+.reader-os-app.is-knowledge-center > .reader-center-library-topbar {
+  border-bottom-color: transparent;
+}
+
+.reader-os-app.is-knowledge-center .note-list-container-parent,
+.reader-os-app.is-knowledge-center .reader-center-knowledge-card-workspace {
+  top: 174px;
+}
+
+.reader-os-app.is-knowledge-center .note-list-container-parent {
+  height: calc(100% - 182px);
+}
+
+@media (max-width: 980px) {
+  .reader-os-app.is-knowledge-center .reader-knowledge-header {
+    left: calc(var(--ros-sidebar-width) + 24px);
+  }
+}
+
+@media (max-width: 760px) {
+  .reader-os-app.is-knowledge-center .reader-knowledge-header {
+    top: 14px;
+    left: calc(var(--ros-sidebar-width) + 20px);
+    right: 20px;
+  }
+
+  .reader-knowledge-heading h1 {
+    font-size: 22px;
+  }
+
+  .reader-os-app.is-knowledge-center .reader-knowledge-toolbar {
+    align-items: stretch;
+    flex-direction: column;
+    gap: 9px;
+    margin-top: 12px;
+  }
+
+  .reader-os-app.is-knowledge-center .reader-center-knowledge-tabs {
+    align-self: flex-start;
+    max-width: 100%;
+    overflow-x: auto;
+  }
+
+  .reader-os-app.is-knowledge-center .reader-center-knowledge-actions {
+    width: 100%;
+  }
+
+  .reader-os-app.is-knowledge-center .reader-center-knowledge-search {
+    width: auto;
+    flex: 1 1 auto;
+  }
+
+  .reader-os-app.is-knowledge-center .reader-center-knowledge-filter-surface {
+    top: 152px;
+    width: 100%;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .reader-os-app.is-knowledge-center .note-list-container-parent,
+  .reader-os-app.is-knowledge-center .reader-center-knowledge-card-workspace {
+    top: 214px;
+  }
+
+  .reader-os-app.is-knowledge-center .note-list-container-parent {
+    height: calc(100% - 222px);
+  }
+}

@@ -1,0 +1,373 @@
+From ab99606b153ce0e1d17305b78557926a80e31e97 Mon Sep 17 00:00:00 2001
+From: lucas275027 <lucas.yelei@icloud.com>
+Date: Fri, 16 Oct 2026 08:55:00 +0800
+Subject: [PATCH] feat: introduce independent Reader UI root and semantic
+ controls
+
+---
+ src/index.tsx                              |   7 +-
+ src/reader-ui/Qualification.tsx            |   8 ++
+ src/reader-ui/ReaderUiRoot.test.tsx        |  14 ++
+ src/reader-ui/ReaderUiRoot.tsx             |   7 +
+ src/reader-ui/entry.css                    |   2 +
+ src/reader-ui/overlays/Dialog.tsx          |   9 ++
+ src/reader-ui/overlays/Drawer.tsx          |   8 ++
+ src/reader-ui/overlays/Menu.tsx            |   7 +
+ src/reader-ui/overlays/OverlayProvider.tsx |   9 ++
+ src/reader-ui/overlays/Popover.tsx         |   6 +
+ src/reader-ui/primitives/Controls.tsx      |  12 ++
+ src/reader-ui/theme/AppearanceProvider.tsx |  11 ++
+ src/reader-ui/theme/tokens.module.css      | 141 +++++++++++++++++++++
+ 13 files changed, 239 insertions(+), 2 deletions(-)
+ create mode 100644 src/reader-ui/Qualification.tsx
+ create mode 100644 src/reader-ui/ReaderUiRoot.test.tsx
+ create mode 100644 src/reader-ui/ReaderUiRoot.tsx
+ create mode 100644 src/reader-ui/entry.css
+ create mode 100644 src/reader-ui/overlays/Dialog.tsx
+ create mode 100644 src/reader-ui/overlays/Drawer.tsx
+ create mode 100644 src/reader-ui/overlays/Menu.tsx
+ create mode 100644 src/reader-ui/overlays/OverlayProvider.tsx
+ create mode 100644 src/reader-ui/overlays/Popover.tsx
+ create mode 100644 src/reader-ui/primitives/Controls.tsx
+ create mode 100644 src/reader-ui/theme/AppearanceProvider.tsx
+ create mode 100644 src/reader-ui/theme/tokens.module.css
+
+diff --git a/src/index.tsx b/src/index.tsx
+index 217045f..f83d2fd 100644
+--- a/src/index.tsx
++++ b/src/index.tsx
+@@ -1,4 +1,7 @@
+ import React from "react";
++import {ReaderUiRoot} from "./reader-ui/ReaderUiRoot";
++const UiQualification = React.lazy(() => import("./reader-ui/Qualification"));
++const isUiQualification = new URLSearchParams(window.location.search).get("reader-ui-foundation") === "1";
+ import ReactDOM from "react-dom";
+ export { Grid as ReaderFlowstackGridFoundation } from "@flowstack-ui/brick";
+ import "@flowstack-ui/brick/styles.css";
+@@ -43,7 +46,7 @@ if (!isReaderV3VisualFixture) {
+ }
+ const container = document.getElementById("root")!;
+ ReactDOM.render(
+-  <React.Suspense fallback={null}>{isLibraryV3VisualFixture ? (
++  <React.Suspense fallback={null}>{isUiQualification ? <UiQualification/> : isLibraryV3VisualFixture ? (
+     <div className="reader-os-app" data-reader-ui-theme="light">
+       <LibraryVisualFixture />
+     </div>
+@@ -58,7 +61,7 @@ ReactDOM.render(
+     <ReaderVisualFixture />
+   ) : (
+     <Provider store={store}>
+-      <Router />
++      <ReaderUiRoot><Router /></ReaderUiRoot>
+     </Provider>
+   )}</React.Suspense>,
+   container
+diff --git a/src/reader-ui/Qualification.tsx b/src/reader-ui/Qualification.tsx
+new file mode 100644
+index 0000000..e162400
+--- /dev/null
++++ b/src/reader-ui/Qualification.tsx
+@@ -0,0 +1,8 @@
++import React from 'react';
++import {ReaderUiRoot} from './ReaderUiRoot';
++import {useAppearance} from './theme/AppearanceProvider';
++import {Button,Field,Input,Textarea,Message} from './primitives/Controls';
++import {Menu} from './overlays/Menu';
++import {Dialog} from './overlays/Dialog';
++function Content(){const {mode,setMode}=useAppearance();const [open,setOpen]=React.useState(false);const [result,setResult]=React.useState('');return <main style={{padding:24,minHeight:'100vh',boxSizing:'border-box',background:'var(--ui-canvas)',color:'var(--ui-text)'}}><h1>Reader OS · UI 基础验证</h1><p>独立主题、表单与任务弹层</p><div style={{display:'flex',gap:12,flexWrap:'wrap'}}><Button onClick={()=>setMode(mode==='light'?'dark':'light')}>切换 {mode==='light'?'Dark':'Light'}</Button><Menu trigger={<Button>图书操作</Button>} actions={[{id:'read',label:'继续阅读',group:'read',onSelect:()=>setResult('阅读命令已选择')},{id:'favorite',label:'添加到收藏',group:'organize',onSelect:()=>setResult('收藏命令已选择')},{id:'export',label:'导出…',group:'file',onSelect:()=>setOpen(true)},{id:'disabled',label:'当前平台不可用',disabled:true,onSelect:()=>{}},{id:'delete',label:'移入回收站',group:'danger',danger:true,onSelect:()=>setResult('此页不写入真实数据')}]}/><Button onClick={()=>setOpen(true)}>编辑批注</Button></div><Message>{result}</Message><Dialog open={open} label="批注编辑" onClose={()=>setOpen(false)} footer={<><Button onClick={()=>setOpen(false)}>取消</Button><Button variant="solid" tone="accent" onClick={()=>{setResult('验证完成');setOpen(false)}}>保存</Button></>}><div style={{display:'grid',gap:20}}><blockquote style={{margin:0,borderInlineStart:'3px solid var(--ui-accent)',paddingInlineStart:16,color:'var(--ui-secondary)'}}>在这里检查长文本、输入状态、焦点与底部操作。</blockquote><Field label="我的想法"><Textarea rows={6} placeholder="写下你的想法"/></Field><Field label="标签"><Input placeholder="输入标签"/></Field></div></Dialog></main>}
++export default function Qualification(){return <ReaderUiRoot><Content/></ReaderUiRoot>}
+diff --git a/src/reader-ui/ReaderUiRoot.test.tsx b/src/reader-ui/ReaderUiRoot.test.tsx
+new file mode 100644
+index 0000000..94d38a5
+--- /dev/null
++++ b/src/reader-ui/ReaderUiRoot.test.tsx
+@@ -0,0 +1,14 @@
++import React, {act} from 'react';
++import {createRoot,Root} from 'react-dom/client';
++import {ReaderUiRoot} from './ReaderUiRoot';
++import {useAppearance} from './theme/AppearanceProvider';
++import {useOverlayContainer} from './overlays/OverlayProvider';
++import {createPortal} from 'react-dom';
++declare const describe:any,it:any,expect:any,beforeEach:any,afterEach:any,jest:any;
++function Probe(){const {mode,setMode}=useAppearance();const portal=useOverlayContainer();return <><button onClick={()=>setMode(mode==='light'?'dark':'light')}>mode:{mode}</button>{portal&&createPortal(<span data-testid="portal">portal</span>,portal)}</>}
++describe('Reader UI ownership',()=>{let host:HTMLDivElement,root:Root;beforeEach(()=>{(globalThis as any).IS_REACT_ACT_ENVIRONMENT=true;localStorage.clear();host=document.createElement('div');document.body.append(host);root=createRoot(host)});afterEach(()=>{act(()=>root.unmount());host.remove()});
++ it('defaults to light independent of OS and legacy appSkin',()=>{localStorage.setItem('readerConfig',JSON.stringify({appSkin:'night'}));act(()=>root.render(<ReaderUiRoot><Probe/></ReaderUiRoot>));expect(host.querySelector('[data-reader-ui-root]')?.getAttribute('data-ui-mode')).toBe('light')});
++ it('owns current mode and portal scope and persists explicit choice',()=>{act(()=>root.render(<ReaderUiRoot><Probe/></ReaderUiRoot>));act(()=>(host.querySelector('button') as HTMLElement).click());expect(localStorage.getItem('reader-os:appearance')).toBe('dark');expect(host.querySelector('[data-reader-ui-portals]')?.getAttribute('data-ui-mode')).toBe('dark');expect(host.querySelector('[data-testid="portal"]')).not.toBeNull()});
++ it('synchronizes windows, cleans portals on unmount, and reads saved mode on remount',()=>{localStorage.setItem('reader-os:appearance','dark');act(()=>root.render(<ReaderUiRoot><Probe/></ReaderUiRoot>));expect(host.textContent).toContain('mode:dark');localStorage.setItem('reader-os:appearance','light');act(()=>window.dispatchEvent(new StorageEvent('storage',{key:'reader-os:appearance'})));expect(host.textContent).toContain('mode:light');act(()=>root.render(<div/>));expect(document.querySelector('[data-reader-ui-portals]')).toBeNull()});
++ it('does not set styles or appearance on the rendition document',()=>{const rendition=document.createElement('iframe');document.body.append(rendition);act(()=>root.render(<ReaderUiRoot><Probe/></ReaderUiRoot>));expect(rendition.getAttribute('style')).toBeNull();expect(rendition.contentDocument?.documentElement.getAttribute('data-ui-mode')).toBeNull();rendition.remove()});
++});
+diff --git a/src/reader-ui/ReaderUiRoot.tsx b/src/reader-ui/ReaderUiRoot.tsx
+new file mode 100644
+index 0000000..f8a3459
+--- /dev/null
++++ b/src/reader-ui/ReaderUiRoot.tsx
+@@ -0,0 +1,7 @@
++import React from 'react';
++import {AppearanceProvider,useAppearance} from './theme/AppearanceProvider';
++import {OverlayProvider} from './overlays/OverlayProvider';
++import tokens from './theme/tokens.module.css';
++import './entry.css';
++function Scope({children}:{children:React.ReactNode}){const {mode}=useAppearance();return <div data-reader-ui-root="" data-ui-mode={mode} className={tokens.scope}><OverlayProvider>{children}</OverlayProvider></div>}
++export function ReaderUiRoot({children}:{children:React.ReactNode}){return <AppearanceProvider><Scope>{children}</Scope></AppearanceProvider>}
+diff --git a/src/reader-ui/entry.css b/src/reader-ui/entry.css
+new file mode 100644
+index 0000000..82bb453
+--- /dev/null
++++ b/src/reader-ui/entry.css
+@@ -0,0 +1,2 @@
++/* App-owned UI entry. Component CSS Modules are imported by their owner. */
++[data-reader-ui-root] { min-height:100%; }
+diff --git a/src/reader-ui/overlays/Dialog.tsx b/src/reader-ui/overlays/Dialog.tsx
+new file mode 100644
+index 0000000..943ab2a
+--- /dev/null
++++ b/src/reader-ui/overlays/Dialog.tsx
+@@ -0,0 +1,9 @@
++import React from 'react';
++import {Dialog as BrickDialog} from '@flowstack-ui/brick';
++import {Button} from '../primitives/Controls';
++import {OverlayProvider,useOverlayContainer} from './OverlayProvider';
++import {useAppearance} from '../theme/AppearanceProvider';
++import tokens from '../theme/tokens.module.css';
++export type CloseReason='escape'|'outside'|'action';
++export interface DialogProps {open:boolean;label:string;onClose:(reason:CloseReason)=>void;triggerRef?:React.RefObject<HTMLElement>;children:React.ReactNode;footer?:React.ReactNode;description?:string}
++export function Dialog({open,label,onClose,triggerRef,children,footer,description}:DialogProps){const container=useOverlayContainer();const {mode}=useAppearance();return <BrickDialog.Root open={open} onOpenChange={(next,reason)=>{if(!next)onClose(reason==='escapeKeyDown'?'escape':reason==='backdropClick'?'outside':'action')}}><BrickDialog.Portal container={container}><BrickDialog.Overlay className={tokens.scope} data-ui-mode={mode}/><BrickDialog.Content size="lg" className={tokens.scope} data-ui-mode={mode} data-reader-ui-dialog="" aria-describedby={undefined} finalFocus={triggerRef}><BrickDialog.Header><BrickDialog.Title>{label}</BrickDialog.Title>{description&&<BrickDialog.Description>{description}</BrickDialog.Description>}<BrickDialog.Close asChild><Button aria-label={'关闭'+label} variant="ghost">关闭</Button></BrickDialog.Close></BrickDialog.Header><BrickDialog.Body><OverlayProvider>{children}</OverlayProvider></BrickDialog.Body>{footer&&<BrickDialog.Footer>{footer}</BrickDialog.Footer>}</BrickDialog.Content></BrickDialog.Portal></BrickDialog.Root>}
+diff --git a/src/reader-ui/overlays/Drawer.tsx b/src/reader-ui/overlays/Drawer.tsx
+new file mode 100644
+index 0000000..ae64cb5
+--- /dev/null
++++ b/src/reader-ui/overlays/Drawer.tsx
+@@ -0,0 +1,8 @@
++import React from 'react';
++import {Drawer as BrickDrawer} from '@flowstack-ui/brick';
++import {Button} from '../primitives/Controls';
++import {useAppearance} from '../theme/AppearanceProvider';
++import {useOverlayContainer} from './OverlayProvider';
++import tokens from '../theme/tokens.module.css';
++import type {DialogProps} from './Dialog';
++export function Drawer({open,label,onClose,children,footer}:DialogProps){const {mode}=useAppearance();const container=useOverlayContainer();return <BrickDrawer.Root open={open} onOpenChange={value=>{if(!value)onClose('outside')}}><BrickDrawer.Portal container={container}><BrickDrawer.Overlay className={tokens.scope} data-ui-mode={mode}/><BrickDrawer.Content className={tokens.scope} data-ui-mode={mode} aria-describedby={undefined}><BrickDrawer.Header><BrickDrawer.Title>{label}</BrickDrawer.Title><BrickDrawer.Close asChild><Button variant="ghost">关闭</Button></BrickDrawer.Close></BrickDrawer.Header><BrickDrawer.Body>{children}</BrickDrawer.Body>{footer&&<BrickDrawer.Footer>{footer}</BrickDrawer.Footer>}</BrickDrawer.Content></BrickDrawer.Portal></BrickDrawer.Root>}
+diff --git a/src/reader-ui/overlays/Menu.tsx b/src/reader-ui/overlays/Menu.tsx
+new file mode 100644
+index 0000000..3406809
+--- /dev/null
++++ b/src/reader-ui/overlays/Menu.tsx
+@@ -0,0 +1,7 @@
++import React from 'react';
++import {DropdownMenu} from '@flowstack-ui/brick';
++import {useAppearance} from '../theme/AppearanceProvider';
++import {useOverlayContainer} from './OverlayProvider';
++import tokens from '../theme/tokens.module.css';
++export interface MenuAction {id:string;label:string;disabled?:boolean;danger?:boolean;onSelect:()=>void;group?:string}
++export function Menu({trigger,actions}:{trigger:React.ReactElement;actions:MenuAction[]}){const {mode}=useAppearance();const container=useOverlayContainer();return <DropdownMenu.Root><DropdownMenu.Trigger asChild>{trigger}</DropdownMenu.Trigger><DropdownMenu.Portal container={container}><DropdownMenu.Content className={tokens.scope} data-ui-mode={mode} align="end" sideOffset={8}>{actions.map((action,index)=><React.Fragment key={action.id}>{index>0&&action.group!==actions[index-1].group&&<DropdownMenu.Separator/>}<DropdownMenu.Item value={action.id} textValue={action.label} disabled={action.disabled} tone={action.danger?'danger':undefined} onSelect={action.onSelect}><DropdownMenu.ItemLabel>{action.label}</DropdownMenu.ItemLabel></DropdownMenu.Item></React.Fragment>)}</DropdownMenu.Content></DropdownMenu.Portal></DropdownMenu.Root>}
+diff --git a/src/reader-ui/overlays/OverlayProvider.tsx b/src/reader-ui/overlays/OverlayProvider.tsx
+new file mode 100644
+index 0000000..0d3fe9e
+--- /dev/null
++++ b/src/reader-ui/overlays/OverlayProvider.tsx
+@@ -0,0 +1,9 @@
++import React from 'react';
++import {useAppearance} from '../theme/AppearanceProvider';
++import tokens from '../theme/tokens.module.css';
++const Context=React.createContext<HTMLElement|null>(null);
++export function OverlayProvider({children}:{children:React.ReactNode}){
++ const [container,setContainer]=React.useState<HTMLDivElement|null>(null);const {mode}=useAppearance();
++ return <Context.Provider value={container}>{children}<div ref={setContainer} className={tokens.scope} data-reader-ui-portals="" data-ui-mode={mode} data-reader-ui-theme={mode}/></Context.Provider>;
++}
++export const useOverlayContainer=()=>React.useContext(Context);
+diff --git a/src/reader-ui/overlays/Popover.tsx b/src/reader-ui/overlays/Popover.tsx
+new file mode 100644
+index 0000000..416aab2
+--- /dev/null
++++ b/src/reader-ui/overlays/Popover.tsx
+@@ -0,0 +1,6 @@
++import React from 'react';
++import {Popover as BrickPopover} from '@flowstack-ui/brick';
++import {useAppearance} from '../theme/AppearanceProvider';
++import {useOverlayContainer} from './OverlayProvider';
++import tokens from '../theme/tokens.module.css';
++export function Popover({trigger,children,label}:{trigger:React.ReactElement;children:React.ReactNode;label:string}){const {mode}=useAppearance();const container=useOverlayContainer();return <BrickPopover.Root><BrickPopover.Trigger asChild>{trigger}</BrickPopover.Trigger><BrickPopover.Portal container={container}><BrickPopover.Content className={tokens.scope} data-ui-mode={mode} aria-label={label}><BrickPopover.Body>{children}</BrickPopover.Body></BrickPopover.Content></BrickPopover.Portal></BrickPopover.Root>}
+diff --git a/src/reader-ui/primitives/Controls.tsx b/src/reader-ui/primitives/Controls.tsx
+new file mode 100644
+index 0000000..82ad06f
+--- /dev/null
++++ b/src/reader-ui/primitives/Controls.tsx
+@@ -0,0 +1,12 @@
++import React from 'react';
++import {useAppearance} from '../theme/AppearanceProvider';
++import {useOverlayContainer} from '../overlays/OverlayProvider';
++import tokens from '../theme/tokens.module.css';
++import {Button as BrickButton,Input as BrickInput,Textarea as BrickTextarea,Select as BrickSelect} from '@flowstack-ui/brick';
++export const Button=React.forwardRef<HTMLElement,React.ComponentProps<typeof BrickButton>>((props,ref)=><BrickButton size="md" variant="outline" {...props} ref={ref}/>);
++export function IconButton({label,children,...props}:Omit<React.ComponentProps<typeof Button>,'children'|'asChild'|'render'> & {label:string;children:React.ReactNode}){return <Button {...props} aria-label={label}>{children}</Button>}
++export const Input=React.forwardRef<HTMLInputElement,React.ComponentProps<typeof BrickInput>>((props,ref)=><BrickInput size="md" {...props} ref={ref}/>);
++export const Textarea=React.forwardRef<HTMLTextAreaElement,React.ComponentProps<typeof BrickTextarea.Root>>((props,ref)=><BrickTextarea.Root size="md" {...props} ref={ref}/>);
++export function Field({label,children,error}:{label:string;children:React.ReactNode;error?:string}){return <label style={{display:'grid',gap:8,color:'var(--ui-text)',fontSize:16}}><span>{label}</span>{children}{error&&<span role="alert" style={{color:'var(--ui-danger)'}}>{error}</span>}</label>}
++export function Select({label,value,onChange,options}:{label:string;value:string;onChange:(value:string)=>void;options:{value:string;label:string}[]}){const {mode}=useAppearance();const container=useOverlayContainer();return <BrickSelect.Root value={value} onValueChange={onChange}><BrickSelect.Trigger aria-label={label}><BrickSelect.Value/></BrickSelect.Trigger><BrickSelect.Portal container={container}><BrickSelect.Content className={tokens.scope} data-ui-mode={mode}>{options.map(option=><BrickSelect.Item value={option.value} key={option.value}>{option.label}</BrickSelect.Item>)}</BrickSelect.Content></BrickSelect.Portal></BrickSelect.Root>}
++export function Message({children,error=false}:{children:React.ReactNode;error?:boolean}){return <p role={error?'alert':'status'} style={{fontSize:14,color:error?'var(--ui-danger)':'var(--ui-secondary)',overflowWrap:'anywhere'}}>{children}</p>}
+diff --git a/src/reader-ui/theme/AppearanceProvider.tsx b/src/reader-ui/theme/AppearanceProvider.tsx
+new file mode 100644
+index 0000000..947de00
+--- /dev/null
++++ b/src/reader-ui/theme/AppearanceProvider.tsx
+@@ -0,0 +1,11 @@
++import React from 'react';
++import {getReaderAppearance, setReaderAppearance, READER_APPEARANCE_EVENT, READER_APPEARANCE_KEY, ReaderAppearance} from '../../pages/manager/readerAppearance';
++interface Appearance {mode:ReaderAppearance;setMode:(mode:ReaderAppearance)=>void}
++const Context=React.createContext<Appearance|null>(null);
++export function AppearanceProvider({children}:{children:React.ReactNode}){
++ const [mode,update]=React.useState<ReaderAppearance>(getReaderAppearance);
++ React.useEffect(()=>{const change=(event:Event)=>{const next=(event as CustomEvent).detail;update(next==='dark'||next==='light'?next:getReaderAppearance())};const storage=(event:StorageEvent)=>{if(event.key===READER_APPEARANCE_KEY||event.key===null)update(getReaderAppearance())};window.addEventListener(READER_APPEARANCE_EVENT,change);window.addEventListener('storage',storage);return()=>{window.removeEventListener(READER_APPEARANCE_EVENT,change);window.removeEventListener('storage',storage)}},[]);
++ const setMode=React.useCallback((next:ReaderAppearance)=>{update(next);setReaderAppearance(next)},[]);
++ return <Context.Provider value={React.useMemo(()=>({mode,setMode}),[mode,setMode])}>{children}</Context.Provider>;
++}
++export function useAppearance(){const value=React.useContext(Context);if(!value)throw new Error('ReaderUiRoot is required');return value}
+diff --git a/src/reader-ui/theme/tokens.module.css b/src/reader-ui/theme/tokens.module.css
+new file mode 100644
+index 0000000..701dd26
+--- /dev/null
++++ b/src/reader-ui/theme/tokens.module.css
+@@ -0,0 +1,141 @@
++/* Complete app-owned palettes. Brick consumes its public semantic token API. */
++.scope {
++  color-scheme: light;
++  --ui-canvas: #faf9f6;
++  --ui-base: #ffffff;
++  --ui-subtle: #f1f2ed;
++  --ui-raised: #ffffff;
++  --ui-overlay: #ffffff;
++  --ui-text: #202622;
++  --ui-secondary: #56625a;
++  --ui-muted: #646d66;
++  --ui-disabled: #777e78;
++  --ui-inverse: #ffffff;
++  --ui-border: #7b877e;
++  --ui-border-subtle: #d6ddd7;
++  --ui-border-strong: #5c6b60;
++  --ui-accent: #456c59;
++  --ui-accent-hover: #365b48;
++  --ui-accent-pressed: #294a39;
++  --ui-accent-soft: #e7eee7;
++  --ui-accent-soft-hover: #d7e5d9;
++  --ui-accent-soft-pressed: #c7d9cb;
++  --ui-accent-text: #365b48;
++  --ui-on-accent: #ffffff;
++  --ui-danger: #a72c35;
++  --ui-danger-soft: #fce8e8;
++  --ui-on-danger: #ffffff;
++  --ui-shadow: 0 18px 52px rgba(20,30,24,.2);
++  --ui-scrim: rgba(16,22,18,.42);
++  font: 16px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
++  color: var(--ui-text);
++  --brick-font-family-body: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
++  --brick-font-family-heading: var(--brick-font-family-body);
++  --brick-color-surface-canvas: var(--ui-canvas);
++  --brick-color-surface-base: var(--ui-base);
++  --brick-color-surface-subtle: var(--ui-subtle);
++  --brick-color-surface-raised: var(--ui-raised);
++  --brick-color-surface-overlay: var(--ui-overlay);
++  --brick-color-text-primary: var(--ui-text);
++  --brick-color-text-secondary: var(--ui-secondary);
++  --brick-color-text-muted: var(--ui-muted);
++  --brick-color-text-disabled: var(--ui-disabled);
++  --brick-color-text-inverse: var(--ui-inverse);
++  --brick-color-border-default: var(--ui-border);
++  --brick-color-border-subtle: var(--ui-border-subtle);
++  --brick-color-border-strong: var(--ui-border-strong);
++  --brick-color-focus-ring: var(--ui-accent);
++  --brick-color-accent-solid: var(--ui-accent);
++  --brick-color-accent-solid-hover: var(--ui-accent-hover);
++  --brick-color-accent-solid-pressed: var(--ui-accent-pressed);
++  --brick-color-accent-soft: var(--ui-accent-soft);
++  --brick-color-accent-soft-hover: var(--ui-accent-soft-hover);
++  --brick-color-accent-soft-pressed: var(--ui-accent-soft-pressed);
++  --brick-color-accent-text: var(--ui-accent-text);
++  --brick-color-accent-on-solid: var(--ui-on-accent);
++  --brick-color-accent-on-soft: var(--ui-accent-text);
++  --brick-color-accent-border: var(--ui-accent);
++  --brick-color-link-text: var(--ui-accent-text);
++  --brick-color-link-text-hover: var(--ui-accent-text);
++  --brick-color-link-text-pressed: var(--ui-accent-text);
++  --brick-color-scrim: var(--ui-scrim);
++  --brick-color-shadow: var(--ui-text);
++  --brick-color-danger-solid: var(--ui-danger);
++  --brick-color-danger-solid-hover: var(--ui-danger);
++  --brick-color-danger-solid-pressed: var(--ui-danger);
++  --brick-color-danger-soft: var(--ui-danger-soft);
++  --brick-color-danger-soft-hover: var(--ui-danger-soft);
++  --brick-color-danger-soft-pressed: var(--ui-danger-soft);
++  --brick-color-danger-surface: var(--ui-danger-soft);
++  --brick-color-danger-text: var(--ui-danger);
++  --brick-color-danger-border: var(--ui-danger);
++  --brick-color-danger-on-solid: var(--ui-on-danger);
++  --brick-color-danger-on-soft: var(--ui-danger);
++  --brick-color-warning-solid: var(--ui-accent);
++  --brick-color-warning-solid-hover: var(--ui-accent-hover);
++  --brick-color-warning-solid-pressed: var(--ui-accent-pressed);
++  --brick-color-warning-soft: var(--ui-accent-soft);
++  --brick-color-warning-soft-hover: var(--ui-accent-soft-hover);
++  --brick-color-warning-soft-pressed: var(--ui-accent-soft-pressed);
++  --brick-color-warning-surface: var(--ui-accent-soft);
++  --brick-color-warning-text: var(--ui-accent-text);
++  --brick-color-warning-border: var(--ui-accent);
++  --brick-color-warning-on-solid: var(--ui-on-accent);
++  --brick-color-warning-on-soft: var(--ui-accent-text);
++  --brick-color-info-solid: var(--ui-accent);
++  --brick-color-info-solid-hover: var(--ui-accent-hover);
++  --brick-color-info-solid-pressed: var(--ui-accent-pressed);
++  --brick-color-info-soft: var(--ui-accent-soft);
++  --brick-color-info-soft-hover: var(--ui-accent-soft-hover);
++  --brick-color-info-soft-pressed: var(--ui-accent-soft-pressed);
++  --brick-color-info-surface: var(--ui-accent-soft);
++  --brick-color-info-text: var(--ui-accent-text);
++  --brick-color-info-border: var(--ui-accent);
++  --brick-color-info-on-solid: var(--ui-on-accent);
++  --brick-color-info-on-soft: var(--ui-accent-text);
++  --brick-color-success-solid: var(--ui-accent);
++  --brick-color-success-solid-hover: var(--ui-accent-hover);
++  --brick-color-success-solid-pressed: var(--ui-accent-pressed);
++  --brick-color-success-soft: var(--ui-accent-soft);
++  --brick-color-success-soft-hover: var(--ui-accent-soft-hover);
++  --brick-color-success-soft-pressed: var(--ui-accent-soft-pressed);
++  --brick-color-success-surface: var(--ui-accent-soft);
++  --brick-color-success-text: var(--ui-accent-text);
++  --brick-color-success-border: var(--ui-accent);
++  --brick-color-success-on-solid: var(--ui-on-accent);
++  --brick-color-success-on-soft: var(--ui-accent-text);
++  --brick-shadow-floating: var(--ui-shadow);
++  --brick-shadow-modal: var(--ui-shadow);
++  --brick-layer-overlay: 10000;
++  --brick-typography-field-value-md-font-size: 1rem;
++  --brick-typography-field-value-lg-font-size: 1rem;
++}
++.scope[data-ui-mode="dark"] {
++  color-scheme: dark;
++  --ui-canvas: #191c1b;
++  --ui-base: #1d211f;
++  --ui-subtle: #262d28;
++  --ui-raised: #242b26;
++  --ui-overlay: #242b26;
++  --ui-text: #e9ece8;
++  --ui-secondary: #bdc6bf;
++  --ui-muted: #aab5ac;
++  --ui-disabled: #98a19a;
++  --ui-inverse: #15251a;
++  --ui-border: #82958a;
++  --ui-border-subtle: #445249;
++  --ui-border-strong: #b4c4ba;
++  --ui-accent: #9bb9a6;
++  --ui-accent-hover: #adcab8;
++  --ui-accent-pressed: #bfdcc9;
++  --ui-accent-soft: #2d4035;
++  --ui-accent-soft-hover: #3a5244;
++  --ui-accent-soft-pressed: #486451;
++  --ui-accent-text: #bbdcc7;
++  --ui-on-accent: #15251a;
++  --ui-danger: #ffb3b7;
++  --ui-danger-soft: #502b30;
++  --ui-on-danger: #3a0c12;
++  --ui-shadow: 0 18px 52px rgba(0,0,0,.45);
++  --ui-scrim: rgba(0,0,0,.56);
++}
+-- 
+2.50.1 (Apple Git-155)
+

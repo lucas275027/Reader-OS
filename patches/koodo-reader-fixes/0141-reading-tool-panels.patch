@@ -1,0 +1,485 @@
+diff --git a/src/pages/reader/component.test.tsx b/src/pages/reader/component.test.tsx
+--- a/src/pages/reader/component.test.tsx
++++ b/src/pages/reader/component.test.tsx
+@@ -151,6 +151,15 @@
+     }
+   });
+ 
++  it("renders a single tool surface without a repeated toolbar", () => {
++    const reader = createReader();
++    reader.handleReadingMenuItem("appearance");
++    const markup = renderToStaticMarkup(<AppearanceProvider>{reader.render()}</AppearanceProvider>);
++    const container = document.createElement("div");
++    container.innerHTML = markup;
++    expect(container.querySelector('[aria-label="字体与排版"] [aria-label="阅读工具栏"]')).toBeNull();
++  });
++
+   it("starts with every auxiliary panel closed", () => {
+     const reader = createReader({
+       isNavLocked: true,
+@@ -488,7 +497,7 @@
+     ConfigService.setObjectConfig.mockReset();
+   });
+ 
+-  it("uses the same app-owned contents panel at desktop and narrow widths", () => {
++  it("keeps the contents dock on wide windows and uses the shared panel on narrow windows", () => {
+     const originalWidth = window.innerWidth;
+     try {
+       for (const width of [1600,1180,720]) {
+@@ -496,7 +505,8 @@
+         const reader=createReader();reader.handleReadingMenuItem("contents");
+         const dom=document.createElement("div");
+         dom.innerHTML=renderToStaticMarkup(<AppearanceProvider>{reader.render()}</AppearanceProvider>);
+-        expect(dom.querySelector('[data-testid="reader-owned-drawer"][aria-label="目录"]')).not.toBeNull();
++        const locator = width >= 1040 ? '[aria-label="章节目录面板"]' : '[data-testid="reader-owned-drawer"][aria-label="目录"]';
++        expect(dom.querySelector(locator)).not.toBeNull();
+         expect(dom.querySelector(".reader-center-context-panel")).toBeNull();
+       }
+     } finally {
+diff --git a/src/pages/reader/component.tsx b/src/pages/reader/component.tsx
+--- a/src/pages/reader/component.tsx
++++ b/src/pages/reader/component.tsx
+@@ -1,13 +1,11 @@
+ import {ReadingFooter} from '../../reader-ui/reader/ReadingFooter';
+ import {transitionBook} from '../../reader-ui/motion/bookTransition';
+ import { getReaderAppearance } from "../manager/readerAppearance";
+-import ReaderOverlayPortal from "./ReaderOverlayPortal";
+ import { resolveReaderUiTheme, readSystemPrefersDark } from "../manager/readerUiTheme";
+ import { observeReaderUiTheme } from "../manager/readerUiTheme";
+ import React from "react";
+-import { ReaderChrome, ReaderToolRail } from "../../reader-ui/reader/ReaderChrome";
++import { ReaderChrome } from "../../reader-ui/reader/ReaderChrome";
+ import { ReaderPaperThemeSync } from "../../reader-ui/reader/ReaderPaperThemeSync";
+-import { Dialog as ReaderTaskDialog } from "../../reader-ui/overlays/Dialog";
+ import { SpeechWorkspace } from "../../reader-ui/reader/SpeechWorkspace";
+ import { ReaderPanel } from "../../reader-ui/reader/ReaderPanel";
+ import readerSurface from "../../reader-ui/reader/ReaderSurface.module.css";
+@@ -21,7 +19,6 @@
+ import {
+   CLOSED_READER_CHROME_STATE,
+   doesReaderMenuItemUsePanelPosition,
+-  getReaderContextPresentation,
+   getReaderChromeStateAfterSurfaceClick,
+   getReaderChromeStateForMenuItem,
+   getReaderMenuItemForPanelPosition,
+@@ -828,15 +825,15 @@
+       case "contents":
+         return "目录";
+       case "ai":
+-        return "AI问书";
++        return "AI 问书";
+       case "notes":
+         return "笔记";
+       case "speech":
+         return "朗读";
+       case "appearance":
+-        return "外观";
++        return "字体与排版";
+       case "more":
+-        return "更多";
++        return "更多阅读操作";
+       default:
+         return "";
+     }
+@@ -900,7 +897,6 @@
+       this.props.backgroundColor ||
+       ConfigService.getReaderConfig("backgroundColor") ||
+       "";
+-    const readerPanelThemeStyle: React.CSSProperties = {};
+     const readerShellStyle = {
+       "--reader-center-shell-margin": `${this.state.readerShellMetrics.inlineMargin}px`,
+       "--reader-center-shell-top": `${this.state.readerShellMetrics.topMargin}px`,
+@@ -927,9 +923,6 @@
+         this.state.activeReadingMenuItem || this.state.isProgressExpanded
+       ),
+     };
+-    const readerContextPresentation = getReaderContextPresentation(
+-      window.innerWidth || document.body.clientWidth
+-    );
+     return (
+       <div className={`viewer ${readerSurface.surface}`} data-reader-ui-theme={readerChromeTheme} data-reader-split={canDock ? paneLayout || "ready" : undefined} data-reader-document-flow={this.props.currentBook.format === "EPUB" && this.props.readerMode === "scroll" ? "" : undefined} data-reader-book-page={this.props.currentBook.key} data-reader-book-ready={this.props.htmlBook?.key === this.props.currentBook.key} style={readerShellStyle}>
+         <Tooltip id="my-tooltip" style={{ zIndex: 25 }} />
+@@ -938,7 +931,7 @@
+         <ReaderChrome title={this.props.currentBook.name} chapter={chapterTitle}
+           percentage={this.props.percentage || 0} active={this.state.activeReadingMenuItem}
+           docked={canDock} contentsOpen={leftPane} inspectorOpen={rightPane}
+-          railHidden={!!this.state.activeReadingMenuItem && !(leftPane && this.state.activeReadingMenuItem === "contents") && !rightPane && ["contents","notes","appearance","ai","speech"].includes(this.state.activeReadingMenuItem)} blocked={isReaderChromeBlocked} progressOpen={this.state.isProgressExpanded}
++          railHidden={!canDock && !!this.state.activeReadingMenuItem && !(leftPane && this.state.activeReadingMenuItem === "contents") && !rightPane && ["contents","notes","appearance","ai","speech","more"].includes(this.state.activeReadingMenuItem)} blocked={isReaderChromeBlocked} progressOpen={this.state.isProgressExpanded}
+           speechStatus={PLAYBACK_STATE_LABEL[this.state.readerCenterPlaybackState]}
+           onBack={this.handleReturnToLibrary} onSelect={this.handleReadingMenuItem}
+           onPrevious={() => this.handlePageStep("previous")} onNext={() => this.handlePageStep("next")}
+@@ -1054,59 +1047,19 @@
+               else this.setState({...getReaderChromeStateForMenuItem('notes'), readerNavigationTab: tab});
+             }}/>
+         </aside>}
+-        <ReaderPanel open={!isReaderChromeBlocked && !rightPane && !(leftPane && this.state.activeReadingMenuItem === 'contents') && !!this.state.activeReadingMenuItem && ["contents","notes","appearance","ai"].includes(this.state.activeReadingMenuItem)}
+-          label={this.state.activeReadingMenuItem === "appearance" ? "字体与排版" : this.state.activeReadingMenuItem === "ai" ? "AI 问书" : this.state.activeReadingMenuItem === "notes" ? "笔记" : "目录"}
++        <ReaderPanel open={!isReaderChromeBlocked && !rightPane && !(leftPane && this.state.activeReadingMenuItem === 'contents') && !!this.state.activeReadingMenuItem && ["contents","notes","appearance","ai","more"].includes(this.state.activeReadingMenuItem)}
++          label={this.getContextPanelTitle()}
+           wide={this.state.activeReadingMenuItem === "ai"} style={readerShellStyle}
+           triggerRef={{current:this.readerContextTrigger}} onClose={this.closeReaderContextPanel}
+-          rail={<ReaderToolRail active={this.state.activeReadingMenuItem} onSelect={this.handleReadingMenuItem} speechStatus={PLAYBACK_STATE_LABEL[this.state.readerCenterPlaybackState]}/>}
+-        >{this.state.activeReadingMenuItem === "appearance" ? <SettingPanel advancedControls={<><OperationPanel variant="stats"/>{this.renderAdvancedTools()}</>}/> : this.renderContextPanelContent()}</ReaderPanel>
++        >{this.state.activeReadingMenuItem === "appearance" ? <SettingPanel advancedControls={null} /> : this.renderContextPanelContent()}</ReaderPanel>
+ 
+         <SpeechWorkspace open={!isReaderChromeBlocked && this.state.activeReadingMenuItem === "speech"}
+           label="朗读" style={readerShellStyle} triggerRef={{current:this.readerContextTrigger}} onClose={this.closeReaderContextPanel}
+-          rail={<ReaderToolRail active="speech" onSelect={this.handleReadingMenuItem} speechStatus={PLAYBACK_STATE_LABEL[this.state.readerCenterPlaybackState]}/>}
+         ><SpeechDialog embedded onRequestClose={this.closeReaderContextPanel}/></SpeechWorkspace>
+ 
+-        <ReaderOverlayPortal theme={readerChromeTheme} style={readerShellStyle}>
+-        {!isReaderChromeBlocked &&
+-          this.state.activeReadingMenuItem &&
+-          this.state.activeReadingMenuItem !== "speech" &&
+-          this.state.activeReadingMenuItem !== "appearance" &&
+-          this.state.activeReadingMenuItem !== "contents" &&
+-          this.state.activeReadingMenuItem !== "notes" &&
+-          this.state.activeReadingMenuItem !== "ai" && (
+-          <section
+-            className={`reader-center-context-panel reader-center-context-panel--${this.state.activeReadingMenuItem}`}
+-            data-reader-context-presentation={readerContextPresentation}
+-            style={readerPanelThemeStyle}
+-            role="dialog"
+-            aria-modal="false"
+-            aria-labelledby="reader-center-context-panel-title"
+-          >
+-            <div className="reader-center-context-panel-header">
+-              <h2 id="reader-center-context-panel-title" tabIndex={-1}>
+-                {this.getContextPanelTitle()}
+-              </h2>
+-              <button
+-                type="button"
+-                className="reader-center-context-panel-close"
+-                aria-label={`关闭${this.getContextPanelTitle()}`}
+-                onClick={this.closeReaderContextPanel}
+-              >
+-                <span className="icon-close" aria-hidden="true"></span>
+-              </button>
+-            </div>
+-            <div className="reader-center-context-panel-body">
+-              {this.renderContextPanelContent()}
+-            </div>
+-          </section>
+-        )}
+-
+-
+-        </ReaderOverlayPortal>
+-
+-        {this.state.isProgressExpanded && <ReaderTaskDialog open label="阅读进度"
+-          triggerRef={{current:this.readerContextTrigger}}
+-          onClose={this.closeReaderContextPanel}><ProgressPanel /></ReaderTaskDialog>}
++        <ReaderPanel open={!isReaderChromeBlocked && this.state.isProgressExpanded} label="阅读进度"
++          style={readerShellStyle} triggerRef={{current:this.readerContextTrigger}}
++          onClose={this.closeReaderContextPanel}><ProgressPanel /></ReaderPanel>
+ 
+         {this.props.currentBook.key && <Viewer {...(renditionProps as any)} />}
+         {this.props.isConvertOpen && <ConvertDialog />}
+diff --git a/src/reader-ui/primitives/ReaderIcon.tsx b/src/reader-ui/primitives/ReaderIcon.tsx
+--- a/src/reader-ui/primitives/ReaderIcon.tsx
++++ b/src/reader-ui/primitives/ReaderIcon.tsx
+@@ -1,5 +1,7 @@
+ import React from 'react';
+ const paths: Record<string, React.ReactNode> = {
++  close: <path d="m6 6 12 12M18 6 6 18" />,
++  check: <path d="m5 12 4 4L19 6" />,
+   down: <path d="m6 9 6 6 6-6"/>,
+   menu: <path d="M4 6h16 M4 12h16 M4 18h16"/>,
+   search: <><circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/></>,
+diff --git a/src/reader-ui/reader/AppearancePanel.module.css b/src/reader-ui/reader/AppearancePanel.module.css
+--- a/src/reader-ui/reader/AppearancePanel.module.css
++++ b/src/reader-ui/reader/AppearancePanel.module.css
+@@ -1,29 +1,32 @@
+-.appearance { min-width:0; display:grid; gap:24px; }
+-.group { display:grid; gap:16px; min-width:0; padding-bottom:20px; border-bottom:1px solid var(--ui-border-subtle); }
+-.group h3 { margin:0; font-size:14px; color:var(--ui-secondary); font-weight:600; }
+-.numeric { display:grid; gap:10px; min-width:0; }
+-.numericHeading { display:flex; align-items:baseline; justify-content:space-between; gap:12px; }
++
++.appearance, .fields, .fontSection, .group { display:grid; min-width:0; }
++.appearanceTabs { margin-block-end:12px; }
++.appearanceTabs button { min-height:34px; }
++.fields { gap:12px; }
++.group { gap:10px; padding-block-end:12px; border-bottom:1px solid var(--ui-border-subtle); }
++.numeric { display:grid; gap:2px; min-width:0; font-size:13px; }
++.numericHeading { display:flex; align-items:center; justify-content:space-between; gap:10px; }
++.numericHeading h3 { margin:0; font-size:14px; font-weight:600; }
+ .numericHeading output { color:var(--ui-secondary); font-variant-numeric:tabular-nums; }
+-.exact { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:10px; align-items:end; }
+-.fields { display:grid; gap:18px; min-width:0; }
+-.fontGrid.fontGrid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(140px,100%),1fr)); gap:10px; max-block-size:min(52vh,560px); overflow-y:auto; overscroll-behavior:contain; }
+-.fontGrid > * { min-height:54px; overflow-wrap:anywhere; white-space:normal; }
+-
+-.fontTools{display:flex;align-items:center;gap:4px;flex-wrap:wrap;}
+-.fontChoice{display:flex;position:relative;min-inline-size:0;}
+-.fontName.fontName{inline-size:100%;min-block-size:54px;white-space:normal;overflow-wrap:anywhere;padding-inline-end:36px;}
+-.fontFavorite.fontFavorite{position:absolute;inset-inline-end:2px;inset-block-start:50%;transform:translateY(-50%);min-block-size:32px;}
+-
+-.precision summary{font-size:12px;color:var(--ui-secondary);cursor:pointer;}
+-.precision[open] .exact{margin-top:10px;}
+-.advancedOptions{padding:14px;border:1px solid var(--ui-border-subtle);border-radius:12px;background:var(--ui-subtle);}
+-.advancedOptions>summary{cursor:pointer;font-size:14px;font-weight:600;}
+-.advancedOptions[open]>div{margin-top:18px;display:grid;gap:18px;}
+-
+-/* Match the shared reading-tool surface: calm tiles, consistent rhythm and restrained emphasis. */
+-.fontGrid.fontGrid{grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;}
+-.fontName.fontName{min-block-size:60px;--brick-button-radius:12px;font-size:14px;}
+-.fontTools{padding:4px;background:var(--ui-subtle);border-radius:999px;}
+-.fontTools>button{--brick-button-radius:999px;font-size:12px;}
+-.group{padding-bottom:24px;}.fields{gap:22px;}
+-@media(max-width:420px){.fontGrid.fontGrid{grid-template-columns:repeat(2,minmax(0,1fr));}}
++.numeric :global(.brick-slider) { --brick-slider-track-size:3px; --brick-slider-thumb-size:14px; }
++.exact { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:8px; align-items:end; }
++.fontSection { gap:7px; padding-block-start:9px; border-top:1px solid var(--ui-border-subtle); }
++.fontTools { display:flex; gap:3px; flex-wrap:wrap; }
++.fontTools button { border-radius:7px; font-size:12px; }
++.fontTools button[aria-pressed=true] { background:var(--ui-accent-soft); color:var(--ui-accent-text); }
++.fontGrid { display:grid; grid-template-columns:minmax(0,1fr); gap:2px; max-height:min(30dvh, 245px); overflow:auto; overscroll-behavior:contain; padding:2px; }
++.fontChoice { display:grid; grid-template-columns:minmax(0,1fr) 32px; align-items:center; gap:2px; min-width:0; }
++.fontName.fontName { justify-content:space-between; text-align:start; min-width:0; min-height:34px; padding:0 8px; font-size:13px; --brick-button-radius:7px; }
++.fontName.fontName[aria-pressed=true] { background:var(--ui-accent-soft); color:var(--ui-accent-text); }
++.fontName svg { flex:none; width:15px; height:15px; }
++.fontLabel { min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
++.fontFavorite.fontFavorite { min-width:32px; min-height:32px; padding:0; color:var(--ui-secondary); }
++.fontSection p { margin:2px 0; color:var(--ui-secondary); font-size:13px; }
++.precision summary { font-size:12px; color:var(--ui-secondary); cursor:pointer; }
++.precision[open] .exact { margin-top:8px; }
++.advancedOptions { padding:10px; border:1px solid var(--ui-border-subtle); border-radius:8px; }
++.advancedOptions>summary { cursor:pointer; font-size:13px; font-weight:600; }
++.advancedOptions[open]>div { margin-top:10px; display:grid; gap:12px; }
++@media (pointer:coarse) {
++  .fontName.fontName, .fontFavorite.fontFavorite, .fontTools button { min-height:44px; }
++}
+diff --git a/src/reader-ui/reader/AppearancePanel.tsx b/src/reader-ui/reader/AppearancePanel.tsx
+--- a/src/reader-ui/reader/AppearancePanel.tsx
++++ b/src/reader-ui/reader/AppearancePanel.tsx
+@@ -23,7 +23,7 @@
+       active.current = false;
+     };
+   }, []);
+-  return <div className={css.appearance}><Tabs.Root defaultValue="reading"><Tabs.List aria-label="外观设置"><Tabs.Trigger value="reading">字体</Tabs.Trigger><Tabs.Trigger value="advanced">排版与设置</Tabs.Trigger></Tabs.List><Tabs.Content value="reading" keepMounted inset="none"><div className={css.fields}>{typography}</div></Tabs.Content><Tabs.Content value="advanced" keepMounted inset="none"><div className={css.fields}><section className={css.group}>{reading}</section>{advanced}<Button size="sm" variant="ghost" tone="neutral" disabled={busy} onClick={async () => {
++  return <div className={css.appearance}><Tabs.Root defaultValue="reading"><Tabs.List className={css.appearanceTabs} aria-label="外观设置"><Tabs.Trigger value="reading">字体</Tabs.Trigger><Tabs.Trigger value="advanced">排版</Tabs.Trigger></Tabs.List><Tabs.Content value="reading" keepMounted inset="none"><div className={css.fields}>{typography}</div></Tabs.Content><Tabs.Content value="advanced" keepMounted inset="none"><div className={css.fields}><section className={css.group}>{reading}</section>{advanced}<Button size="sm" variant="ghost" tone="neutral" disabled={busy} onClick={async () => {
+             if (busy) return;
+             setBusy(true);
+             setError('');
+diff --git a/src/reader-ui/reader/FontChoices.tsx b/src/reader-ui/reader/FontChoices.tsx
+--- a/src/reader-ui/reader/FontChoices.tsx
++++ b/src/reader-ui/reader/FontChoices.tsx
+@@ -1,5 +1,6 @@
+ import React from 'react';
+ import { Button, Input, Message } from '../primitives/Controls';
++import {ReaderIcon} from '../primitives/ReaderIcon';
+ import css from './AppearancePanel.module.css';
+ const FAVORITES_KEY='reader-ui:favorite-fonts:v1';
+ function readFavorites():string[]{try{const value=JSON.parse(localStorage.getItem(FAVORITES_KEY)||'[]');return Array.isArray(value)?value.filter(v=>typeof v==='string'):[];}catch{return [];}}
+@@ -7,10 +8,10 @@
+  const [query,setQuery]=React.useState(''),[favorites,setFavorites]=React.useState(readFavorites),[onlyFavorites,setOnlyFavorites]=React.useState(false),[error,setError]=React.useState('');
+  const visible=options.filter(item=>(!onlyFavorites||favorites.includes(item.value))&&item.label.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())).sort((a,b)=>Number(favorites.includes(b.value))-Number(favorites.includes(a.value)));
+  const toggle=(font:string)=>{const next=favorites.includes(font)?favorites.filter(v=>v!==font):[...favorites,font];try{localStorage.setItem(FAVORITES_KEY,JSON.stringify(next));setFavorites(next);setError('');}catch{setError('常用字体保存失败，请检查存储空间。');}};
+- return <section className={css.fields} aria-label="字体选择"><div className={css.numericHeading}><h3>字体</h3><Button size="sm" variant="ghost" aria-label="导入或管理字体" onClick={onManage}>管理字体</Button></div>
++ return <section className={css.fontSection} aria-label="字体选择"><div className={css.numericHeading}><h3>字体</h3><Button size="sm" variant="ghost" aria-label="导入或管理字体" onClick={onManage}>管理字体</Button></div>
+   <div className={css.fontTools}><Button size="sm" variant="ghost" tone="neutral" aria-pressed={!onlyFavorites} onClick={()=>setOnlyFavorites(false)}>全部字体</Button><Button size="sm" variant="ghost" tone="neutral" aria-pressed={onlyFavorites} onClick={()=>setOnlyFavorites(true)}>常用字体</Button>{onReadSystem&&<Button size="sm" variant="ghost" onClick={onReadSystem}>读取系统字体</Button>}</div>
+   <Input type="search" aria-label="搜索可用字体" placeholder="搜索可用字体" value={query} onChange={event=>setQuery(event.target.value)}/>
+-  <div className={css.fontGrid} role="group" aria-label="正文字体">{visible.map(font=><div className={css.fontChoice} key={font.value}><Button className={css.fontName} variant="soft" tone={value===font.value?'accent':'neutral'} aria-pressed={value===font.value} onClick={()=>onChange(font.value)} style={font.value==='Built-in font'?undefined:{fontFamily:font.value}}>{font.label}</Button>{font.value!=='Built-in font'&&<Button className={css.fontFavorite} size="xs" variant="ghost" tone="neutral" aria-pressed={favorites.includes(font.value)} aria-label={`${favorites.includes(font.value)?'取消收藏':'收藏字体'}：${font.label}`} onClick={()=>toggle(font.value)}>{favorites.includes(font.value)?'★':'☆'}</Button>}</div>)}</div>
++  <div className={css.fontGrid} role="group" aria-label="正文字体">{visible.map(font=><div className={css.fontChoice} key={font.value}><Button className={css.fontName} variant="ghost" tone="neutral" title={font.label} aria-pressed={value===font.value} onClick={()=>onChange(font.value)} style={font.value==='Built-in font'?undefined:{fontFamily:font.value}}><span className={css.fontLabel}>{font.label}</span>{value===font.value&&<ReaderIcon name="check"/>}</Button>{font.value!=='Built-in font'&&<Button className={css.fontFavorite} size="xs" variant="ghost" tone="neutral" aria-pressed={favorites.includes(font.value)} aria-label={`${favorites.includes(font.value)?'取消收藏':'收藏字体'}：${font.label}`} onClick={()=>toggle(font.value)}>{favorites.includes(font.value)?'★':'☆'}</Button>}</div>)}</div>
+   {!visible.length&&<p>{onlyFavorites?'还没有匹配的常用字体，点击字体旁的星标收藏。':'没有匹配的可用字体。'}</p>}
+   {options.length<=1&&<p>尚未读取到系统字体，可点击“读取系统字体”重试，或通过管理字体导入。</p>}{error&&<Message error>{error}</Message>}
+  </section>;
+diff --git a/src/reader-ui/reader/ReaderChrome.tsx b/src/reader-ui/reader/ReaderChrome.tsx
+--- a/src/reader-ui/reader/ReaderChrome.tsx
++++ b/src/reader-ui/reader/ReaderChrome.tsx
+@@ -11,6 +11,7 @@
+   {id:'notes',label:'笔记',icon:'knowledge'},
+   {id:'speech',label:'朗读',icon:'headphones'},
+   {id:'appearance',label:'字体与排版',icon:'type'},
++  {id:'more',label:'更多阅读操作',icon:'more'},
+ ];
+ export interface ReaderRailProps {
+   active: ReadingPanel | null;
+@@ -25,7 +26,7 @@
+   const playbackId=React.useId();
+   const hasPlayback=speechStatus!=='未开始';
+   return <div className={css.toolbarDock}><Toolbar.Root orientation={orientation} variant="plain" ariaLabel="阅读工具栏" className={css.toolbar}>
+-    {actions.filter(action=>!documentTools || action.id === "appearance" || action.id === "speech").map(action=><Toolbar.Button key={action.id} data-reader-command={action.id} title={action.id==='speech'?`朗读 · ${speechStatus}`:action.label} aria-label={action.label} aria-describedby={action.id==='speech'&&hasPlayback?playbackId:undefined} data-playback-state={action.id==='speech'&&hasPlayback?speechStatus:undefined} aria-expanded={active===action.id || (action.id==='contents' && contentsOpen)} onClick={event=>onSelect(action.id,event.currentTarget as HTMLButtonElement)}><ReaderIcon name={action.icon}/>{action.id==='speech'&&hasPlayback&&<span id={playbackId} role="status" className={css.playbackBadge}>{speechStatus}</span>}</Toolbar.Button>)}
++    {actions.filter(action=>!documentTools || ["appearance", "speech", "more"].includes(action.id)).map(action=><Toolbar.Button key={action.id} data-reader-command={action.id} title={action.id==='speech'?`朗读 · ${speechStatus}`:action.label} aria-label={action.label} aria-describedby={action.id==='speech'&&hasPlayback?playbackId:undefined} data-playback-state={action.id==='speech'&&hasPlayback?speechStatus:undefined} aria-expanded={active===action.id || (action.id==='contents' && contentsOpen)} onClick={event=>onSelect(action.id,event.currentTarget as HTMLButtonElement)}><ReaderIcon name={action.icon}/>{action.id==='speech'&&hasPlayback&&<span id={playbackId} role="status" className={css.playbackBadge}>{speechStatus}</span>}</Toolbar.Button>)}
+     <Toolbar.Button title={mode==='dark'?'切换到浅色模式':'切换到深色模式'} aria-label={mode==='dark'?'切换到浅色模式':'切换到深色模式'} onClick={()=>setMode(mode==='dark'?'light':'dark')}><ReaderIcon name={mode==='dark'?'sun':'moon'}/></Toolbar.Button>
+   </Toolbar.Root></div>;
+ }
+diff --git a/src/reader-ui/reader/ReaderPanel.module.css b/src/reader-ui/reader/ReaderPanel.module.css
+--- a/src/reader-ui/reader/ReaderPanel.module.css
++++ b/src/reader-ui/reader/ReaderPanel.module.css
+@@ -1,33 +1,98 @@
+-/* Application-owned geometry aligns the public Drawer surface to the reading page. */
+-.panel.panel { inset-block:var(--reader-center-shell-top,64px) var(--reader-center-shell-bottom,40px); inset-inline:auto var(--reader-center-shell-margin,72px); block-size:auto; inline-size:min(clamp(340px,26vw,460px),calc(100vw - 2 * var(--reader-center-shell-margin,72px))); border:0; border-radius:18px; background:var(--ui-base); box-shadow:-12px 0 48px rgba(0,0,0,.08); }
+-.panel[data-reader-panel=wide] { inline-size:min(clamp(440px,38vw,740px),calc(100vw - 2 * var(--reader-center-shell-margin,72px))); }
+-.header.header { display:flex; align-items:center; justify-content:space-between; gap:16px; padding:20px 24px 16px; }
+-.header h2 { font-size:18px; margin:0; }
+-.body.body { min-height:0; padding:0 24px 24px; overscroll-behavior:contain; }
++
++/* The same temporary panel serves all reader tools. */
++.panel.panel {
++  --ui-base:#fbfcfa;
++  --ui-text:#202927;
++  --ui-secondary:#50615b;
++  --ui-subtle:#ecf0ed;
++  --ui-raised:#fff;
++  --ui-border-subtle:#d9e1dc;
++  --ui-accent:#216455;
++  --ui-accent-text:#216455;
++  --ui-accent-soft:#e3efe9;
++  inset:62px 14px auto auto;
++  display:flex;
++  flex-direction:column;
++  height:auto;
++  max-height:calc(100dvh - 80px);
++  width:min(370px, calc(100vw - 28px));
++  border:1px solid var(--ui-border-subtle);
++  border-radius:12px;
++  background:var(--ui-base);
++  color:var(--ui-text);
++  box-shadow:0 8px 28px rgb(16 24 20 / 16%);
++  overflow:hidden;
++}
++.panel.panel[data-reader-ui-theme=dark] {
++  --ui-base:#1c2426;
++  --ui-text:#e0e9e6;
++  --ui-secondary:#abbcb7;
++  --ui-subtle:#253034;
++  --ui-raised:#253034;
++  --ui-border-subtle:#354446;
++  --ui-accent:#94d8c5;
++  --ui-accent-text:#94d8c5;
++  --ui-accent-soft:#273c39;
++  box-shadow:0 8px 28px rgb(0 0 0 / 32%);
++}
++.panel[data-reader-panel=wide] { width:min(460px, calc(100vw - 28px)); }
++.header.header {
++  display:flex;
++  align-items:center;
++  justify-content:space-between;
++  gap:12px;
++  flex:none;
++  padding:8px 12px 8px 16px;
++  border-bottom:1px solid var(--ui-border-subtle);
++}
++.header h2 { font-size:15px; font-weight:600; margin:0; }
++.header button { min-width:32px; min-height:32px; padding:0; border-radius:7px; }
++.header button svg { width:16px; height:16px; }
++.body.body { min-height:0; overflow:auto; padding:12px 16px 16px; overscroll-behavior:contain; }
+ .rail.rail { background:transparent; position:fixed; inset:0; z-index:calc(var(--brick-layer-overlay) + 2); pointer-events:none; }
+ .rail > * { pointer-events:auto; }
+-.scrim.scrim { background:rgba(20,24,30,.14); }
+-@media(max-width:759px) { .panel.panel { border-radius:14px; } .header.header{padding:16px;} .body.body{padding:0 16px 16px;} }
+-
+-/* Public Drawer presence owns exit lifetime and focus restoration. */
+-.panel.panel[data-state]{transition:opacity 180ms ease,transform 240ms cubic-bezier(.22,1,.36,1);}
+-.panel.panel[data-state=open]{opacity:1;transform:translateX(0);}
+-.panel.panel[data-state=closed]{opacity:0;transform:translateX(18px);}
+-.scrim.scrim[data-state]{transition:opacity 180ms ease;}
+-.scrim.scrim[data-state=open]{opacity:1;}
+-.scrim.scrim[data-state=closed]{opacity:0;}
+-@media(prefers-reduced-motion:reduce){.panel.panel[data-state],.scrim.scrim[data-state]{transition:none;transform:none;}}
+-/* A single elevated reading-tool surface, shared by contents, notes, AI, audio and typography. */
+-.panel.panel{border-radius:22px;box-shadow:0 16px 48px rgba(0,0,0,.18),0 2px 10px rgba(0,0,0,.07);border:1px solid var(--ui-border-subtle);}
+-.panel.panel[data-reader-ui-theme=dark]{--ui-base:#242426;--ui-subtle:#2e2e31;--ui-raised:#333336;--ui-border:#45454a;--ui-border-subtle:#303034;box-shadow:0 18px 56px rgba(0,0,0,.55),0 2px 10px rgba(0,0,0,.24);}
+-.header.header{padding:22px 26px 12px;}
+-.header h2{font-size:16px;font-weight:600;letter-spacing:.02em;}
+-.body.body{padding:0 26px 24px;}
+-.scrim.scrim{background:rgba(12,15,20,.18);}
+-.panel :global(.brick-input),.panel :global(.brick-select-trigger){--brick-input-radius:12px;--brick-select-trigger-radius:12px;}
+-@media(max-width:759px){.panel.panel{border-radius:18px;}.header.header{padding:18px 18px 12px;}.body.body{padding:0 18px 18px;}}
+-.panel :global(.brick-input){--brick-input-background:var(--ui-subtle);--brick-input-border:transparent;--brick-input-hover-border:transparent;}
+-.panel :global(.brick-select-trigger){--brick-select-trigger-background:var(--ui-subtle);--brick-select-trigger-border:transparent;}
+-.panel[data-reader-panel=wide] .header{display:grid;grid-template-columns:1fr auto 1fr;padding-bottom:4px;}
+-.panel[data-reader-panel=wide] .header h2{grid-column:2;font-size:16px;font-weight:500;}
+-.panel[data-reader-panel=wide] .header button{grid-column:3;justify-self:end;}
++.scrim.scrim { background:rgb(15 24 20 / 8%); }
++.panel :global(.brick-input), .panel :global(.brick-select-trigger) {
++  --brick-input-radius:7px;
++  --brick-select-trigger-radius:7px;
++  --brick-input-background:var(--ui-subtle);
++  --brick-input-border:transparent;
++  --brick-input-hover-border:transparent;
++  --brick-select-trigger-background:var(--ui-subtle);
++  --brick-select-trigger-border:transparent;
++}
++.panel :is(button, input, summary, select):focus-visible { outline:2px solid var(--ui-accent-text); outline-offset:1px; }
++.panel.panel[data-state] { transition:opacity 140ms ease, transform 160ms ease; }
++.panel.panel[data-state=open] { opacity:1; transform:translateY(0); }
++.panel.panel[data-state=closed] { opacity:0; transform:translateY(-5px); }
++.scrim.scrim[data-state] { transition:opacity 140ms ease; }
++.scrim.scrim[data-state=open] { opacity:1; }
++.scrim.scrim[data-state=closed] { opacity:0; }
++.panel :global(.reader-center-more-action) {
++  min-height:36px;
++  padding:6px 10px;
++  border-radius:7px;
++  border-color:var(--ui-border-subtle);
++  color:var(--ui-text);
++}
++@media(max-width:600px) {
++  .panel.panel { inset: auto 8px max(8px, env(safe-area-inset-bottom)) 8px; width:auto; max-height:calc(100dvh - 60px); }
++  .header button { min-width:44px; min-height:44px; }
++}
++@media(prefers-reduced-motion:reduce) {
++  .panel.panel[data-state], .scrim.scrim[data-state] { transition:none; transform:none; }
++}
++.panel :global(.reader-center-more-actions) { display:grid; gap:6px; margin-block-start:10px; }
++.panel :global(.reader-center-more-action) {
++  width:100%;
++  display:flex;
++  text-align:start;
++  align-items:center;
++  gap:8px;
++  background:var(--ui-subtle);
++  border:0;
++  cursor:pointer;
++}
++.panel :global(.reader-center-more-action):hover { background:var(--ui-accent-soft); }
++.panel :global(.reader-center-more-scale-label) { display:flex; align-items:center; gap:8px; font-size:13px; color:var(--ui-secondary); }
++.panel :global(.reader-center-more-scale) input { width:100%; accent-color:var(--ui-accent); }
+diff --git a/src/reader-ui/reader/ReaderPanel.tsx b/src/reader-ui/reader/ReaderPanel.tsx
+--- a/src/reader-ui/reader/ReaderPanel.tsx
++++ b/src/reader-ui/reader/ReaderPanel.tsx
+@@ -4,12 +4,13 @@
+ import { OverlayProvider, useOverlayContainer } from '../overlays/OverlayProvider';
+ import { isTaskNavigationKey } from '../overlays/taskKeyboard';
+ import { Button } from '../primitives/Controls';
++import { ReaderIcon } from '../primitives/ReaderIcon';
+ import type { DialogProps } from '../overlays/Dialog';
+ import tokens from '../theme/tokens.module.css';
+ import surface from './ReaderSurface.module.css';
+ import css from './ReaderPanel.module.css';
+ /** Page-aligned presentation; Brick still owns modal focus, branches and dismissal. */
+-export function ReaderPanel({label,onClose,children,triggerRef,rail,style,wide=false,open=true}:Omit<DialogProps,'open'> & {rail:React.ReactNode;style:React.CSSProperties;wide?:boolean;open?:boolean}) {
++export function ReaderPanel({label,onClose,children,triggerRef,rail,style,wide=false,open=true}:Omit<DialogProps,'open'> & {rail?:React.ReactNode;style:React.CSSProperties;wide?:boolean;open?:boolean}) {
+  const {mode}=useAppearance(),container=useOverlayContainer();
+  // Brick 0.2.2 retains positioned state after exit; reuse it only within one open session.
+  const session=React.useRef({open:false,id:0});
+@@ -23,10 +24,10 @@
+   <Drawer.Portal container={container}>
+    <Drawer.Overlay className={`${scope} ${css.scrim}`} data-reader-ui-theme={mode} data-ui-mode={mode}/>
+    <Drawer.Content size={visible.wide?'lg':'md'} finalFocus={triggerRef} className={`${scope} ${css.panel}`} style={style} data-reader-ui-theme={mode} data-ui-mode={mode} data-reader-panel={visible.wide?'wide':'standard'} onKeyDown={event=>{if(isTaskNavigationKey(event))event.stopPropagation();}}>
+-    <Drawer.Header className={css.header}><Drawer.Title>{visible.label}</Drawer.Title><Drawer.Close asChild><Button size="sm" variant="ghost" tone="neutral" aria-label={`关闭${label}`}>关闭</Button></Drawer.Close></Drawer.Header>
++    <Drawer.Header className={css.header}><Drawer.Title>{visible.label}</Drawer.Title><Drawer.Close asChild><Button size="sm" variant="ghost" tone="neutral" aria-label={`关闭${visible.label}`} title="关闭"><ReaderIcon name="close" /></Button></Drawer.Close></Drawer.Header>
+     <Drawer.Body className={css.body}><OverlayProvider>{visible.children}</OverlayProvider></Drawer.Body>
+    </Drawer.Content>
+-   {open&&<Drawer.Branch className={`${scope} ${css.rail}`} style={style} data-reader-ui-theme={mode} data-ui-mode={mode} onKeyDown={event=>{if(isTaskNavigationKey(event))event.stopPropagation();}}>{rail}</Drawer.Branch>}
++   {open&&rail&&<Drawer.Branch className={`${scope} ${css.rail}`} style={style} data-reader-ui-theme={mode} data-ui-mode={mode} onKeyDown={event=>{if(isTaskNavigationKey(event))event.stopPropagation();}}>{rail}</Drawer.Branch>}
+   </Drawer.Portal>
+  </Drawer.Root>;
+ }
+diff --git a/src/utils/reader/mouseEvent.ts b/src/utils/reader/mouseEvent.ts
+--- a/src/utils/reader/mouseEvent.ts
++++ b/src/utils/reader/mouseEvent.ts
+@@ -229,6 +229,11 @@
+     }
+   }
+   if (matchShortcut(event, shortcuts.exitReader)) {
++    // A temporary reader tool owns Escape before the book-level exit shortcut.
++    if (event.defaultPrevented || event.composedPath().some(
++      (target: EventTarget) => target instanceof Element &&
++        target.matches('[data-reader-panel], [data-reader-ui-dialog], [role="menu"]')
++    )) return;
+     event.preventDefault();
+     if (document.fullscreenElement) {
+       void handleExitFullScreen().catch(() => {

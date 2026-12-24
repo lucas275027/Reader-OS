@@ -1,0 +1,83 @@
+From f7a7cfad7728ce9812b6531b2c6a4c6df2fe049a Mon Sep 17 00:00:00 2001
+From: lucas275027 <lucas.yelei@icloud.com>
+Date: Tue, 20 Oct 2026 23:18:49 +0800
+Subject: [PATCH] Gate initial contents navigation until location restore
+ completes
+
+---
+ src/containers/lists/contentList/component.test.tsx | 11 +++++++++++
+ src/containers/lists/contentList/index.tsx          |  1 +
+ src/containers/lists/contentList/interface.tsx      |  1 +
+ src/reader-ui/reader/ContentsWorkspace.tsx          |  6 ++++--
+ 4 files changed, 17 insertions(+), 2 deletions(-)
+
+diff --git a/src/containers/lists/contentList/component.test.tsx b/src/containers/lists/contentList/component.test.tsx
+index e0feedb..d1093b3 100644
+--- a/src/containers/lists/contentList/component.test.tsx
++++ b/src/containers/lists/contentList/component.test.tsx
+@@ -41,3 +41,14 @@ it('preserves other subscribers through unmount and reopen, and persists expansi
+  root=createRoot(el);await act(async()=>root.render(<ContentList {...props}/>));expect(callbacks.base.rendered.length).toBe(2);
+  await act(async()=>root.unmount());expect(callbacks.base.rendered).toEqual([other]);el.remove();
+ });
++it('does not expose chapter jumps while the opening location is still restoring',async()=>{
++ const el=document.createElement('div');document.body.append(el);const root=createRoot(el);
++ const rendition={callbacks:{base:{rendered:[],'page-changed':[]}},on:jest.fn(),getPosition:()=>({chapterHref:'copyright',chapterDocIndex:0}),goToChapter:jest.fn().mockResolvedValue(undefined)};
++ const props:any={isReading:false,currentBook:{key:'a'},htmlBook:{key:'a',rendition,chapters:[{label:'第一章',href:'one',index:1}]},handleJumpPosition:jest.fn(),handleCurrentChapter:jest.fn(),handleCurrentChapterIndex:jest.fn()};
++ await act(async()=>root.render(<ContentList {...props}/>));
++ expect(el.querySelector('[role="tree"]')).toBeNull();expect(el.textContent).toContain('正在准备章节目录');
++ await act(async()=>root.render(<ContentList {...props} isReading/>));
++ await act(async()=>Simulate.click(el.querySelector('[role="treeitem"] button')!));
++ expect(rendition.goToChapter).toHaveBeenCalledTimes(1);expect(rendition.goToChapter).toHaveBeenCalledWith(1,'one','第一章');
++ await act(async()=>root.unmount());el.remove();
++});
+diff --git a/src/containers/lists/contentList/index.tsx b/src/containers/lists/contentList/index.tsx
+index 5881de0..0a0404a 100644
+--- a/src/containers/lists/contentList/index.tsx
++++ b/src/containers/lists/contentList/index.tsx
+@@ -9,6 +9,7 @@ import {
+ const mapStateToProps = (state: stateType) => {
+   return {
+     currentBook: state.book.currentBook,
++    isReading: state.book.isReading,
+     chapters: state.reader.chapters,
+     htmlBook: state.reader.htmlBook,
+     renderBookFunc: state.book.renderBookFunc,
+diff --git a/src/containers/lists/contentList/interface.tsx b/src/containers/lists/contentList/interface.tsx
+index 1ad76ca..e74db02 100644
+--- a/src/containers/lists/contentList/interface.tsx
++++ b/src/containers/lists/contentList/interface.tsx
+@@ -1,6 +1,7 @@
+ import HtmlBookModel from "../../../models/HtmlBook";
+ import BookModel from "../../../models/Book";
+ export interface ContentListProps {
++  isReading?: boolean;
+   currentBook: BookModel;
+   currentChapter: string;
+   currentChapterIndex: number;
+diff --git a/src/reader-ui/reader/ContentsWorkspace.tsx b/src/reader-ui/reader/ContentsWorkspace.tsx
+index f87287c..48c596a 100644
+--- a/src/reader-ui/reader/ContentsWorkspace.tsx
++++ b/src/reader-ui/reader/ContentsWorkspace.tsx
+@@ -6,7 +6,9 @@ import { subscribeRendition } from '../adapters/readerEngine';
+ import { ContentsPanel } from './ContentsPanel';
+ import { Message } from '../primitives/Controls';
+ export function ContentsWorkspace(props:ContentListProps) {
+- const rendition=props.htmlBook?.key===props.currentBook.key?props.htmlBook.rendition:null;
++ // htmlBook is published before Viewer finishes fonts and initial-location restore.
++ // isReading becomes true only after that restore; do not race it with a jump.
++ const rendition=props.isReading!==false&&props.htmlBook?.key===props.currentBook.key?props.htmlBook.rendition:null;
+  const nodes=React.useMemo(()=>buildContentsTree(props.htmlBook?.chapters || []),[props.htmlBook]);
+  const [current,setCurrent]=React.useState<string>(),[expanded,setExpanded]=React.useState<string[]>(()=>ConfigService.getReaderConfig('isExpandContent')==='yes'?flattenContents(nodes).filter(n=>n.children.length).map(n=>n.id):[]);
+  const live=React.useRef(props),mounted=React.useRef(true);live.current=props;
+@@ -21,7 +23,7 @@ export function ContentsWorkspace(props:ContentListProps) {
+  },[rendition,nodes]);
+  const commands=React.useMemo(()=>createContentsCommands({rendition,
+   readPosition:()=>rendition.getPosition(),
+-  isCurrent:()=>mounted.current&&live.current.currentBook.key===props.currentBook.key&&live.current.htmlBook?.rendition===rendition,
++  isCurrent:()=>mounted.current&&live.current.isReading!==false&&live.current.currentBook.key===props.currentBook.key&&live.current.htmlBook?.rendition===rendition,
+   onHistory:position=>live.current.handleJumpPosition(position),
+   onSuccess:node=>{setCurrent(node.id);live.current.handleCurrentChapter(node.label);live.current.handleCurrentChapterIndex(node.index);}
+  }),[rendition,props.currentBook.key]);
+-- 
+2.50.1 (Apple Git-155)
+

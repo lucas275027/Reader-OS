@@ -1,0 +1,11 @@
+import React,{act} from 'react';
+import {createRoot} from 'react-dom/client';
+import {AnnotationWorkspace} from './AnnotationWorkspace';
+declare const jest:any,it:any,expect:any;
+const mockRead=jest.fn(async()=>[{key:'book',name:'Saved book'}]);
+jest.mock('../../utils/storage/databaseService',()=>({__esModule:true,default:{getAllRecords:(...args:any[])=>mockRead(...args)}}));
+jest.mock('../../assets/lib/kookit-extra-browser.min',()=>({ConfigService:{getAllListConfig:()=>[]}}));
+jest.mock('../primitives/Controls',()=>({Button:({children,...props}:any)=><button {...props}>{children}</button>,Select:()=>null,Message:({children}:any)=><p>{children}</p>}));
+jest.mock('../overlays/Popover',()=>({Popover:({trigger}:any)=>trigger}));
+jest.mock('./AnnotationStream',()=>({AnnotationStream:({books,bookNamesMap}:any)=><p>{books.length} {bookNamesMap.book}</p>}));
+it('hydrates source metadata from persisted books even when the manager book index is empty',async()=>{mockRead.mockResolvedValue([{key:'book',name:'Saved book'}]);(globalThis as any).IS_REACT_ACT_ENVIRONMENT=true;const host=document.createElement('div');document.body.append(host);const root=createRoot(host);await act(async()=>root.render(<AnnotationWorkspace books={[]} notes={[]} highlights={[]} isSearch={false} isCollapsed={false} searchResults={[]} tabMode="highlight" handleFetchNotes={()=>{}} handleShowPopupNote={()=>{}} handleNoteKey={()=>{}} t={s=>s}/>));expect(mockRead).toHaveBeenCalledWith('books');expect(host.textContent).toContain('1 Saved book');act(()=>root.unmount());host.remove()});

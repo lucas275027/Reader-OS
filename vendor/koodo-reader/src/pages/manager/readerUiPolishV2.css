@@ -1,0 +1,306 @@
+/* Lucas Reader OS · UI Foundation V2 · final responsive/accessibility audit */
+
+/*
+ * Manager is the pane query container. Container queries below complement the
+ * legacy viewport media rules so Reader OS responds to the actual Obsidian leaf
+ * width instead of assuming the browser window width.
+ */
+.reader-os-app {
+  container-type: inline-size;
+  container-name: reader-os;
+  overflow: hidden;
+}
+
+/* Reader OS owns the interaction outline and disabled state across its surfaces. */
+.reader-os-app :where(button, [role="button"], a[href], input, select, textarea):focus-visible,
+.viewer :where(button, [role="button"], a[href], input, select, textarea):focus-visible {
+  outline: 2px solid var(--ros-focus-ring);
+  outline-offset: 2px;
+}
+
+.reader-os-app :where(button, input, select, textarea):disabled,
+.viewer :where(button, input, select, textarea):disabled {
+  opacity: 0.46;
+  cursor: not-allowed;
+}
+
+.reader-os-app select,
+.reader-os-app option {
+  background: var(--ros-surface-1);
+  color: var(--ros-text-primary);
+}
+
+/* Bound every Reader OS-owned floating surface and keep internal scroll local. */
+.reader-os-app .reader-center-library-shelf-surface,
+.reader-os-app .reader-center-library-more-surface,
+.reader-os-app .reader-center-knowledge-filter-surface,
+.reader-os-app .reader-center-knowledge-card-inspector {
+  max-height: min(70vh, 560px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  border-color: var(--ros-border-soft);
+  background: var(--ros-surface-raised);
+  color: var(--ros-text-primary);
+  box-shadow: var(--ros-shadow-md);
+  scrollbar-color: var(--ros-border-strong) transparent;
+}
+
+.reader-os-app .reader-center-library-shelf-surface,
+.reader-os-app .reader-center-library-more-surface,
+.reader-os-app .reader-center-knowledge-filter-surface {
+  max-width: calc(100% - 24px);
+}
+
+.reader-os-app .reader-center-library-surface-title,
+.reader-os-app .reader-center-library-maintenance-title,
+.reader-os-app .reader-center-knowledge-filter-surface label {
+  color: var(--ros-text-secondary);
+}
+
+.reader-os-app .reader-center-library-shelf-surface button:hover,
+.reader-os-app .reader-center-library-more-surface button:hover,
+.reader-os-app .reader-center-knowledge-filter-surface button:hover {
+  background: var(--ros-surface-2);
+  color: var(--ros-text-primary);
+}
+
+.viewer .reader-center-context-panel,
+.viewer .reader-center-progress-popover {
+  max-height: calc(100% - 32px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  border-color: var(--ros-border-soft);
+  background: var(--ros-surface-raised) !important;
+  color: var(--ros-text-primary) !important;
+  box-shadow: var(--ros-shadow-md);
+}
+
+.viewer .reader-center-context-panel {
+  overflow: hidden;
+}
+
+.viewer .reader-center-context-panel-body {
+  max-height: 100%;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+/* Compact pane: mirror the existing 980px shell behavior using leaf width. */
+@container reader-os (max-width: 980px) {
+  .reader-os-app > * {
+    --ros-sidebar-width: 72px;
+  }
+
+  .reader-os-sidebar {
+    width: 72px;
+    padding: 16px 10px 12px;
+  }
+
+  .reader-os-sidebar-brand {
+    justify-content: center;
+    padding: 3px 0 16px;
+  }
+
+  .reader-os-sidebar-brand-copy,
+  .reader-os-sidebar-section-label,
+  .reader-os-sidebar-label {
+    display: none;
+  }
+
+  .reader-os-sidebar-nav button,
+  .reader-os-sidebar-footer {
+    justify-content: center;
+    padding-inline: 0;
+  }
+
+  .reader-os-app > .header {
+    left: calc(var(--ros-sidebar-width) + 150px);
+  }
+
+  .reader-os-app:not(.is-knowledge-center) > .header .header-search-container {
+    width: 170px !important;
+  }
+
+  .reader-os-app:not(.is-knowledge-center) .book-list-cover-item {
+    width: min(360px, calc(100% - 10px));
+  }
+}
+
+/* Narrow pane: reproduce the established stacked toolbars and single-column cards. */
+@container reader-os (max-width: 760px) {
+  .reader-os-app:not(.is-knowledge-center) > .reader-center-library-topbar {
+    height: 116px;
+    align-items: flex-start;
+    padding-top: 10px;
+  }
+
+  .reader-os-app > .header,
+  .reader-os-app:not(.is-knowledge-center) > .header {
+    top: 48px;
+    left: calc(var(--ros-sidebar-width) + 16px);
+    right: 16px;
+    height: 60px;
+  }
+
+  .reader-os-app:not(.is-knowledge-center) > .header .header-search-container {
+    width: min(42%, 210px) !important;
+  }
+
+  .reader-os-app .book-list-container-parent,
+  .reader-os-app .book-list-header,
+  .reader-os-app.is-knowledge-center .note-list-container-parent {
+    left: calc(var(--ros-sidebar-width) + 20px);
+    width: calc(100% - var(--ros-sidebar-width) - 40px);
+  }
+
+  .reader-os-app:not(.is-knowledge-center) .book-list-container-parent {
+    top: 132px;
+    height: calc(100% - 188px);
+  }
+
+  .reader-os-app.is-knowledge-center .reader-knowledge-toolbar {
+    align-items: stretch;
+    flex-direction: column;
+    gap: 9px;
+    margin-top: 12px;
+  }
+
+  .reader-os-app.is-knowledge-center .reader-center-knowledge-tabs {
+    align-self: flex-start;
+    max-width: 100%;
+    overflow-x: auto;
+    overscroll-behavior: contain;
+  }
+
+  .reader-os-app.is-knowledge-center .reader-center-knowledge-actions {
+    width: 100%;
+  }
+
+  .reader-os-app.is-knowledge-center .reader-center-knowledge-search {
+    width: auto;
+    flex: 1 1 auto;
+  }
+
+  .reader-os-app.is-knowledge-center .reader-center-knowledge-filter-surface {
+    top: 152px;
+    width: 100%;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .reader-os-app.is-knowledge-center .note-list-container-parent,
+  .reader-os-app.is-knowledge-center .reader-center-knowledge-card-workspace {
+    top: 214px;
+  }
+
+  .reader-os-app .reader-center-knowledge-card-workspace,
+  .reader-os-app .reader-center-knowledge-placeholder {
+    left: calc(var(--ros-sidebar-width) + 20px);
+    right: 20px;
+  }
+
+  .reader-os-app.is-knowledge-center .reader-center-knowledge-card-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .reader-os-app.is-knowledge-center .reader-center-knowledge-card-inspector {
+    position: absolute;
+    inset: 0 0 0 auto;
+    z-index: 12;
+    width: min(430px, 100%);
+    min-width: 0;
+  }
+}
+
+/*
+ * Phone/narrow split panes: the sidebar becomes an overlay reveal. Main content
+ * pays zero permanent sidebar width; hover/focus-within exposes the icon rail.
+ */
+@container reader-os (max-width: 640px) {
+  .reader-os-app > * {
+    --ros-sidebar-width: 0px;
+  }
+
+  .reader-os-sidebar {
+    left: -50px;
+    width: 64px;
+    padding: 14px 10px 12px;
+    border-right-color: var(--ros-border-strong);
+    box-shadow: none;
+    transition: left 160ms ease, box-shadow 160ms ease;
+  }
+
+  .reader-os-sidebar:hover,
+  .reader-os-sidebar:focus-within {
+    left: 0;
+    box-shadow: var(--ros-shadow-md);
+  }
+
+  .reader-os-sidebar::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    right: 3px;
+    width: 3px;
+    height: 36px;
+    border-radius: 999px;
+    background: var(--ros-accent);
+    opacity: 0.55;
+    transform: translateY(-50%);
+  }
+
+  .reader-os-app > .reader-center-library-topbar {
+    left: 0;
+    padding-left: 16px;
+  }
+
+  .reader-os-app > .header,
+  .reader-os-app:not(.is-knowledge-center) > .header {
+    left: 16px;
+    right: 16px;
+  }
+
+  .reader-os-app .book-list-container-parent,
+  .reader-os-app .book-list-header,
+  .reader-os-app.is-knowledge-center .note-list-container-parent {
+    left: 16px;
+    width: calc(100% - 32px);
+  }
+
+  .reader-os-app .reader-center-knowledge-card-workspace,
+  .reader-os-app .reader-center-knowledge-placeholder {
+    left: 16px;
+    right: 16px;
+  }
+
+  .reader-os-app.is-knowledge-center .reader-center-knowledge-filter-surface {
+    width: 100%;
+    max-width: 100%;
+  }
+
+  .reader-os-app.is-knowledge-center .reader-center-knowledge-card-inspector {
+    width: 100%;
+    max-width: 100%;
+    border-radius: 14px;
+  }
+
+  .reader-os-app:not(.is-knowledge-center) .reader-center-library-shelf-surface,
+  .reader-os-app:not(.is-knowledge-center) .reader-center-library-more-surface {
+    max-width: calc(100% - 16px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .reader-os-sidebar,
+  .reader-os-app :where(button, [role="button"]),
+  .viewer :where(button, [role="button"]),
+  .reader-os-app .reader-center-knowledge-card-inspector,
+  .reader-os-app .reader-center-library-shelf-surface,
+  .reader-os-app .reader-center-library-more-surface,
+  .reader-os-app .reader-center-knowledge-filter-surface,
+  .viewer .reader-center-context-panel,
+  .viewer .reader-center-progress-popover {
+    transition: none !important;
+    animation: none !important;
+    scroll-behavior: auto !important;
+  }
+}

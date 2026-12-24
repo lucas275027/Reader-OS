@@ -1,0 +1,465 @@
+From b962659ea58d4e45e6678e99760a678b32dc49b3 Mon Sep 17 00:00:00 2001
+From: lucas275027 <lucas.yelei@icloud.com>
+Date: Thu, 15 Oct 2026 04:14:10 +0800
+Subject: [PATCH] Isolate reader panels and clamp real selection toolbar
+
+---
+ .../popups/popupMenu/component.test.tsx       | 17 ++++
+ src/components/popups/popupMenu/component.tsx | 26 ++++--
+ src/components/popups/popupMenu/popupMenu.css |  6 +-
+ src/pages/manager/readerApplicationTheme.css  |  4 +-
+ src/pages/reader/ReaderOverlayPortal.tsx      |  8 ++
+ src/pages/reader/component.tsx                |  5 ++
+ .../reader/readerOverlayGeometry.test.ts      |  6 ++
+ src/pages/reader/readerOverlayGeometry.ts     |  3 +
+ .../reader/readerUiReaderFoundationV4.css     | 86 ++++++++++---------
+ 9 files changed, 107 insertions(+), 54 deletions(-)
+ create mode 100644 src/pages/reader/ReaderOverlayPortal.tsx
+ create mode 100644 src/pages/reader/readerOverlayGeometry.test.ts
+ create mode 100644 src/pages/reader/readerOverlayGeometry.ts
+
+diff --git a/src/components/popups/popupMenu/component.test.tsx b/src/components/popups/popupMenu/component.test.tsx
+index 452e2d0..89ba959 100644
+--- a/src/components/popups/popupMenu/component.test.tsx
++++ b/src/components/popups/popupMenu/component.test.tsx
+@@ -1,3 +1,4 @@
++jest.mock("../../../pages/reader/ReaderOverlayPortal", () => ({ __esModule: true, default: ({children}: any) => children }));
+ import PopupMenu from "./component";
+ 
+ declare const jest: any;
+@@ -80,6 +81,22 @@ describe("Reader Center selection toolbar", () => {
+     return menu;
+   };
+ 
++  it("keeps the selection toolbar within a narrow and short content viewport", () => {
++    const menu = createMenu();
++    const oldWidth = window.innerWidth, oldHeight = window.innerHeight;
++    Object.defineProperty(window, "innerWidth", {configurable: true, value: 320});
++    Object.defineProperty(window, "innerHeight", {configurable: true, value: 200});
++    try {
++      const point = menu.getHtmlPosition({left: 900, top: 780, bottom: 800, width: 120, height: 20});
++      expect(point.posX).toBeGreaterThanOrEqual(12);
++      expect(point.posY).toBeGreaterThanOrEqual(12);
++      expect(point.posY + 82).toBeLessThanOrEqual(188);
++    } finally {
++      Object.defineProperty(window, "innerWidth", {configurable: true, value: oldWidth});
++      Object.defineProperty(window, "innerHeight", {configurable: true, value: oldHeight});
++    }
++  });
++
+   it("opens line style and color choices from the highlight action", () => {
+     const menu = createMenu();
+     const initialContainer = menu.render().props.children;
+diff --git a/src/components/popups/popupMenu/component.tsx b/src/components/popups/popupMenu/component.tsx
+index 4988a83..071a915 100644
+--- a/src/components/popups/popupMenu/component.tsx
++++ b/src/components/popups/popupMenu/component.tsx
+@@ -1,3 +1,5 @@
++import ReaderOverlayPortal from "../../../pages/reader/ReaderOverlayPortal";
++import { clampOverlayRect } from "../../../pages/reader/readerOverlayGeometry";
+ import React from "react";
+ import "./popupMenu.css";
+ import PopupOption from "../popupOption";
+@@ -64,6 +66,17 @@ class PopupMenu extends React.Component<PopupMenuProps, PopupMenuStates> {
+     }
+   }
+ 
++  componentDidMount() {
++    window.addEventListener("resize", this.hideStaleMenu);
++    document.addEventListener("scroll", this.hideStaleMenu, true);
++    for (const doc of getIframeDoc(this.props.currentBook.format)) doc?.addEventListener("scroll", this.hideStaleMenu, true);
++  }
++  componentWillUnmount() {
++    window.removeEventListener("resize", this.hideStaleMenu);
++    document.removeEventListener("scroll", this.hideStaleMenu, true);
++    for (const doc of getIframeDoc(this.props.currentBook.format)) doc?.removeEventListener("scroll", this.hideStaleMenu, true);
++  }
++  hideStaleMenu = () => { if (this.props.menuMode === "menu") this.props.handleOpenMenu(false); };
+   loadActiveNote = async (noteKey: string) => {
+     if (!noteKey) {
+       this.setState({ activeNote: null });
+@@ -121,7 +134,7 @@ class PopupMenu extends React.Component<PopupMenuProps, PopupMenuStates> {
+       let { posX, posY } = this.getHtmlPosition(rect);
+       this.props.handleOpenMenu(true);
+       let popupMenu = document.querySelector(".popup-menu-container");
+-      popupMenu?.setAttribute("style", `left:${posX}px;top:${posY}px`);
++      popupMenu?.setAttribute("style", `position:fixed;left:${posX}px;top:${posY}px`);
+     });
+   };
+   getHtmlPosition(rect: any) {
+@@ -192,11 +205,8 @@ class PopupMenu extends React.Component<PopupMenuProps, PopupMenuStates> {
+     ) {
+       posX = posX - pageSize.scrollLeft;
+     }
+-    const maxX = Math.max(12, window.innerWidth - 12 - MENU_WIDTH);
+-    return {
+-      posX: Math.min(Math.max(12, posX), maxX),
+-      posY,
+-    } as any;
++    const point = clampOverlayRect({left: posX, top: posY, right: posX, bottom: posY}, {width: Math.min(MENU_WIDTH, window.innerWidth - 24), height: menuHeight}, {width: window.innerWidth, height: window.innerHeight}, 12);
++    return {posX: point.left, posY: point.top};
+   }
+ 
+   openMenu = (noteKey: string = this.props.noteKey) => {
+@@ -340,7 +350,7 @@ class PopupMenu extends React.Component<PopupMenuProps, PopupMenuStates> {
+       onCommit: this.handleExistingHighlightStyleChange,
+     };
+     return (
+-      <div>
++      <ReaderOverlayPortal>
+         <div
+           className={`popup-menu-container${
+             this.props.noteKey || this.state.isHighlightPickerOpen
+@@ -365,7 +375,7 @@ class PopupMenu extends React.Component<PopupMenuProps, PopupMenuStates> {
+             </div>
+           ) : null}
+         </div>
+-      </div>
++      </ReaderOverlayPortal>
+     );
+   }
+ }
+diff --git a/src/components/popups/popupMenu/popupMenu.css b/src/components/popups/popupMenu/popupMenu.css
+index d19fe88..825f493 100644
+--- a/src/components/popups/popupMenu/popupMenu.css
++++ b/src/components/popups/popupMenu/popupMenu.css
+@@ -1,6 +1,6 @@
+ .popup-menu-container {
+-  position: absolute;
+-  z-index: 40;
++  position: fixed;
++  z-index: var(--ros-layer-selection, 80);
+   display: flex;
+   flex-direction: column-reverse;
+   align-items: center;
+@@ -33,7 +33,7 @@
+ }
+ .popup-color-box {
+   padding: 8px 10px;
+-  width: 456px;
++  width: min(456px, calc(100vw - 24px));
+   box-sizing: border-box;
+   background: rgba(35, 36, 39, 0.97);
+   box-shadow: 0 10px 28px rgba(0, 0, 0, 0.2);
+diff --git a/src/pages/manager/readerApplicationTheme.css b/src/pages/manager/readerApplicationTheme.css
+index 6b78220..e2cb15f 100644
+--- a/src/pages/manager/readerApplicationTheme.css
++++ b/src/pages/manager/readerApplicationTheme.css
+@@ -1,5 +1,5 @@
+ /* One application palette; paper colors remain owned by the rendition. */
+-:where(.reader-os-app, .viewer, [data-ros-overlay-root]) {
++:where(.reader-os-app, .viewer, .ros-reader-overlay, [data-ros-overlay-root]) {
+   color-scheme: light;
+   --ros-bg-app: #f6f7f9;
+   --ros-bg-sidebar: #f1f3f5;
+@@ -35,7 +35,7 @@
+   --ros-v3-shadow-hover: var(--ros-shadow-md);
+   --ros-v3-shadow-float: var(--ros-shadow-md);
+ }
+-:where(.reader-os-app, .viewer, [data-ros-overlay-root])[data-reader-ui-theme="dark"] {
++:where(.reader-os-app, .viewer, .ros-reader-overlay, [data-ros-overlay-root])[data-reader-ui-theme="dark"] {
+   color-scheme: dark;
+   --ros-bg-app: #171a20;
+   --ros-bg-sidebar: #11171d;
+diff --git a/src/pages/reader/ReaderOverlayPortal.tsx b/src/pages/reader/ReaderOverlayPortal.tsx
+new file mode 100644
+index 0000000..b02f02c
+--- /dev/null
++++ b/src/pages/reader/ReaderOverlayPortal.tsx
+@@ -0,0 +1,8 @@
++import React from "react";
++import { createPortal } from "react-dom";
++import { ensureReaderOverlayRoot } from "../manager/readerOverlayFoundationV4";
++export default function ReaderOverlayPortal({children, theme, style}: {children: React.ReactNode; theme?: string; style?: React.CSSProperties}) {
++  const source = document.querySelector(".viewer");
++  const root = ensureReaderOverlayRoot(document, source);
++  return createPortal(<div className="ros-reader-overlay" data-reader-ui-theme={theme || source?.getAttribute("data-reader-ui-theme") || "light"} style={style}>{children}</div>, root);
++}
+diff --git a/src/pages/reader/component.tsx b/src/pages/reader/component.tsx
+index 56384a5..bf7b96a 100644
+--- a/src/pages/reader/component.tsx
++++ b/src/pages/reader/component.tsx
+@@ -1,3 +1,4 @@
++import ReaderOverlayPortal from "./ReaderOverlayPortal";
+ import { resolveReaderUiTheme, readSystemPrefersDark } from "../manager/readerUiTheme";
+ import { observeReaderUiTheme } from "../manager/readerUiTheme";
+ import React from "react";
+@@ -598,6 +599,7 @@ class Reader extends React.Component<ReaderProps, ReaderState> {
+       if (this.props.isSettingOpen) this.props.handleSetting(false);
+       this.props.handleSpeechDialog(true);
+     }
++    this.props.handleOpenMenu(false);
+     this.setState(
+       {
+         ...(getReaderChromeStateForMenuItem(item) as Pick<
+@@ -930,6 +932,7 @@ class Reader extends React.Component<ReaderProps, ReaderState> {
+           }}
+         />
+ 
++        <ReaderOverlayPortal theme={readerChromeTheme} style={readerShellStyle}>
+         {!isReaderChromeBlocked &&
+           this.state.activeReadingMenuItem &&
+           readerContextPresentation !== "floating" && (
+@@ -1180,6 +1183,8 @@ class Reader extends React.Component<ReaderProps, ReaderState> {
+           </div>
+         </section>
+ 
++        </ReaderOverlayPortal>
++
+         <button
+           type="button"
+           className="reader-center-passive-progress"
+diff --git a/src/pages/reader/readerOverlayGeometry.test.ts b/src/pages/reader/readerOverlayGeometry.test.ts
+new file mode 100644
+index 0000000..7efb073
+--- /dev/null
++++ b/src/pages/reader/readerOverlayGeometry.test.ts
+@@ -0,0 +1,6 @@
++import { clampOverlayRect } from "./readerOverlayGeometry";
++declare const test: any, expect: any;
++test("overlays avoid all viewport edges including a short viewport", () => {
++  expect(clampOverlayRect({left: -100, top: -20, right: 0, bottom: 0}, {width: 280, height: 82}, {width: 320, height: 200}, 12)).toEqual({left: 12, top: 12});
++  expect(clampOverlayRect({left: 900, top: 800, right: 1020, bottom: 820}, {width: 280, height: 82}, {width: 320, height: 200}, 12)).toEqual({left: 28, top: 106});
++});
+diff --git a/src/pages/reader/readerOverlayGeometry.ts b/src/pages/reader/readerOverlayGeometry.ts
+new file mode 100644
+index 0000000..6ca6497
+--- /dev/null
++++ b/src/pages/reader/readerOverlayGeometry.ts
+@@ -0,0 +1,3 @@
++export function clampOverlayRect(anchor: {left:number;top:number;right:number;bottom:number}, surface: {width:number;height:number}, viewport: {width:number;height:number}, margin: number): {left:number;top:number} {
++  return { left: Math.min(Math.max(margin, anchor.left), Math.max(margin, viewport.width - surface.width - margin)), top: Math.min(Math.max(margin, anchor.top), Math.max(margin, viewport.height - surface.height - margin)) };
++}
+diff --git a/src/pages/reader/readerUiReaderFoundationV4.css b/src/pages/reader/readerUiReaderFoundationV4.css
+index 5e3fd03..f897724 100644
+--- a/src/pages/reader/readerUiReaderFoundationV4.css
++++ b/src/pages/reader/readerUiReaderFoundationV4.css
+@@ -4,7 +4,7 @@
+  * The rendered-book surface remains outside this owner.
+  */
+ 
+-.viewer {
++.viewer, .ros-reader-overlay {
+   --ros-reader-ui-bg: var(--ros-bg-app);
+   --ros-reader-ui-surface: var(--ros-surface-raised);
+   --ros-reader-ui-surface-secondary: var(--ros-surface-2);
+@@ -17,45 +17,45 @@
+   --ros-reader-ui-shadow: var(--ros-shadow-md);
+ }
+ 
+-.viewer .reader-center-reading-header,
+-.viewer .reader-center-quick-menu,
+-.viewer .reader-center-context-panel,
+-.viewer .reader-center-passive-progress,
+-.viewer .reader-center-progress-popover,
+-.viewer .reader-center-chapter-label,
++:is(.viewer, .ros-reader-overlay) .reader-center-reading-header,
++:is(.viewer, .ros-reader-overlay) .reader-center-quick-menu,
++:is(.viewer, .ros-reader-overlay) .reader-center-context-panel,
++:is(.viewer, .ros-reader-overlay) .reader-center-passive-progress,
++:is(.viewer, .ros-reader-overlay) .reader-center-progress-popover,
++:is(.viewer, .ros-reader-overlay) .reader-center-chapter-label,
+ .viewer .previous-chapter-single-container,
+ .viewer .next-chapter-single-container {
+   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+   color: var(--ros-reader-ui-text);
+ }
+ 
+-.viewer .reader-center-reading-header {
++:is(.viewer, .ros-reader-overlay) .reader-center-reading-header {
+   color: var(--ros-reader-ui-text-secondary);
+ }
+ 
+-.viewer .reader-center-library-button,
+-.viewer .reader-center-reading-header-actions button,
+-.viewer .reader-center-quick-menu-item,
+-.viewer .reader-center-context-panel button {
++:is(.viewer, .ros-reader-overlay) .reader-center-library-button,
++:is(.viewer, .ros-reader-overlay) .reader-center-reading-header-actions button,
++:is(.viewer, .ros-reader-overlay) .reader-center-quick-menu-item,
++:is(.viewer, .ros-reader-overlay) .reader-center-context-panel button {
+   color: var(--ros-reader-ui-text-secondary);
+   border-color: var(--ros-reader-ui-line);
+   background: var(--ros-reader-ui-surface);
+   box-shadow: none;
+ }
+ 
+-.viewer .reader-center-library-button:hover,
+-.viewer .reader-center-reading-header-actions button:hover,
+-.viewer .reader-center-quick-menu-item:hover,
+-.viewer .reader-center-context-panel button:hover,
+-.viewer .reader-center-quick-menu-item.is-active {
++:is(.viewer, .ros-reader-overlay) .reader-center-library-button:hover,
++:is(.viewer, .ros-reader-overlay) .reader-center-reading-header-actions button:hover,
++:is(.viewer, .ros-reader-overlay) .reader-center-quick-menu-item:hover,
++:is(.viewer, .ros-reader-overlay) .reader-center-context-panel button:hover,
++:is(.viewer, .ros-reader-overlay) .reader-center-quick-menu-item.is-active {
+   color: var(--ros-reader-ui-text);
+   border-color: color-mix(in srgb, var(--ros-reader-ui-brand) 22%, var(--ros-reader-ui-line));
+   background: var(--ros-reader-ui-surface-secondary);
+ }
+ 
+-.viewer .reader-center-quick-menu,
+-.viewer .reader-center-context-panel,
+-.viewer .reader-center-progress-popover {
++:is(.viewer, .ros-reader-overlay) .reader-center-quick-menu,
++:is(.viewer, .ros-reader-overlay) .reader-center-context-panel,
++:is(.viewer, .ros-reader-overlay) .reader-center-progress-popover {
+   border: 1px solid var(--ros-reader-ui-line);
+   background: var(--ros-reader-ui-surface);
+   box-shadow: var(--ros-reader-ui-shadow);
+@@ -63,16 +63,16 @@
+   backdrop-filter: none;
+ }
+ 
+-.viewer .reader-center-passive-progress {
++:is(.viewer, .ros-reader-overlay) .reader-center-passive-progress {
+   border: 1px solid var(--ros-reader-ui-line);
+   background: var(--ros-reader-ui-surface);
+   color: var(--ros-reader-ui-text-secondary);
+   box-shadow: none;
+ }
+ 
+-.viewer .reader-center-context-panel input,
+-.viewer .reader-center-context-panel select,
+-.viewer .reader-center-context-panel textarea {
++:is(.viewer, .ros-reader-overlay) .reader-center-context-panel input,
++:is(.viewer, .ros-reader-overlay) .reader-center-context-panel select,
++:is(.viewer, .ros-reader-overlay) .reader-center-context-panel textarea {
+   border: 1px solid var(--ros-reader-ui-line);
+   background: var(--ros-reader-ui-surface-secondary);
+   color: var(--ros-reader-ui-text);
+@@ -94,7 +94,7 @@
+   box-shadow: 0 0 0 3px var(--ros-reader-ui-focus);
+ }
+ 
+-.viewer .reader-center-chapter-label {
++:is(.viewer, .ros-reader-overlay) .reader-center-chapter-label {
+   color: var(--ros-reader-ui-text-secondary);
+ }
+ 
+@@ -112,7 +112,7 @@
+   background: var(--ros-reader-ui-surface-secondary);
+ }
+ 
+-.viewer .reader-center-context-panel--appearance {
++:is(.viewer, .ros-reader-overlay) .reader-center-context-panel--appearance {
+   top: 64px;
+   right: 164px;
+   bottom: auto;
+@@ -126,11 +126,11 @@
+   overflow: hidden;
+ }
+ 
+-.viewer .reader-center-context-panel--appearance .reader-center-context-panel-header {
++:is(.viewer, .ros-reader-overlay) .reader-center-context-panel--appearance .reader-center-context-panel-header {
+   flex: 0 0 auto;
+ }
+ 
+-.viewer .reader-center-context-panel--appearance .reader-center-context-panel-body {
++:is(.viewer, .ros-reader-overlay) .reader-center-context-panel--appearance .reader-center-context-panel-body {
+   flex: 1 1 auto;
+   width: 100%;
+   height: auto;
+@@ -269,7 +269,7 @@
+ }
+ 
+ @media (max-width: 880px) {
+-.viewer .reader-center-context-panel--appearance {
++:is(.viewer, .ros-reader-overlay) .reader-center-context-panel--appearance {
+   top: 48px;
+   right: 84px;
+   width: min(360px, calc(100vw - 112px));
+@@ -278,7 +278,7 @@
+ }
+ }
+ 
+-.viewer .reader-center-context-panel--appearance {
++:is(.viewer, .ros-reader-overlay) .reader-center-context-panel--appearance {
+   top: calc(var(--reader-center-shell-top) + 12px);
+   right: calc(var(--reader-center-shell-margin) + 24px);
+   bottom: auto;
+@@ -321,7 +321,7 @@
+ }
+ 
+ @media (max-width: 880px) {
+-.viewer .reader-center-context-panel--appearance {
++:is(.viewer, .ros-reader-overlay) .reader-center-context-panel--appearance {
+   top: calc(var(--reader-center-shell-top) + 8px);
+   right: calc(var(--reader-center-shell-margin) + 12px);
+   width: min(
+@@ -1556,15 +1556,15 @@
+   --reader-center-z-context: 52;
+ }
+ 
+-.viewer .reader-center-quick-menu {
++:is(.viewer, .ros-reader-overlay) .reader-center-quick-menu {
+   z-index: var(--reader-center-z-rail);
+ }
+ 
+-.viewer .reader-center-context-panel {
++:is(.viewer, .ros-reader-overlay) .reader-center-context-panel {
+   z-index: var(--reader-center-z-context);
+ }
+ 
+-.viewer .reader-center-context-panel[data-reader-context-presentation="floating"] {
++:is(.viewer, .ros-reader-overlay) .reader-center-context-panel[data-reader-context-presentation="floating"] {
+   position: absolute;
+   top: calc(var(--reader-center-shell-top) + 12px);
+   right: var(--reader-center-panel-offset);
+@@ -1578,7 +1578,7 @@
+   overflow: hidden;
+ }
+ 
+-.viewer .reader-center-context-panel[data-reader-context-presentation="drawer"] {
++:is(.viewer, .ros-reader-overlay) .reader-center-context-panel[data-reader-context-presentation="drawer"] {
+   position: absolute;
+   top: var(--reader-center-shell-top);
+   right: var(--reader-center-shell-margin);
+@@ -1593,7 +1593,7 @@
+   background: var(--ros-reader-ui-surface, var(--ros-v3-surface, #fffdf9));
+ }
+ 
+-.viewer .reader-center-context-panel[data-reader-context-presentation="sheet"] {
++:is(.viewer, .ros-reader-overlay) .reader-center-context-panel[data-reader-context-presentation="sheet"] {
+   position: absolute;
+   inset: 12px;
+   width: auto;
+@@ -1605,15 +1605,15 @@
+   background: var(--ros-reader-ui-surface, var(--ros-v3-surface, #fffdf9));
+ }
+ 
+-.viewer .reader-center-context-panel[data-reader-context-presentation="drawer"] .reader-center-context-panel-body,
+-.viewer .reader-center-context-panel[data-reader-context-presentation="sheet"] .reader-center-context-panel-body {
++:is(.viewer, .ros-reader-overlay) .reader-center-context-panel[data-reader-context-presentation="drawer"] .reader-center-context-panel-body,
++:is(.viewer, .ros-reader-overlay) .reader-center-context-panel[data-reader-context-presentation="sheet"] .reader-center-context-panel-body {
+   min-height: 0;
+   overflow-x: hidden;
+   overflow-y: auto;
+   overscroll-behavior: contain;
+ }
+ 
+-.viewer .reader-center-context-scrim {
++:is(.viewer, .ros-reader-overlay) .reader-center-context-scrim {
+   position: absolute;
+   inset: 0;
+   z-index: var(--reader-center-z-scrim);
+@@ -1625,9 +1625,13 @@
+ }
+ 
+ @media (prefers-reduced-motion: reduce) {
+-  .viewer .reader-center-context-scrim,
+-  .viewer .reader-center-context-panel[data-reader-context-presentation] {
++  :is(.viewer, .ros-reader-overlay) .reader-center-context-scrim,
++  :is(.viewer, .ros-reader-overlay) .reader-center-context-panel[data-reader-context-presentation] {
+     transition: none;
+     animation: none;
+   }
+ }
++
++.ros-reader-overlay { position: fixed; inset: 0; pointer-events: none; --reader-center-panel-offset: 80px; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", sans-serif; }
++.ros-reader-overlay > .reader-center-context-panel { pointer-events: auto; }
++.ros-reader-overlay .reader-center-context-panel { background: var(--ros-surface-raised); color: var(--ros-text-primary); border: 1px solid var(--ros-border-soft); }
+-- 
+2.50.1 (Apple Git-155)
+

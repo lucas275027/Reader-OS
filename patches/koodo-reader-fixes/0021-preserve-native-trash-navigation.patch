@@ -1,0 +1,61 @@
+From 911c44790c1f40f8094a17b229c076110e40f5cc Mon Sep 17 00:00:00 2001
+From: lucas275027 <lucas.yelei@icloud.com>
+Date: Thu, 15 Oct 2026 22:29:47 +0800
+Subject: [PATCH] fix: retain a reachable recovery entry in the native library
+ shell
+
+---
+ src/pages/manager/NativeLibrary.tsx | 4 ++--
+ src/pages/manager/component.tsx     | 4 ++--
+ src/pages/manager/nativeLibrary.css | 6 ++++++
+ 3 files changed, 10 insertions(+), 4 deletions(-)
+
+diff --git a/src/pages/manager/NativeLibrary.tsx b/src/pages/manager/NativeLibrary.tsx
+index 8bfc87f..affce3c 100644
+--- a/src/pages/manager/NativeLibrary.tsx
++++ b/src/pages/manager/NativeLibrary.tsx
+@@ -20,9 +20,9 @@ export function ReaderAppearanceSwitch() {
+   useEffect(()=>observeReaderUiTheme(()=>setTheme(getReaderAppearance())),[]);
+   return <div className="native-appearance" role="group" aria-label="Reader OS 主题">{(["light","dark"] as const).map(value=><button type="button" key={value} aria-pressed={theme===value} onClick={()=>{ConfigService.setReaderConfig("appSkin",value==="dark"?"night":"light");setReaderAppearance(value);}}>{value === "light" ? "Light" : "Dark"}</button>)}</div>;
+ }
+-export function NativeSidebar({section, onSelect, onSettings}: {section:string;onSelect:(section:string)=>void;onSettings:()=>void}) {
++export function NativeSidebar({section, onSelect, onSettings, onTrash}: {section:string;onSelect:(section:string)=>void;onSettings:()=>void;onTrash:()=>void}) {
+   const shelves=Object.keys(ConfigService.getAllMapConfig("shelfList")||{});
+-  return <aside className="native-sidebar" aria-label="Reader OS 主导航"><strong className="native-wordmark">Reader OS</strong><nav>{[["library","书库","bookshelf-line"],["recent","最近阅读","recent"],["favorite","收藏","heart"],["knowledge","知识中心","note"]].map(([key,label,icon])=><button type="button" key={key} aria-label={label} aria-current={section===key?"page":undefined} onClick={()=>onSelect(key)}><Icon name={icon}/><span>{label}</span></button>)}{shelves.length>0&&<div className="native-collections"><span>我的书架</span>{shelves.map(name=><button type="button" key={name} aria-label={`书架：${name}`} aria-current={section===`shelf:${name}`?"page":undefined} onClick={()=>onSelect(`shelf:${name}`)}><Icon name="folder"/><span>{name}</span></button>)}</div>}</nav><div className="native-sidebar-bottom"><ReaderAppearanceSwitch/><button type="button" className="native-settings" aria-label="设置" onClick={onSettings}><Icon name="setting"/><span>设置</span></button></div></aside>;
++  return <aside className="native-sidebar" aria-label="Reader OS 主导航"><strong className="native-wordmark">Reader OS</strong><nav>{[["library","书库","bookshelf-line"],["recent","最近阅读","recent"],["favorite","收藏","heart"],["knowledge","知识中心","note"]].map(([key,label,icon])=><button type="button" key={key} aria-label={label} aria-current={section===key?"page":undefined} onClick={()=>onSelect(key)}><Icon name={icon}/><span>{label}</span></button>)}{shelves.length>0&&<div className="native-collections"><span>我的书架</span>{shelves.map(name=><button type="button" key={name} aria-label={`书架：${name}`} aria-current={section===`shelf:${name}`?"page":undefined} onClick={()=>onSelect(`shelf:${name}`)}><Icon name="folder"/><span>{name}</span></button>)}</div>}</nav><div className="native-sidebar-bottom"><ReaderAppearanceSwitch/><div className="native-footer-actions"><button type="button" className="native-settings" aria-label="设置" onClick={onSettings}><Icon name="setting"/><span>设置</span></button><button type="button" className="native-trash" aria-label="回收站" title="回收站" aria-current={section==="trash"?"page":undefined} onClick={onTrash}><Icon name="trash-line"/></button></div></div></aside>;
+ }
+ function Cover({book}: {book:Book}) {
+   const [cover,setCover]=useState("");
+diff --git a/src/pages/manager/component.tsx b/src/pages/manager/component.tsx
+index b30311a..537558a 100644
+--- a/src/pages/manager/component.tsx
++++ b/src/pages/manager/component.tsx
+@@ -919,9 +919,9 @@ class Manager extends React.Component<ManagerProps, ManagerState> {
+             </div>
+           )}
+         </div>
+-        <NativeSidebar section={isKnowledgeCenter ? "knowledge" : this.props.mode === "favorite" ? "favorite" : this.props.mode === "shelf" ? `shelf:${this.props.shelfTitle}` : this.state.nativeSection}
++        <NativeSidebar section={isKnowledgeCenter ? "knowledge" : this.props.mode === "trash" ? "trash" : this.props.mode === "favorite" ? "favorite" : this.props.mode === "shelf" ? `shelf:${this.props.shelfTitle}` : this.state.nativeSection}
+           onSelect={(section) => { if(section === "knowledge") this.handleKnowledgeCenter(); else if(section.startsWith("shelf:")){this.props.handleShelf(section.slice(6));this.props.handleMode("shelf");this.props.history.push("/manager/shelf");} else { this.setState({nativeSection: section === "recent" ? "recent" : "library"}); this.props.handleShelf("");this.props.handleMode(section === "favorite" ? "favorite" : "home");this.props.history.push(section === "favorite" ? "/manager/favorite" : "/manager/home"); } }}
+-          onSettings={() => this.props.handleSetting(true)} />
++          onSettings={() => this.props.handleSetting(true)} onTrash={() => this.handleLibraryMode("trash")} />
+         <main className={isBookshelfV42 && this.props.mode !== "trash" ? "native-content" : "ros-manager-main"}>
+         {!isKnowledgeCenter && (!isBookshelfV42 || this.props.mode === "trash") && (
+           <LibraryV3Heading
+diff --git a/src/pages/manager/nativeLibrary.css b/src/pages/manager/nativeLibrary.css
+index 4d16ad8..1e2e021 100644
+--- a/src/pages/manager/nativeLibrary.css
++++ b/src/pages/manager/nativeLibrary.css
+@@ -109,3 +109,9 @@
+ .native-collections > span { color:var(--ros-text-tertiary); font-size:12px; padding:0 14px; display:block; margin-bottom:8px; }
+ 
+ .ros-native-shell > .ros-manager-main { margin-inline-start:0; width:100%; grid-column:2; }
++
++.native-footer-actions { display:flex; align-items:center; gap:4px; }
++.native-footer-actions .native-settings { flex:1; min-width:0; }
++.native-trash { width:30px; height:32px; flex-shrink:0; font-size:18px; }
++.native-trash[aria-current="page"] { color:var(--ros-accent); background:var(--ros-accent-soft); }
++@media(max-width:650px) { .native-footer-actions { flex-direction:column; align-items:stretch; } .native-trash { width:100%; } }
+-- 
+2.50.1 (Apple Git-155)
+

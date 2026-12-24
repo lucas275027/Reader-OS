@@ -1,0 +1,1547 @@
+From 0999002babe1bef6459745d9051ded1695c9299b Mon Sep 17 00:00:00 2001
+From: lucas275027 <lucas.yelei@icloud.com>
+Date: Fri, 16 Oct 2026 22:49:37 +0800
+Subject: [PATCH] Replace reader chrome and explicit progress navigation UI
+
+---
+ .../panels/operationPanel/component.test.tsx  |  17 +-
+ .../panels/operationPanel/component.tsx       | 223 +----------
+ .../panels/operationPanel/interface.tsx       |   1 +
+ .../panels/progressPanel/component.tsx        | 346 +-----------------
+ src/pages/reader/component.test.tsx           |  93 ++---
+ src/pages/reader/component.tsx                | 211 ++---------
+ src/reader-ui/adapters/readerEngine.test.ts   |  35 ++
+ src/reader-ui/adapters/readerEngine.ts        |  46 +++
+ src/reader-ui/primitives/ReaderIcon.tsx       |   8 +
+ src/reader-ui/reader/ProgressPanel.test.tsx   |  22 ++
+ src/reader-ui/reader/ProgressPanel.tsx        |  36 ++
+ .../reader/ProgressWorkspace.test.tsx         |  29 ++
+ src/reader-ui/reader/ProgressWorkspace.tsx    |  46 +++
+ src/reader-ui/reader/ReaderChrome.module.css  |  24 ++
+ src/reader-ui/reader/ReaderChrome.test.tsx    |  19 +
+ src/reader-ui/reader/ReaderChrome.tsx         |  16 +
+ src/reader-ui/reader/ReaderOperations.tsx     |  16 +
+ 17 files changed, 387 insertions(+), 801 deletions(-)
+ create mode 100644 src/reader-ui/adapters/readerEngine.test.ts
+ create mode 100644 src/reader-ui/adapters/readerEngine.ts
+ create mode 100644 src/reader-ui/reader/ProgressPanel.test.tsx
+ create mode 100644 src/reader-ui/reader/ProgressPanel.tsx
+ create mode 100644 src/reader-ui/reader/ProgressWorkspace.test.tsx
+ create mode 100644 src/reader-ui/reader/ProgressWorkspace.tsx
+ create mode 100644 src/reader-ui/reader/ReaderChrome.module.css
+ create mode 100644 src/reader-ui/reader/ReaderChrome.test.tsx
+ create mode 100644 src/reader-ui/reader/ReaderChrome.tsx
+ create mode 100644 src/reader-ui/reader/ReaderOperations.tsx
+
+diff --git a/src/containers/panels/operationPanel/component.test.tsx b/src/containers/panels/operationPanel/component.test.tsx
+index 639143b..06e1ddb 100644
+--- a/src/containers/panels/operationPanel/component.test.tsx
++++ b/src/containers/panels/operationPanel/component.test.tsx
+@@ -10,6 +10,7 @@ import DatabaseService from "../../../utils/storage/databaseService";
+ import { ConfigService } from "../../../assets/lib/kookit-extra-browser.min";
+ 
+ declare const jest: any, describe: any, it: any, expect: any, beforeEach: any, afterEach: any;
++jest.mock("../../../reader-ui/primitives/Controls",()=>({Button:({children,variant,...props}:any)=><button {...props}>{children}</button>,Message:({children}:any)=><p role="alert">{children}</p>}));
+ jest.mock("webdav/dist/web/index.js", () => ({}));
+ jest.mock("sse.js", () => ({}));
+ jest.mock("../../../assets/lib/kookit.min", () => ({}));
+@@ -59,29 +60,29 @@ describe("Direct reader actions", () => {
+   async function pageChanged() {
+     await act(async () => { for (const callback of props.htmlBook.rendition.callbacks.base["page-changed"]) await callback(); });
+   }
+-  it("hides the idle ribbon but keeps its corner target reachable", async () => {
++  it("keeps the bookmark command visibly discoverable in the header", async () => {
+     await mount("bookmark");
+     const button = container.querySelector("button")!;
+-    expect(getComputedStyle(button.querySelector("svg")!).opacity).toBe("0");
++    expect(getComputedStyle(button.querySelector("svg")!).opacity).not.toBe("0");
+     expect(getComputedStyle(button).visibility).not.toBe("hidden");
+     expect(getComputedStyle(button).pointerEvents).not.toBe("none");
+     expect(button.tabIndex).toBe(0);
+     await act(async () => { button.click(); });
+     expect(button.getAttribute("aria-pressed")).toBe("true");
+-    expect(getComputedStyle(button.querySelector("svg")!).opacity).toBe("0");
++    expect(getComputedStyle(button.querySelector("svg")!).opacity).not.toBe("0");
+   });
+ 
+-  it("keeps the hidden bookmark button keyboard-focusable and labelled", async () => {
++  it("keeps the visible bookmark command keyboard-focusable and labelled", async () => {
+     await mount("bookmark");
+     const button = container.querySelector("button")!;
+     const glyph = button.querySelector("svg")!;
+-    expect(getComputedStyle(glyph).opacity).toBe("0");
++    expect(getComputedStyle(glyph).opacity).not.toBe("0");
+     button.focus();
+     expect(document.activeElement).toBe(button);
+     expect(button.getAttribute("aria-label")).toBe("添加书签");
+     button.blur();
+     expect(document.activeElement).not.toBe(button);
+-    expect(getComputedStyle(glyph).opacity).toBe("0");
++    expect(getComputedStyle(glyph).opacity).not.toBe("0");
+   });
+ 
+   it("toggles a bookmark at the live position, not the previously saved page", async () => {
+@@ -148,8 +149,8 @@ describe("Direct reader actions", () => {
+   });
+   it("shows reading statistics without the old duplicate action buttons", async () => {
+     await mount("stats");
+-    expect(container.querySelector(".reader-center-reading-stats")).not.toBeNull();
+-    expect(container.querySelectorAll(".reader-center-reading-stat")).toHaveLength(2);
++    expect(container.querySelector('[aria-label="阅读统计"]')).not.toBeNull();
++    expect(container.querySelectorAll("dl > div")).toHaveLength(2);
+     expect(container.textContent).toContain("本次阅读");
+     expect(container.textContent).toContain("预计剩余");
+     expect(container.querySelector('[role="button"],button')).toBeNull();
+diff --git a/src/containers/panels/operationPanel/component.tsx b/src/containers/panels/operationPanel/component.tsx
+index be7c09d..0840103 100644
+--- a/src/containers/panels/operationPanel/component.tsx
++++ b/src/containers/panels/operationPanel/component.tsx
+@@ -1,17 +1,17 @@
+ import React from "react";
+-import "./operationPanel.css";
++import {BookmarkControl, FullscreenControl, ReadingStatistics} from "../../../reader-ui/reader/ReaderOperations";
++import {Button} from "../../../reader-ui/primitives/Controls";
+ import Bookmark from "../../../models/Bookmark";
+-import { Trans } from "react-i18next";
++
+ 
+ import { OperationPanelProps, OperationPanelState } from "./interface";
+ import { ConfigService } from "../../../assets/lib/kookit-extra-browser.min";
+ import { withRouter } from "react-router-dom";
+-import toast from "react-hot-toast";
+ import TTSUtil from "../../../utils/reader/ttsUtil";
+ import { isElectron } from "react-device-detect";
+ import { handleExitFullScreen, handleFullScreen } from "../../../utils/common";
+ import DatabaseService from "../../../utils/storage/databaseService";
+-import BookLocation from "../../../models/BookLocation";
++
+ declare var window: any;
+ function samePosition(saved: any, current: any): boolean {
+   if (saved.cfi && current.cfi) return saved.cfi === current.cfi;
+@@ -136,7 +136,7 @@ class OperationPanel extends React.Component<
+     } catch (error) {
+       ConfigService.setReaderConfig("isFullscreen", "no");
+       this.setState({ isFullscreen: false });
+-      toast.error(this.props.t("Unable to enter full screen"));
++      this.setState({error: this.props.t("Unable to enter full screen")});
+     }
+   }
+   async handleExit() {
+@@ -167,58 +167,6 @@ class OperationPanel extends React.Component<
+       );
+     }
+   }
+-  handleAddBookmark = async () => {
+-    let bookKey = this.props.currentBook.key;
+-    let bookLocation: BookLocation = ConfigService.getObjectConfig(
+-      bookKey,
+-      "recordLocation",
+-      {}
+-    );
+-    let text = bookLocation.text;
+-    let chapter = bookLocation.chapterTitle;
+-    let percentage = bookLocation.percentage;
+-    let isDuplicate = false;
+-    let bookmarks = await DatabaseService.getRecordsByBookKey(
+-      this.props.currentBook.key,
+-      "bookmarks"
+-    );
+-    for (let i = 0; i < bookmarks.length; i++) {
+-      if (
+-        bookmarks[i].percentage === bookLocation.percentage &&
+-        bookmarks[i].page === bookLocation.page
+-      ) {
+-        isDuplicate = true;
+-        break;
+-      }
+-    }
+-    if (isDuplicate) {
+-      toast.error(this.props.t("Bookmark already exists"));
+-      return;
+-    }
+-
+-    let cfi = JSON.stringify(bookLocation);
+-    if (!text) {
+-      text = (await this.props.htmlBook.rendition.visibleText()).join(" ");
+-    }
+-    text = text
+-      .replace(/\s\s/g, "")
+-      .replace(/\r/g, "")
+-      .replace(/\n/g, "")
+-      .replace(/\t/g, "")
+-      .replace(/\f/g, "");
+-
+-    let bookmark = new Bookmark(
+-      bookKey,
+-      cfi,
+-      text.substr(0, 200),
+-      percentage,
+-      chapter
+-    );
+-    await DatabaseService.saveRecord(bookmark, "bookmarks");
+-    this.props.handleFetchBookmarks();
+-    this.setState({ isBookmark: true });
+-    this.props.handleShowBookmark(true);
+-  };
+   private getLivePosition() {
+     if (this.props.htmlBook?.key !== this.props.currentBook.key) return null;
+     const position = this.props.htmlBook?.rendition?.getPosition();
+@@ -239,7 +187,7 @@ class OperationPanel extends React.Component<
+     const bookKey = this.props.currentBook.key;
+     const rendition = this.props.htmlBook.rendition;
+     this.bookmarkBusy = true;
+-    this.setState({ isBusy: true });
++    this.setState({ isBusy: true, error: "" });
+     try {
+       const matches = await this.matchingBookmarks(bookKey, position);
+       if (matches.length) {
+@@ -253,7 +201,7 @@ class OperationPanel extends React.Component<
+       this.props.handleFetchBookmarks();
+       if (this.mounted) await this.handleDisplayBookmark();
+     } catch {
+-      toast.error(this.props.t("Unable to update bookmark"));
++      if(this.mounted) this.setState({error:this.props.t("Unable to update bookmark")});
+     } finally {
+       this.bookmarkBusy = false;
+       if (this.mounted) this.setState({ isBusy: false });
+@@ -270,156 +218,13 @@ class OperationPanel extends React.Component<
+     }
+   }
+   render() {
+-    if (this.props.variant === "bookmark") {
+-      const label = this.state.isBookmark ? "取消书签" : "添加书签";
+-      return <button type="button" className="reader-center-bookmark-toggle" title={label} aria-label={label}
+-        aria-pressed={this.state.isBookmark} disabled={this.state.isBusy || this.props.disabled}
+-        onClick={this.handleToggleBookmark}>
+-        <svg width="22" height="28" viewBox="0 0 22 28" aria-hidden="true"><path d="M4 2h14v23l-7-5-7 5Z"
+-          fill={this.state.isBookmark ? "currentColor" : "none"} stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" /></svg>
+-      </button>;
+-    }
+-    if (this.props.variant === "fullscreen") {
+-      const label = this.state.isFullscreen ? "退出全屏" : "全屏";
+-      return <button type="button" className="reader-center-quick-menu-item" title={label} aria-label={label}
+-        aria-pressed={this.state.isFullscreen} onClick={() => void this.handleScreen()}>
+-        <span aria-hidden="true" className={`${this.state.isFullscreen ? "icon-collapse" : "icon-fullscreen"} reader-center-quick-menu-icon`} />
+-        <span>{label}</span>
+-      </button>;
+-    }
+-    if (this.props.variant === "stats") {
+-      const currentMinutes = Math.max(0, Math.floor((this.props.currentDuration || 0) / 60));
+-      const remainingMinutes = Math.ceil(this.state.timeLeft / 60);
+-      return (
+-        <div className="book-operation-panel reader-center-reading-stats" aria-label="阅读统计">
+-          <div className="reader-center-reading-stat">
+-            <span>本次阅读</span>
+-            <strong>{currentMinutes}<small> 分钟</small></strong>
+-          </div>
+-          <div className="reader-center-reading-stat">
+-            <span>预计剩余</span>
+-            <strong>
+-              {remainingMinutes > 0 ? remainingMinutes : "—"}
+-              {remainingMinutes > 0 && <small> 分钟</small>}
+-            </strong>
+-          </div>
+-        </div>
+-      );
+-    }
+-    return (
+-      <div className="book-operation-panel">
+-        <div className="book-opeartion-info">
+-          <span>
+-            <Trans
+-              i18nKey="Current reading time"
+-              count={Math.floor(
+-                Math.abs(Math.floor(this.props.currentDuration / 60))
+-              )}
+-            >
+-              Current reading time:
+-              {{
+-                count: Math.abs(Math.floor(this.props.currentDuration / 60)),
+-              }}
+-              min
+-            </Trans>
+-          </span>
+-          &nbsp;&nbsp;&nbsp;
+-          <span>
+-            <Trans
+-              i18nKey="Remaining reading time"
+-              count={Math.ceil(this.state.timeLeft / 60)}
+-            >
+-              Remaining reading time:
+-              {{
+-                count: `${Math.ceil(this.state.timeLeft / 60)}`,
+-              }}
+-              min
+-            </Trans>
+-          </span>
+-        </div>
+-        {this.props.variant !== "stats" && <div className="book-operation-actions">
+-          <div
+-            className="exit-reading-button"
+-          role="button"
+-          tabIndex={0}
+-          aria-label="返回书架"
+-          onClick={() => {
+-            this.handleExit();
+-          }}
+-          onKeyDown={(event) => {
+-            if (event.key === "Enter" || event.key === " ") {
+-              event.preventDefault();
+-              void this.handleExit();
+-            }
+-          }}
+-        >
+-          <div className="operation-button-container">
+-            <div style={{ display: "flex", alignItems: "center" }}>
+-              <span className="icon-exit exit-reading-icon"></span>
+-              <span className="exit-reading-text">
+-                返回书架
+-              </span>
+-            </div>
+-          </div>
+-        </div>
+-        <div
+-          className="add-bookmark-button"
+-          role="button"
+-          tabIndex={0}
+-          aria-label="书签"
+-          onClick={() => {
+-            this.handleAddBookmark();
+-          }}
+-          onKeyDown={(event) => {
+-            if (event.key === "Enter" || event.key === " ") {
+-              event.preventDefault();
+-              void this.handleAddBookmark();
+-            }
+-          }}
+-        >
+-          <div className="operation-button-container">
+-            <div style={{ display: "flex", alignItems: "center" }}>
+-              <span className="icon-add add-bookmark-icon"></span>
+-              <span className="add-bookmark-text">
+-                书签
+-              </span>
+-            </div>
+-          </div>
+-        </div>
+-        <div
+-          className="enter-fullscreen-button"
+-          role="button"
+-          tabIndex={0}
+-          aria-label={this.state.isFullscreen ? "退出全屏" : "全屏"}
+-          onClick={() => {
+-            void this.handleScreen();
+-          }}
+-          onKeyDown={(event) => {
+-            if (event.key === "Enter" || event.key === " ") {
+-              event.preventDefault();
+-              void this.handleScreen();
+-            }
+-          }}
+-        >
+-          <div className="operation-button-container">
+-            <div style={{ display: "flex", alignItems: "center" }}>
+-              <span
+-                className={`${this.state.isFullscreen ? "icon-collapse" : "icon-fullscreen"} enter-fullscreen-icon`}
+-              ></span>
+-              <span className="enter-fullscreen-text">
+-                {this.state.isFullscreen ? (
+-                  <>退出全屏</>
+-                ) : (
+-                  <>全屏</>
+-                )}
+-              </span>
+-            </div>
+-          </div>
+-        </div>
+-        </div>}
+-      </div>
+-    );
++    const bookmark=<BookmarkControl checked={this.state.isBookmark} busy={this.state.isBusy} disabled={this.props.disabled} onClick={this.handleToggleBookmark} error={this.state.error}/>;
++    const fullscreen=<FullscreenControl active={this.state.isFullscreen} onClick={()=>{void this.handleScreen();}} error={this.state.error}/>;
++    const stats=<ReadingStatistics currentSeconds={this.props.currentDuration||0} remainingSeconds={this.state.timeLeft}/>;
++    if(this.props.variant==="bookmark") return bookmark;
++    if(this.props.variant==="fullscreen") return fullscreen;
++    if(this.props.variant==="stats") return stats;
++    return <div>{stats}<Button onClick={()=>{void this.handleExit();}}>返回书库</Button>{bookmark}{fullscreen}</div>;
+   }
+ }
+-
+ export default withRouter(OperationPanel as any);
+diff --git a/src/containers/panels/operationPanel/interface.tsx b/src/containers/panels/operationPanel/interface.tsx
+index bdb9deb..91d5d71 100644
+--- a/src/containers/panels/operationPanel/interface.tsx
++++ b/src/containers/panels/operationPanel/interface.tsx
+@@ -25,6 +25,7 @@ export interface OperationPanelProps extends RouteComponentProps<any> {
+ }
+ 
+ export interface OperationPanelState {
++  error?: string;
+   isBusy?: boolean;
+   isBookmark: boolean;
+   time: number;
+diff --git a/src/containers/panels/progressPanel/component.tsx b/src/containers/panels/progressPanel/component.tsx
+index 5f22022..4299cd3 100644
+--- a/src/containers/panels/progressPanel/component.tsx
++++ b/src/containers/panels/progressPanel/component.tsx
+@@ -1,344 +1,2 @@
+-import React from "react";
+-import "./progressPanel.css";
+-import { ProgressPanelProps, ProgressPanelState } from "./interface";
+-import _ from "underscore";
+-import { ConfigService } from "../../../assets/lib/kookit-extra-browser.min";
+-import { scrollContents } from "../../../utils/common";
+-import {
+-  getReaderPageProgress,
+-  jumpToReaderPage,
+-} from "../../../utils/reader/bookPageProgress";
+-
+-class ProgressPanel extends React.Component<
+-  ProgressPanelProps,
+-  ProgressPanelState
+-> {
+-  private rendition: any = null;
+-  private mounted = false;
+-
+-  constructor(props: ProgressPanelProps) {
+-    super(props);
+-    this.state = {
+-      currentPage: 0,
+-      totalPage: 0,
+-      targetChapterIndex: 0,
+-      targetPage: 0,
+-      currentPercentage: 0,
+-      isEntered: false,
+-      isPageMapReady: false,
+-    };
+-  }
+-
+-  componentDidMount() {
+-    this.mounted = true;
+-    this.bindRendition(this.props);
+-  }
+-
+-  componentDidUpdate(previousProps: ProgressPanelProps) {
+-    const renditionChanged =
+-      previousProps.htmlBook?.rendition !== this.props.htmlBook?.rendition ||
+-      previousProps.currentBook.key !== this.props.currentBook.key;
+-    if (renditionChanged) {
+-      this.unbindRendition();
+-      this.bindRendition(this.props);
+-      return;
+-    }
+-    if (previousProps.percentage !== this.props.percentage) {
+-      this.syncPercentage();
+-    }
+-  }
+-
+-  componentWillUnmount() {
+-    this.mounted = false;
+-    this.unbindRendition();
+-  }
+-
+-  private removeRenditionListener = (name: string, callback: (...args: any[]) => void) => {
+-    const listeners = this.rendition?.callbacks?.base?.[name];
+-    if (!Array.isArray(listeners)) return;
+-    const index = listeners.indexOf(callback);
+-    if (index !== -1) listeners.splice(index, 1);
+-  };
+-
+-  private bindRendition(props: ProgressPanelProps) {
+-    const rendition = props.htmlBook?.rendition;
+-    if (!rendition) return;
+-    this.rendition = rendition;
+-    rendition.on("page-changed", this.handleRenditionPageChanged);
+-    rendition.on("rendered", this.handleRenditionRendered);
+-    rendition.on("book-pagination-changed", this.handlePaginationChanged);
+-    void this.refreshRenditionState();
+-  }
+-
+-  private unbindRendition() {
+-    if (!this.rendition) return;
+-    this.removeRenditionListener("page-changed", this.handleRenditionPageChanged);
+-    this.removeRenditionListener("rendered", this.handleRenditionRendered);
+-    this.removeRenditionListener("book-pagination-changed", this.handlePaginationChanged);
+-    this.rendition = null;
+-  }
+-
+-  private handleRenditionPageChanged = async () => {
+-    const rendition = this.rendition;
+-    if (!rendition) return;
+-    this.handleLocation();
+-    await this.handlePageNum(rendition);
+-    if (!this.mounted || rendition !== this.rendition) return;
+-    this.handleCurrentChapterIndex(rendition);
+-    this.syncPercentage();
+-    this.props.handleFetchPercentage(this.props.currentBook);
+-  };
+-
+-  private handleRenditionRendered = async () => {
+-    const rendition = this.rendition;
+-    if (!rendition) return;
+-    await this.handlePageNum(rendition);
+-    if (!this.mounted || rendition !== this.rendition) return;
+-    this.handleCurrentChapterIndex(rendition);
+-    this.syncPercentage();
+-  };
+-
+-  private handlePaginationChanged = async () => {
+-    const rendition = this.rendition;
+-    if (!rendition) return;
+-    await this.handlePageNum(rendition);
+-  };
+-
+-  private refreshRenditionState = async () => {
+-    const rendition = this.rendition;
+-    if (!rendition) return;
+-    this.handleCurrentChapterIndex(rendition);
+-    this.syncPercentage();
+-    await this.handlePageNum(rendition);
+-  };
+-
+-  private syncPercentage = () => {
+-    const position = this.rendition?.getPosition?.() || {};
+-    const storedLocation = ConfigService.getObjectConfig(
+-      this.props.currentBook.key,
+-      "recordLocation",
+-      {}
+-    );
+-    const candidates = [
+-      position.percentage,
+-      this.props.percentage,
+-      storedLocation?.percentage,
+-    ];
+-    const validPercentages = candidates
+-      .filter(
+-        (value) => value !== undefined && value !== null && value !== "" && Number.isFinite(Number(value))
+-      )
+-      .map((value) => Number(value));
+-    if (validPercentages.length === 0) return;
+-    const numeric = validPercentages.find((value) => value > 0) ?? validPercentages[0];
+-    const percentage = numeric <= 1 ? numeric * 100 : numeric;
+-    if (!Number.isFinite(percentage)) return;
+-    this.setState({
+-      currentPercentage: Math.max(0, Math.min(100, percentage)),
+-    });
+-  };
+-
+-  handleLocation = () => {
+-    if (!this.rendition) return;
+-    const position = this.rendition.getPosition();
+-    ConfigService.setObjectConfig(
+-      this.props.currentBook.key,
+-      position,
+-      "recordLocation"
+-    );
+-    this.props.handleCurrentChapter(position.chapterTitle);
+-    setTimeout(() => {
+-      scrollContents(position.chapterTitle, position.chapterHref);
+-    }, 1000);
+-  };
+-
+-  handleCurrentChapterIndex = (rendition: any) => {
+-    const position = rendition.getPosition();
+-    const href = position.chapterHref;
+-    if (!href) return;
+-    const chapterIndex = _.findIndex(this.props.htmlBook.flattenChapters, {
+-      href,
+-    });
+-    this.setState({ targetChapterIndex: Math.max(0, chapterIndex + 1) });
+-  };
+-
+-  async handlePageNum(rendition: any) {
+-    const pageInfo = await getReaderPageProgress(
+-      rendition,
+-      this.usesNativePages(),
+-    );
+-    if (!pageInfo || !this.mounted || rendition !== this.rendition) return;
+-    this.setState({
+-      currentPage: pageInfo.isReady ? pageInfo.currentPage : 0,
+-      totalPage: pageInfo.isReady ? pageInfo.totalPage : 0,
+-      isPageMapReady: pageInfo.isReady,
+-    });
+-  }
+-
+-  usesNativePages = () =>
+-    (this.props.currentBook.format === "PDF" &&
+-      !ConfigService.getAllListConfig("convertPDFBooks").includes(
+-        this.props.currentBook.key,
+-      )) || this.props.currentBook.format.startsWith("CB");
+-
+-  onProgressChange = async (event: any) => {
+-    const percentage = event.target.value / 100;
+-    this.setState({ currentPercentage: parseFloat(event.target.value) });
+-    await this.props.htmlBook.rendition.goToPercentage(percentage);
+-  };
+-
+-  nextChapter = async () => {
+-    if (this.props.htmlBook.flattenChapters.length > 0) {
+-      await this.props.htmlBook.rendition.nextChapter();
+-    }
+-  };
+-
+-  prevChapter = async () => {
+-    if (this.props.htmlBook.flattenChapters.length > 0) {
+-      await this.props.htmlBook.rendition.prevChapter();
+-    }
+-  };
+-
+-  handleJumpChapter = async (event: any) => {
+-    const targetChapterIndex = parseInt(event.target.value.trim()) - 1;
+-    await this.props.htmlBook.rendition.goToChapterIndex(targetChapterIndex);
+-  };
+-
+-  render() {
+-    if (!this.props.htmlBook) {
+-      return <div className="progress-panel">Loading</div>;
+-    }
+-    const chapterCount = this.props.htmlBook.flattenChapters.length;
+-    const chapterIndex = Number(this.state.targetChapterIndex) || 0;
+-    return (
+-      <div className="progress-panel">
+-        <div className="reader-center-progress-summary">
+-          <div className="reader-center-progress-reading-position">
+-            <strong className="reader-center-progress-primary">
+-              {Math.round(this.state.currentPercentage)}%
+-            </strong>
+-            <span className="reader-center-progress-secondary">
+-              {this.state.isPageMapReady
+-                ? `第 ${this.state.currentPage} / ${this.state.totalPage} 页`
+-                : chapterIndex > 0
+-                  ? `第 ${chapterIndex} / ${chapterCount} 章`
+-                  : "当前阅读位置"}
+-            </span>
+-          </div>
+-          {!this.state.isPageMapReady && (
+-            <span className="page-calculation-status">页码计算中</span>
+-          )}
+-        </div>
+-
+-        <div className="reader-center-progress-jumps">
+-          {this.state.isPageMapReady && (
+-            <label>
+-              <span>页码</span>
+-              <input
+-                type="text"
+-                name="jumpPage"
+-                id="jumpPage"
+-                value={
+-                  this.state.targetPage
+-                    ? this.state.targetPage
+-                    : this.state.currentPage
+-                }
+-                onFocus={() => {
+-                  this.setState({ targetPage: " " });
+-                }}
+-                onChange={(event) => {
+-                  this.setState({ targetPage: event.target.value });
+-                }}
+-                onBlur={(event) => {
+-                  if (event.target.value.trim()) {
+-                    void jumpToReaderPage(
+-                      this.props.htmlBook.rendition,
+-                      parseInt(event.target.value.trim()),
+-                      this.usesNativePages(),
+-                    );
+-                  } else {
+-                    this.setState({ targetPage: "" });
+-                  }
+-                }}
+-              />
+-            </label>
+-          )}
+-          <label>
+-            <span>章节</span>
+-            <input
+-              type="text"
+-              name="jumpChapter"
+-              id="jumpChapter"
+-              value={this.state.targetChapterIndex}
+-              onFocus={() => {
+-                this.setState({ targetChapterIndex: " " });
+-              }}
+-              onChange={(event) => {
+-                this.setState({ targetChapterIndex: event.target.value });
+-              }}
+-              onBlur={(event) => {
+-                if (!this.state.isEntered) {
+-                  if (event.target.value.trim()) {
+-                    this.handleJumpChapter(event);
+-                  }
+-                  this.setState({ targetChapterIndex: "" });
+-                } else {
+-                  this.setState({ isEntered: false });
+-                }
+-              }}
+-              onKeyDown={(event: any) => {
+-                if (event.key === "Enter") {
+-                  this.setState({ isEntered: true });
+-                  if (event.target.value.trim()) {
+-                    this.handleJumpChapter(event);
+-                  }
+-                  this.setState({ targetChapterIndex: "" });
+-                }
+-              }}
+-            />
+-            <span className="reader-center-progress-total">
+-              / {chapterCount}
+-            </span>
+-          </label>
+-        </div>
+-
+-        <div className="reader-center-progress-slider-row">
+-          <button
+-            type="button"
+-            className="reader-center-progress-step previous-chapter"
+-            aria-label="上一章"
+-            onClick={this.prevChapter}
+-          >
+-            <span className="icon-dropdown previous-chapter-icon"></span>
+-          </button>
+-          <input
+-            aria-label="阅读进度"
+-            className="input-progress"
+-            value={this.state.currentPercentage}
+-            type="range"
+-            max="100"
+-            min="0"
+-            step="1"
+-            onMouseUp={this.onProgressChange}
+-            onTouchEnd={this.onProgressChange}
+-            onChange={(event) => {
+-              this.setState({
+-                currentPercentage: parseInt(event.target.value),
+-              });
+-            }}
+-          />
+-          <button
+-            type="button"
+-            className="reader-center-progress-step next-chapter"
+-            aria-label="下一章"
+-            onClick={this.nextChapter}
+-          >
+-            <span className="icon-dropdown next-chapter-icon"></span>
+-          </button>
+-        </div>
+-      </div>
+-    );
+-  }
+-}
+-
+-export default ProgressPanel;
++// Retains the existing Redux entry; rendering and navigation belong to Reader UI.
++export {ProgressWorkspace as default} from '../../../reader-ui/reader/ProgressWorkspace';
+diff --git a/src/pages/reader/component.test.tsx b/src/pages/reader/component.test.tsx
+index a780b88..3ff406b 100644
+--- a/src/pages/reader/component.test.tsx
++++ b/src/pages/reader/component.test.tsx
+@@ -1,4 +1,7 @@
+ import Reader from "./component";
++import { ReaderChrome } from "../../reader-ui/reader/ReaderChrome";
++import React from "react";
++import {AppearanceProvider} from "../../reader-ui/theme/AppearanceProvider";
+ import { renderToStaticMarkup } from "react-dom/server";
+ 
+ declare const jest: any;
+@@ -6,6 +9,7 @@ declare const describe: any;
+ declare const it: any;
+ declare const expect: any;
+ 
++jest.mock("../../reader-ui/primitives/Controls",()=>({Button:({children,variant,...props}:any)=><button {...props}>{children}</button>,Message:({children}:any)=><p role="alert">{children}</p>}));
+ jest.mock("./ReaderOverlayPortal", () => ({__esModule: true, default: ({children}: any) => children}));
+ jest.mock("../../assets/lib/kookit-extra-browser.min", () => ({
+   ConfigService: {
+@@ -309,11 +313,11 @@ describe("Reader panel visibility", () => {
+     expect(reader.state.isProgressExpanded).toBe(false);
+   });
+ 
+-  it("renders the WeRead-style book header and explicit page controls", () => {
++  it("renders the book header and explicit page controls", () => {
+     const reader = createReader();
+-    const markup = renderToStaticMarkup(reader.render());
++    const markup = renderToStaticMarkup(<AppearanceProvider>{reader.render()}</AppearanceProvider>);
+ 
+-    expect(markup).toContain('class="reader-center-reading-header"');
++    expect(markup).toContain("<header");
+     expect(markup).toContain("测试书名");
+     expect(markup).toContain('aria-label="上一页"');
+     expect(markup).toContain('aria-label="下一页"');
+@@ -329,56 +333,38 @@ describe("Reader panel visibility", () => {
+     expect(style["--reader-center-page-bottom-inset"]).toBe("68px");
+   });
+ 
+-  it("moves library beside the book title and keeps the six approved rail actions", () => {
++  it("keeps library beside the title and all six reading panel actions", () => {
+     const reader = createReader();
+     const dom = document.createElement("div");
+-    dom.innerHTML = renderToStaticMarkup(reader.render());
+-    expect(dom.querySelector('header button[aria-label="回到书架"]')).not.toBeNull();
+-    const nav = dom.querySelector('nav[aria-label="阅读菜单"]')!;
++    dom.innerHTML = renderToStaticMarkup(<AppearanceProvider>{reader.render()}</AppearanceProvider>);
++    expect(dom.querySelector('header button[aria-label="回到书库"]')).not.toBeNull();
++    const nav = dom.querySelector('[role="toolbar"][aria-label="阅读工具栏"]')!;
+     expect(nav.querySelector('button[aria-label="回到书架"]')).toBeNull();
+     expect(nav.querySelector('button[aria-label="朗读"]')).not.toBeNull();
+-    expect(nav.querySelector('button[aria-label="AI"]')).not.toBeNull();
++    expect(nav.querySelector('button[aria-label="AI 问书"]')).not.toBeNull();
+     expect(nav.querySelector('button[aria-label="更多"]')).not.toBeNull();
+-    expect(dom.querySelector('nav[aria-label="阅读菜单"]')?.textContent).toContain("目录");
+-    expect(dom.querySelector('nav[aria-label="阅读菜单"]')?.textContent).toContain("外观");
++    expect(dom.querySelector('[role="toolbar"][aria-label="阅读工具栏"]')?.textContent).toContain("目录");
++    expect(dom.querySelector('[role="toolbar"][aria-label="阅读工具栏"]')?.textContent).toContain("外观");
+   });
+ 
+-  it("keeps the ribbon on the page and moves fullscreen into More", () => {
+-    const reader = createReader();
+-    const children = reader.render().props.children.flat();
+-    expect(children.some((child: any) => child?.props?.variant === "bookmark")).toBe(true);
+-    const nav = children.find((child: any) => child?.type === "nav");
+-    const actions = nav.props.children.flat().filter(Boolean);
+-    expect(actions.map((child: any) => child.props["aria-label"])).toEqual([
+-      "目录", "AI", "笔记", "朗读", "外观", "更多"
+-    ]);
+-    expect(actions.some((child: any) => child?.props?.variant === "fullscreen")).toBe(false);
+-    const moreTools = reader.renderAdvancedTools().props.children.flat().filter(Boolean);
+-    expect(moreTools.some((child: any) => child?.props?.variant === "fullscreen")).toBe(true);
++  it("keeps bookmark in the header and fullscreen in More", () => {
++    const reader=createReader();
++    const chrome=reader.render().props.children.find((child:any)=>child?.type===ReaderChrome);
++    expect(chrome.props.bookmark.props.variant).toBe("bookmark");
++    const moreTools=reader.renderAdvancedTools().props.children.flat().filter(Boolean);
++    expect(moreTools.some((child:any)=>child?.props?.variant==="fullscreen")).toBe(true);
+   });
+-
+-  it("opens the existing speech dialog from its direct icon", () => {
+-    const reader = createReader();
+-    const nav = reader.render().props.children.find((child: any) => child?.type === "nav");
+-    const speech = nav.props.children.find((child: any) =>
+-      child?.props?.["aria-label"]?.startsWith("朗读")
+-    );
+-    speech.props.onClick();
++  it("opens the existing speech service through the new toolbar callback",()=>{
++    const reader=createReader();
++    const chrome=reader.render().props.children.find((child:any)=>child?.type===ReaderChrome);
++    chrome.props.onSelect("speech",null);
+     expect(reader.props.handleSpeechDialog).toHaveBeenCalledWith(true);
+   });
+-
+-  it("keeps the speech entry visible and exposes the current playback state", () => {
+-    const reader = createReader({ isSpeechOpen: true });
+-    reader.state = { ...reader.state, readerCenterPlaybackState: "playing" };
+-    const dom = document.createElement("div");
+-
+-    dom.innerHTML = renderToStaticMarkup(reader.render());
+-
+-    const nav = dom.querySelector('nav[aria-label="阅读菜单"]')!;
+-    const speech = nav.querySelector('button[aria-label="朗读"]');
+-    expect(nav.classList.contains("is-visible")).toBe(true);
+-    expect(speech?.classList.contains("is-playing")).toBe(true);
+-    expect(speech?.querySelector(".reader-center-speech-status")).not.toBeNull();
++  it("exposes the current playback state on the speech command",()=>{
++    const reader=createReader({isSpeechOpen:true});
++    reader.state={...reader.state,readerCenterPlaybackState:"playing"};
++    const dom=document.createElement("div");dom.innerHTML=renderToStaticMarkup(<AppearanceProvider>{reader.render()}</AppearanceProvider>);
++    expect(dom.querySelector('button[aria-label="朗读"]')?.getAttribute('title')).toContain("播放中");
+   });
+ 
+   it("keeps zoom, crop, conversion and drawing accessible in More", () => {
+@@ -402,18 +388,18 @@ describe("Reader panel visibility", () => {
+   it("updates the chapter label without replacing the book title", () => {
+     const reader = createReader();
+     const dom = document.createElement("div");
+-    dom.innerHTML = renderToStaticMarkup(reader.render());
++    dom.innerHTML = renderToStaticMarkup(<AppearanceProvider>{reader.render()}</AppearanceProvider>);
+     expect(dom.querySelector('[aria-label="当前章节"]')?.textContent).toBe("序");
+     reader.props = { ...reader.props, currentChapter: "第四章 产品创新——价值组合" };
+-    dom.innerHTML = renderToStaticMarkup(reader.render());
++    dom.innerHTML = renderToStaticMarkup(<AppearanceProvider>{reader.render()}</AppearanceProvider>);
+     expect(dom.querySelector('[aria-label="当前章节"]')?.textContent).toBe("第四章 产品创新——价值组合");
+-    expect(dom.querySelector(".reader-center-reading-title")?.textContent).toContain("测试书名");
++    expect(dom.querySelector("header")?.textContent).toContain("测试书名");
+   });
+ 
+   it("does not show a previous book's chapter while the next book loads", () => {
+     const reader = createReader({ currentBook: { key: "book-2", name: "另一本书", format: "EPUB" } });
+     const dom = document.createElement("div");
+-    dom.innerHTML = renderToStaticMarkup(reader.render());
++    dom.innerHTML = renderToStaticMarkup(<AppearanceProvider>{reader.render()}</AppearanceProvider>);
+     expect(dom.querySelector('[aria-label="当前章节"]')?.textContent ?? "").toBe("");
+   });
+ 
+@@ -431,11 +417,8 @@ describe("Reader panel visibility", () => {
+       expect(message).toEqual({ type: "reader-center:navigate-library" });
+       events.push("navigate");
+     });
+-    const header = reader.render().props.children.find((child: any) => child?.type === "header");
+-    const button = [header.props.children.props.children]
+-      .flat()
+-      .find((child: any) => child?.props?.["aria-label"] === "回到书架");
+-    button.props.onClick();
++    const chrome=reader.render().props.children.find((child:any)=>child?.type===ReaderChrome);
++    chrome.props.onBack();
+     expect(events).toEqual(["saved", "navigate"]);
+     post.mockRestore();
+     ConfigService.setObjectConfig.mockReset();
+@@ -448,7 +431,7 @@ describe("Reader panel visibility", () => {
+ 
+     Object.defineProperty(window, "innerWidth", { configurable: true, value: 1180 });
+     let dom = document.createElement("div");
+-    dom.innerHTML = renderToStaticMarkup(reader.render());
++    dom.innerHTML = renderToStaticMarkup(<AppearanceProvider>{reader.render()}</AppearanceProvider>);
+     expect(
+       dom.querySelector(".reader-center-context-panel")?.getAttribute(
+         "data-reader-context-presentation"
+@@ -458,7 +441,7 @@ describe("Reader panel visibility", () => {
+ 
+     Object.defineProperty(window, "innerWidth", { configurable: true, value: 720 });
+     dom = document.createElement("div");
+-    dom.innerHTML = renderToStaticMarkup(reader.render());
++    dom.innerHTML = renderToStaticMarkup(<AppearanceProvider>{reader.render()}</AppearanceProvider>);
+     expect(
+       dom.querySelector(".reader-center-context-panel")?.getAttribute(
+         "data-reader-context-presentation"
+@@ -475,7 +458,7 @@ describe("Reader panel visibility", () => {
+     const reader = createReader();
+     reader.handleReadingMenuItem("appearance");
+     const dom = document.createElement("div");
+-    dom.innerHTML = renderToStaticMarkup(reader.render());
++    dom.innerHTML = renderToStaticMarkup(<AppearanceProvider>{reader.render()}</AppearanceProvider>);
+ 
+     expect(
+       dom.querySelector(".reader-center-context-panel")?.getAttribute(
+diff --git a/src/pages/reader/component.tsx b/src/pages/reader/component.tsx
+index ddf4d56..d868939 100644
+--- a/src/pages/reader/component.tsx
++++ b/src/pages/reader/component.tsx
+@@ -3,6 +3,9 @@ import ReaderOverlayPortal from "./ReaderOverlayPortal";
+ import { resolveReaderUiTheme, readSystemPrefersDark } from "../manager/readerUiTheme";
+ import { observeReaderUiTheme } from "../manager/readerUiTheme";
+ import React from "react";
++import { ReaderChrome } from "../../reader-ui/reader/ReaderChrome";
++import { Dialog as ReaderTaskDialog } from "../../reader-ui/overlays/Dialog";
++import { createReaderEngine } from "../../reader-ui/adapters/readerEngine";
+ import SettingPanel from "../../containers/panels/settingPanel";
+ import NavigationPanel from "../../containers/panels/navigationPanel";
+ import OperationPanel from "../../containers/panels/operationPanel";
+@@ -56,8 +59,6 @@ import {
+   ReaderCenterPlaybackUiState,
+ } from "../../utils/reader/readerCenterPlaybackBridge";
+ declare var window: any;
+-let lock = false; //prevent from clicking too fasts
+-let throttleTime = 200;
+ let isMouseMoving = false;
+ const PANEL_POSITIONS = ["left", "right", "top", "bottom"] as const;
+ type PanelPosition = (typeof PANEL_POSITIONS)[number];
+@@ -564,7 +565,15 @@ class Reader extends React.Component<ReaderProps, ReaderState> {
+   handleSpeechToggle = (event?: React.MouseEvent<HTMLButtonElement>) => {
+     this.handleReadingMenuItem("speech", event?.currentTarget ?? null);
+   };
+-  handleProgressToggle = () => {
++  handlePageStep = async (direction: "next" | "previous") => {
++    const book = this.props.currentBook;
++    const rendition = this.props.htmlBook?.key === book.key ? this.props.htmlBook.rendition : null;
++    const engine = createReaderEngine({rendition, nativePages: book.format === "PDF", chapterCount: this.props.htmlBook?.flattenChapters?.length || 0,
++      save: position => ConfigService.setObjectConfig(book.key, position, "recordLocation")});
++    await engine[direction]();
++  };
++  handleProgressToggle = (trigger?: HTMLButtonElement) => {
++    if (trigger) this.readerContextTrigger = trigger;
+     if (
+       isBlockingReaderPopupOpen(this.props.isOpenMenu, this.props.menuMode)
+     ) {
+@@ -816,8 +825,7 @@ class Reader extends React.Component<ReaderProps, ReaderState> {
+     const isReaderChromeBlocked =
+       isBlockingReaderPopupOpen(this.props.isOpenMenu, this.props.menuMode) ||
+       this.props.isSettingOpen;
+-    const speechState = this.state.readerCenterPlaybackState;
+-    const speechStateLabel = PLAYBACK_STATE_LABEL[speechState];
++
+     const readerChromeTheme = getReaderAppearance();
+     const pageBackground =
+       this.props.backgroundColor ||
+@@ -858,69 +866,18 @@ class Reader extends React.Component<ReaderProps, ReaderState> {
+       <div className="viewer" data-reader-ui-theme={readerChromeTheme} style={readerShellStyle}>
+         <Tooltip id="my-tooltip" style={{ zIndex: 25 }} />
+ 
+-        <header className="reader-center-reading-header">
+-          <div className="reader-center-reading-title">
+-            <button
+-              type="button"
+-              className="reader-center-library-button"
+-              aria-label="回到书架"
+-              title="回到书架"
+-              onClick={this.handleReturnToLibrary}
+-            >
+-              <span className="icon-shelf" aria-hidden="true"></span>
+-            </button>
+-            <span>{this.props.currentBook.name}</span>
+-          </div>
+-        </header>
+-
+-        {this.props.htmlBook?.key === this.props.currentBook.key && (
+-          <OperationPanel variant="bookmark" disabled={isReaderChromeBlocked} />
+-        )}
+-
+-        <div className="reader-center-chapter-label" aria-label="当前章节" title={chapterTitle}>
+-          {chapterTitle}
+-        </div>
+-
+-        <button
+-          type="button"
+-          aria-label="上一页"
+-          className="previous-chapter-single-container"
+-          onClick={async () => {
+-            if (lock) return;
+-            lock = true;
+-            await this.props.htmlBook.rendition.prev();
+-            this.handleLocation();
+-            setTimeout(() => (lock = false), throttleTime);
+-          }}
+-        >
+-          <span className="icon-dropdown previous-chapter-single"></span>
+-          <span className="reader-center-page-control-label">上一页</span>
+-        </button>
+-        <div
+-          className="reader-center-next-page-control"
+-        >
+-          <button
+-            type="button"
+-            aria-label="下一页"
+-            className="next-chapter-single-container"
+-            onClick={async () => {
+-              if (lock) return;
+-              lock = true;
+-              await this.props.htmlBook.rendition.next();
+-              this.handleLocation();
+-              setTimeout(() => (lock = false), throttleTime);
+-            }}
+-          >
+-            <span className="reader-center-page-control-label">下一页</span>
+-            <span className="icon-dropdown next-chapter-single"></span>
+-          </button>
+-        </div>
++        <ReaderChrome title={this.props.currentBook.name} chapter={chapterTitle}
++          percentage={this.props.percentage || 0} active={this.state.activeReadingMenuItem}
++          blocked={isReaderChromeBlocked} progressOpen={this.state.isProgressExpanded}
++          speechStatus={PLAYBACK_STATE_LABEL[this.state.readerCenterPlaybackState]}
++          onBack={this.handleReturnToLibrary} onSelect={this.handleReadingMenuItem}
++          onPrevious={() => this.handlePageStep("previous")} onNext={() => this.handlePageStep("next")}
++          onProgress={this.handleProgressToggle}
++          bookmark={this.props.htmlBook?.key === this.props.currentBook.key ? <OperationPanel variant="bookmark" disabled={isReaderChromeBlocked} /> : undefined}
++        />
+ 
+         {this.props.isSettingOpen && (
+-          <>
+-            <SettingDialog />
+-            <div className="drag-background"></div>
+-          </>
++          <SettingDialog />
+         )}
+         <Toaster
+           toastOptions={{
+@@ -944,108 +901,6 @@ class Reader extends React.Component<ReaderProps, ReaderState> {
+             ></button>
+           )}
+ 
+-        <nav
+-          className={
+-            !isReaderChromeBlocked
+-              ? "reader-center-quick-menu is-visible"
+-              : "reader-center-quick-menu"
+-          }
+-          aria-label="阅读菜单"
+-          style={{
+-            ...readerPanelThemeStyle,
+-          }}
+-        >
+-          <button
+-            type="button"
+-            className={
+-              this.state.activeReadingMenuItem === "contents"
+-                ? "reader-center-quick-menu-item is-active"
+-                : "reader-center-quick-menu-item"
+-            }
+-            onClick={(event) => this.handleReadingMenuItem("contents", event.currentTarget)}
+-            aria-label="目录"
+-            aria-pressed={this.state.activeReadingMenuItem === "contents"}
+-            title="目录"
+-          >
+-            <span className="icon-list reader-center-quick-menu-icon" aria-hidden="true"></span>
+-            <span>目录</span>
+-          </button>
+-          <button
+-            type="button"
+-            className={
+-              this.state.activeReadingMenuItem === "ai"
+-                ? "reader-center-quick-menu-item is-active"
+-                : "reader-center-quick-menu-item"
+-            }
+-            onClick={(event) => this.handleReadingMenuItem("ai", event.currentTarget)}
+-            aria-label="AI"
+-            aria-pressed={this.state.activeReadingMenuItem === "ai"}
+-            title="AI问书"
+-          >
+-            <span className="icon-ai-assist reader-center-quick-menu-icon" aria-hidden="true"></span>
+-            <span>AI</span>
+-          </button>
+-          <button
+-            type="button"
+-            className={
+-              this.state.activeReadingMenuItem === "notes"
+-                ? "reader-center-quick-menu-item is-active"
+-                : "reader-center-quick-menu-item"
+-            }
+-            onClick={(event) => this.handleReadingMenuItem("notes", event.currentTarget)}
+-            aria-label="笔记"
+-            aria-pressed={this.state.activeReadingMenuItem === "notes"}
+-            title="笔记"
+-          >
+-            <span className="icon-note reader-center-quick-menu-icon" aria-hidden="true"></span>
+-            <span>笔记</span>
+-          </button>
+-          <button
+-            type="button"
+-            className={`reader-center-quick-menu-item reader-center-speech-entry is-${speechState}${
+-              this.state.activeReadingMenuItem === "speech" ? " is-active" : ""
+-            }`}
+-            aria-label="朗读"
+-            aria-pressed={this.state.activeReadingMenuItem === "speech"}
+-            title={`朗读 · ${speechStateLabel}`}
+-            onClick={this.handleSpeechToggle}
+-          >
+-            <span className="icon-earphone reader-center-quick-menu-icon" aria-hidden="true"></span>
+-            <span className="reader-center-speech-status" aria-hidden="true"></span>
+-            <span>朗读</span>
+-          </button>
+-          <button
+-            type="button"
+-            className={
+-              this.state.activeReadingMenuItem === "appearance"
+-                ? "reader-center-quick-menu-item is-active"
+-                : "reader-center-quick-menu-item"
+-            }
+-            onClick={(event) => this.handleReadingMenuItem("appearance", event.currentTarget)}
+-            aria-label="外观"
+-            aria-pressed={this.state.activeReadingMenuItem === "appearance"}
+-            title="外观"
+-          >
+-            <span className="icon-font reader-center-quick-menu-icon" aria-hidden="true"></span>
+-            <span>外观</span>
+-          </button>
+-          <button
+-            type="button"
+-            className={
+-              this.state.activeReadingMenuItem === "more"
+-                ? "reader-center-quick-menu-item is-active"
+-                : "reader-center-quick-menu-item"
+-            }
+-            onClick={(event) => this.handleReadingMenuItem("more", event.currentTarget)}
+-            aria-label="更多"
+-            aria-pressed={this.state.activeReadingMenuItem === "more"}
+-            title="更多"
+-          >
+-            <span className="icon-more reader-center-quick-menu-icon" aria-hidden="true"></span>
+-            <span>更多</span>
+-          </button>
+-        </nav>
+-
+         <div
+           className="left-panel"
+           onMouseEnter={() => this.handleEdgeMouseEnter("left")}
+@@ -1186,23 +1041,9 @@ class Reader extends React.Component<ReaderProps, ReaderState> {
+ 
+         </ReaderOverlayPortal>
+ 
+-        <button
+-          type="button"
+-          className="reader-center-passive-progress"
+-          aria-label={`阅读进度 ${Math.max(0, Math.min(100, Math.round((this.props.percentage || 0) * 100)))}%`}
+-          aria-expanded={this.state.isProgressExpanded}
+-          onClick={this.handleProgressToggle}
+-        >
+-          {Math.max(0, Math.min(100, Math.round((this.props.percentage || 0) * 100)))}%
+-        </button>
+-        {this.state.isProgressExpanded && (
+-          <div
+-            className="reader-center-progress-popover"
+-            style={readerPanelThemeStyle}
+-          >
+-            <ProgressPanel />
+-          </div>
+-        )}
++        {this.state.isProgressExpanded && <ReaderTaskDialog open label="阅读进度"
++          triggerRef={{current:this.readerContextTrigger}}
++          onClose={this.closeReaderContextPanel}><ProgressPanel /></ReaderTaskDialog>}
+ 
+         {this.props.currentBook.key && <Viewer {...(renditionProps as any)} />}
+         {this.props.isConvertOpen && <ConvertDialog />}
+diff --git a/src/reader-ui/adapters/readerEngine.test.ts b/src/reader-ui/adapters/readerEngine.test.ts
+new file mode 100644
+index 0000000..8057ba5
+--- /dev/null
++++ b/src/reader-ui/adapters/readerEngine.test.ts
+@@ -0,0 +1,35 @@
++import { createReaderEngine, subscribeRendition } from './readerEngine';
++declare const it: any, expect: any, jest: any;
++it('delegates real navigation shapes, persists only after success, validates bounds and retries failures', async () => {
++  const rendition = { prev: jest.fn(), next: jest.fn(), goToPercentage: jest.fn(), goToChapterIndex: jest.fn(), goToBookPage: jest.fn(), getPosition: jest.fn(() => ({ chapterHref: 'one', percentage: .2 })) };
++  const save = jest.fn(), engine = createReaderEngine({ rendition, nativePages: false, chapterCount: 3, save });
++  await engine.navigate({ kind: 'chapter', value: 2 });
++  expect(rendition.goToChapterIndex).toHaveBeenCalledWith(1);
++  await engine.navigate({ kind: 'percentage', value: 25 });
++  expect(rendition.goToPercentage).toHaveBeenCalledWith(.25);
++  await expect(engine.navigate({ kind: 'chapter', value: 4 })).rejects.toThrow('章节');
++  expect(save).toHaveBeenCalledTimes(2);
++  rendition.next.mockRejectedValueOnce(new Error('navigation failed'));
++  await expect(engine.next()).rejects.toThrow('navigation failed');
++  expect(save).toHaveBeenCalledTimes(2);
++  await engine.next(); expect(save).toHaveBeenCalledTimes(3);
++});
++it('uses native PDF page navigation and suppresses concurrent commands without wedging after failure', async () => {
++  let finish: any;
++  const rendition = { goToPage: jest.fn(() => new Promise(resolve => { finish = resolve; })), getPosition: () => ({ page: 4 }) };
++  const engine = createReaderEngine({ rendition, nativePages: true, chapterCount: 0, save: jest.fn() });
++  const pending = engine.navigate({ kind: 'page', value: 4 });
++  await expect(engine.navigate({ kind: 'page', value: 5 })).rejects.toThrow('正在');
++  finish(); await pending;
++  expect(rendition.goToPage).toHaveBeenCalledTimes(1);
++});
++it('unsubscribes only its own callbacks, is idempotent and can reopen without duplicating listeners', () => {
++  const other = jest.fn(), callback = jest.fn();
++  const rendition: any = { callbacks: { base: { rendered: [other] } }, on: (name: string, fn: any) => rendition.callbacks.base[name].push(fn) };
++  const close = subscribeRendition(rendition, ['rendered'], callback);
++  rendition.callbacks.base.rendered.forEach((fn: any) => fn());
++  expect(callback).toHaveBeenCalledTimes(1);
++  close(); close(); expect(rendition.callbacks.base.rendered).toEqual([other]);
++  const reopen = subscribeRendition(rendition, ['rendered'], callback);
++  expect(rendition.callbacks.base.rendered).toHaveLength(2); reopen();
++});
+diff --git a/src/reader-ui/adapters/readerEngine.ts b/src/reader-ui/adapters/readerEngine.ts
+new file mode 100644
+index 0000000..b25b362
+--- /dev/null
++++ b/src/reader-ui/adapters/readerEngine.ts
+@@ -0,0 +1,46 @@
++import {jumpToReaderPage} from '../../utils/reader/bookPageProgress';
++export type ReaderLocationTarget = {kind: 'page' | 'chapter' | 'percentage'; value: number};
++/** UI boundary only: all document navigation remains in the current rendition. */
++export function createReaderEngine({rendition, nativePages, chapterCount, save}: {rendition: any; nativePages: boolean; chapterCount: number; save: (position: any) => void}) {
++  let busy = false;
++  const run = async (command: () => unknown) => {
++    if (busy) throw new Error('正在定位，请稍候');
++    if (!rendition) throw new Error('正文尚未准备好');
++    busy = true;
++    try { await command(); save(rendition.getPosition()); }
++    finally { busy = false; }
++  };
++  return {
++    getLocation: () => rendition?.getPosition?.(),
++    next: () => run(() => rendition.next()),
++    previous: () => run(() => rendition.prev()),
++    navigate: ({kind, value}: ReaderLocationTarget) => run(() => {
++      if (!Number.isFinite(value)) throw new Error('请输入有效位置');
++      if (kind === 'percentage') {
++        if (value < 0 || value > 100) throw new Error('阅读进度应在 0–100 之间');
++        return rendition.goToPercentage(value / 100);
++      }
++      if (!Number.isInteger(value) || value < 1) throw new Error('页码与章节必须是正整数');
++      if (kind === 'chapter') {
++        if (value > chapterCount) throw new Error(`章节应在 1–${chapterCount} 之间`);
++        return rendition.goToChapterIndex(value - 1);
++      }
++      return jumpToReaderPage(rendition, value, nativePages);
++    }),
++  };
++}
++/** Current Kookit exposes callbacks.base; never clear callbacks owned by another consumer. */
++export function subscribeRendition(rendition: any, names: string[], callback: (...args: any[]) => void) {
++  let closed = false;
++  names.forEach(name => rendition.on(name, callback));
++  return () => {
++    if (closed) return;
++    closed = true;
++    names.forEach(name => {
++      const callbacks = rendition.callbacks?.base?.[name];
++      if (!Array.isArray(callbacks)) return;
++      const index = callbacks.indexOf(callback);
++      if (index >= 0) callbacks.splice(index, 1);
++    });
++  };
++}
+diff --git a/src/reader-ui/primitives/ReaderIcon.tsx b/src/reader-ui/primitives/ReaderIcon.tsx
+index 3b660d5..2a4dcce 100644
+--- a/src/reader-ui/primitives/ReaderIcon.tsx
++++ b/src/reader-ui/primitives/ReaderIcon.tsx
+@@ -1,5 +1,13 @@
+ import React from 'react';
+ const paths: Record<string, React.ReactNode> = {
++  fullscreen: <path d="M8 3H3v5 M16 3h5v5 M21 16v5h-5 M8 21H3v-5"/>,
++  previous: <path d="m14 5-7 7 7 7" />,
++  next: <path d="m10 5 7 7-7 7" />,
++  sun: <><circle cx="12" cy="12" r="4"/><path d="M12 2v2 M12 20v2 M2 12h2 M20 12h2 M5 5l1.5 1.5 M17.5 17.5 19 19 M5 19l1.5-1.5 M17.5 6.5 19 5"/></>,
++  moon: <path d="M21 13a9 9 0 0 1-10-10 9 9 0 1 0 10 10Z"/>,
++  type: <path d="M3 5h18 M12 5v16 M8 21h8"/>,
++  spark: <path d="m12 3 2.5 6.5L21 12l-6.5 2.5L12 21l-2.5-6.5L3 12l6.5-2.5Z"/>,
++  headphones: <><path d="M3 14v-3a9 9 0 0 1 18 0v3"/><rect x="3" y="12" width="4" height="9" rx="2"/><rect x="17" y="12" width="4" height="9" rx="2"/></>,
+   library: <><rect x="4" y="3" width="16" height="6" rx="1.5" /><rect x="4" y="15" width="16" height="6" rx="1.5" /><path d="M4 12h16" /></>,
+   recent: <><circle cx="12" cy="12" r="9" /><path d="M12 6v6l4 2" /></>,
+   heart: <path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21l8.8-8.6a5.5 5.5 0 0 0 0-7.8Z" />,
+diff --git a/src/reader-ui/reader/ProgressPanel.test.tsx b/src/reader-ui/reader/ProgressPanel.test.tsx
+new file mode 100644
+index 0000000..a163c0f
+--- /dev/null
++++ b/src/reader-ui/reader/ProgressPanel.test.tsx
+@@ -0,0 +1,22 @@
++import React, {act} from 'react';
++import {createRoot} from 'react-dom/client';
++import {Simulate} from 'react-dom/test-utils';
++import {ProgressPanel} from './ProgressPanel';
++declare const it: any, expect: any, jest: any;
++(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
++jest.mock('../primitives/Controls', () => ({Button: ({children,...props}: any) => <button {...props}>{children}</button>, Input: (props: any) => <input {...props}/>, Field: ({label,children}: any) => <label>{label}{children}</label>, Message: ({children}: any) => <p role="alert">{children}</p>}));
++jest.mock('@flowstack-ui/brick', () => ({Slider:{Root:({children}:any)=><div>{children}</div>,Track:({children}:any)=><div>{children}</div>,Range:()=>null,Thumb:()=>null}}));
++it('requires explicit jump, validates input and retains failed target for retry', async () => {
++  const el = document.createElement('div'); document.body.append(el); const root = createRoot(el), jump = jest.fn().mockRejectedValueOnce(new Error('定位失败')).mockResolvedValue(undefined);
++  await act(async()=>root.render(<ProgressPanel percentage={20} chapter={1} chapterCount={3} currentPage={2} totalPage={9} pageReady onNavigate={jump}/>));
++  const input = el.querySelector('input[aria-label="跳转到页码"]') as HTMLInputElement;
++  await act(async()=>{Simulate.change(input,{target:{value:'4'}} as any); Simulate.blur(input);});
++  expect(jump).not.toHaveBeenCalled();
++  const form = input.closest('form')!;
++  await act(async()=>Simulate.submit(form));
++  expect(el.textContent).toContain('定位失败'); expect(input.value).toBe('4');
++  await act(async()=>Simulate.submit(form)); expect(jump).toHaveBeenLastCalledWith({kind:'page',value:4});
++  await act(async()=>Simulate.change(input,{target:{value:'999'}} as any));
++  await act(async()=>Simulate.submit(form)); expect(jump).toHaveBeenCalledTimes(2); expect(el.textContent).toContain('1–9');
++  await act(async()=>root.unmount()); el.remove();
++});
+diff --git a/src/reader-ui/reader/ProgressPanel.tsx b/src/reader-ui/reader/ProgressPanel.tsx
+new file mode 100644
+index 0000000..43c32d5
+--- /dev/null
++++ b/src/reader-ui/reader/ProgressPanel.tsx
+@@ -0,0 +1,36 @@
++import React from 'react';
++import {Slider} from '@flowstack-ui/brick';
++import {Button, Field, Input, Message} from '../primitives/Controls';
++import type {ReaderLocationTarget} from '../adapters/readerEngine';
++import css from './ReaderChrome.module.css';
++export interface ReadingProgressProps {
++  percentage: number; chapter: number; chapterCount: number;
++  currentPage: number; totalPage: number; pageReady: boolean;
++  onNavigate: (target: ReaderLocationTarget) => Promise<unknown>;
++}
++function JumpForm({label, kind, current, max, onNavigate}: {label: string; kind: 'page'|'chapter'; current: number; max: number; onNavigate: ReadingProgressProps['onNavigate']}) {
++  const [target,setTarget] = React.useState(''), [busy,setBusy] = React.useState(false), [error,setError] = React.useState('');
++  const active = React.useRef(true);
++  React.useEffect(()=>{active.current=true; return ()=>{active.current=false;};},[]);
++  return <form className={css.jump} onSubmit={async event=>{
++    event.preventDefault(); if(busy) return;
++    const value=Number(target.trim());
++    if(!target.trim() || !Number.isInteger(value) || value<1 || value>max){setError(`${label}应在 1–${max} 之间`);return;}
++    setBusy(true);setError('');
++    try {await onNavigate({kind,value});if(active.current)setTarget('');}
++    catch(reason){if(active.current)setError(reason instanceof Error?reason.message:'定位失败，请重试');}
++    finally{if(active.current)setBusy(false);}
++  }}><Field label={label}><Input aria-label={`跳转到${label}`} type="text" inputMode="numeric" placeholder={String(current)} value={target} disabled={busy} onChange={event=>setTarget(event.target.value)}/></Field><span className={css.muted}>/ {max}</span><Button type="submit" disabled={busy||!max}>{busy?'定位中…':'跳转'}</Button>{error&&<div className={css.fullRow}><Message error>{error}</Message></div>}</form>;
++}
++export function ProgressPanel(props: ReadingProgressProps) {
++  const [draft,setDraft]=React.useState(props.percentage), [busy,setBusy]=React.useState(false), [error,setError]=React.useState('');
++  const active=React.useRef(true);
++  React.useEffect(()=>{active.current=true;return()=>{active.current=false;};},[]);
++  React.useEffect(()=>{setDraft(props.percentage);},[props.percentage]);
++  return <div className={css.progressContent}><div className={css.progressSummary}><strong>{Math.round(props.percentage)}%</strong><span className={css.muted}>{props.pageReady?`第 ${props.currentPage} / ${props.totalPage} 页`:`第 ${props.chapter} / ${props.chapterCount} 章`}</span></div><Field label="阅读进度"><Slider.Root value={[draft]} min={0} max={100} step={1} disabled={busy} onValueChange={values=>setDraft(values[0])} onValueCommit={async values=>{
++    setBusy(true);setError('');
++    try{await props.onNavigate({kind:'percentage',value:values[0]});}
++    catch(reason){if(active.current){setError(reason instanceof Error?reason.message:'定位失败，请重试');setDraft(props.percentage);}}
++    finally{if(active.current)setBusy(false);}
++  }}><Slider.Track><Slider.Range/></Slider.Track><Slider.Thumb index={0} aria-label="阅读进度"/></Slider.Root></Field>{error&&<Message error>{error}</Message>}{props.pageReady?<JumpForm label="页码" kind="page" current={props.currentPage} max={props.totalPage} onNavigate={props.onNavigate}/>:<Message>页码计算中，可先按章节或进度定位。</Message>}{props.chapterCount>0&&<JumpForm label="章节" kind="chapter" current={props.chapter} max={props.chapterCount} onNavigate={props.onNavigate}/>}</div>;
++}
+diff --git a/src/reader-ui/reader/ProgressWorkspace.test.tsx b/src/reader-ui/reader/ProgressWorkspace.test.tsx
+new file mode 100644
+index 0000000..9378ac2
+--- /dev/null
++++ b/src/reader-ui/reader/ProgressWorkspace.test.tsx
+@@ -0,0 +1,29 @@
++import React,{act} from 'react';
++import {createRoot} from 'react-dom/client';
++import {ProgressWorkspace} from './ProgressWorkspace';
++declare const jest:any,it:any,expect:any;
++(globalThis as any).IS_REACT_ACT_ENVIRONMENT=true;
++const mockSave=jest.fn(),mockPages=jest.fn();
++jest.mock('../../assets/lib/kookit-extra-browser.min',()=>({ConfigService:{getAllListConfig:()=>[],setObjectConfig:(...args:any[])=>mockSave(...args)}}));
++jest.mock('../../utils/reader/bookPageProgress',()=>({getReaderPageProgress:(...args:any[])=>mockPages(...args),jumpToReaderPage:()=>Promise.resolve()}));
++jest.mock('../primitives/Controls',()=>({Button:({children,...props}:any)=><button {...props}>{children}</button>,Message:({children}:any)=><p>{children}</p>}));
++jest.mock('./ProgressPanel',()=>({ProgressPanel:({percentage,currentPage}:any)=><output>{percentage}% / {currentPage}</output>}));
++function fixture(key:string,percentage:number){
++ const other=()=>{},callbacks:any={base:{rendered:[other],'page-changed':[other],'book-pagination-changed':[other]}};
++ const rendition={callbacks,on:(name:string,fn:any)=>callbacks.base[name].push(fn),getPosition:()=>({percentage,chapterHref:'one',chapterTitle:'第一章'})};
++ return {props:{currentBook:{key,format:'EPUB'},htmlBook:{key,rendition,flattenChapters:[{href:'one'}]},percentage,handleCurrentChapter:jest.fn(),handleFetchPercentage:jest.fn()} as any,rendition,other};
++}
++it('ignores old book completion, keeps legitimate zero progress and removes only own subscriptions on reopen',async()=>{
++ let finish:any;mockPages.mockReset().mockImplementationOnce(()=>new Promise(resolve=>{finish=resolve;})).mockResolvedValue({isReady:true,currentPage:1,totalPage:10});
++ const a=fixture('a',.5),b=fixture('b',0),el=document.createElement('div');document.body.append(el);const root=createRoot(el);
++ await act(async()=>root.render(<ProgressWorkspace {...a.props}/>));
++ await act(async()=>root.render(<ProgressWorkspace {...b.props}/>));
++ expect(el.textContent).toBe('0% / 1');
++ await act(async()=>finish({isReady:true,currentPage:8,totalPage:10}));expect(el.textContent).toBe('0% / 1');
++ Object.values(a.rendition.callbacks.base).forEach((callbacks:any)=>expect(callbacks).toEqual([a.other]));
++ await act(async()=>root.render(<div/>));
++ Object.values(b.rendition.callbacks.base).forEach((callbacks:any)=>expect(callbacks).toEqual([b.other]));
++ await act(async()=>root.render(<ProgressWorkspace {...b.props}/>));
++ expect(b.rendition.callbacks.base['page-changed']).toHaveLength(2);
++ await act(async()=>root.unmount());el.remove();
++});
+diff --git a/src/reader-ui/reader/ProgressWorkspace.tsx b/src/reader-ui/reader/ProgressWorkspace.tsx
+new file mode 100644
+index 0000000..112136e
+--- /dev/null
++++ b/src/reader-ui/reader/ProgressWorkspace.tsx
+@@ -0,0 +1,46 @@
++import React from 'react';
++import {ConfigService} from '../../assets/lib/kookit-extra-browser.min';
++import type {ProgressPanelProps} from '../../containers/panels/progressPanel/interface';
++import {getReaderPageProgress} from '../../utils/reader/bookPageProgress';
++import {createReaderEngine, ReaderLocationTarget, subscribeRendition} from '../adapters/readerEngine';
++import {Button, Message} from '../primitives/Controls';
++import {ProgressPanel} from './ProgressPanel';
++export function ProgressWorkspace(props: ProgressPanelProps) {
++  const rendition = props.htmlBook?.key === props.currentBook.key ? props.htmlBook.rendition : null;
++  const chapterCount=props.htmlBook?.flattenChapters?.length || 0;
++  const nativePages=(props.currentBook.format==='PDF'&&!ConfigService.getAllListConfig('convertPDFBooks').includes(props.currentBook.key))||props.currentBook.format.startsWith('CB');
++  const [snapshot,setSnapshot]=React.useState({percentage:0,chapter:0,currentPage:0,totalPage:0,pageReady:false}), [error,setError]=React.useState(''), [revision,retry]=React.useReducer(n=>n+1,0);
++  const active=React.useRef(false), refreshRef=React.useRef<()=>Promise<void>>(async()=>{});
++  const propsRef=React.useRef(props);propsRef.current=props;
++  const engine=React.useMemo(()=>createReaderEngine({rendition,nativePages,chapterCount,save:position=>{
++    if(!active.current || propsRef.current.currentBook.key !== props.currentBook.key || propsRef.current.htmlBook?.rendition !== rendition) return;
++    ConfigService.setObjectConfig(props.currentBook.key,position,'recordLocation');
++    propsRef.current.handleCurrentChapter(position.chapterTitle||'');
++    propsRef.current.handleFetchPercentage(propsRef.current.currentBook);
++  }}),[rendition,nativePages,chapterCount,props.currentBook.key]);
++  React.useEffect(()=>{
++    active.current=true;
++    let disposed=false, sequence=0;
++    if(!rendition) return()=>{active.current=false;};
++    const refresh=async()=>{
++      const request=++sequence;
++      try{
++        const position=rendition.getPosition()||{}, pages=await getReaderPageProgress(rendition,nativePages);
++        if(disposed||request!==sequence)return;
++        const numeric=Number(position.percentage ?? propsRef.current.percentage ?? 0);
++        const chapter=propsRef.current.htmlBook.flattenChapters.findIndex(item=>item.href===position.chapterHref)+1;
++        setSnapshot({percentage:Number.isFinite(numeric)?Math.max(0,Math.min(100,numeric<=1?numeric*100:numeric)):0,chapter,currentPage:pages?.isReady?pages.currentPage:0,totalPage:pages?.isReady?pages.totalPage:0,pageReady:!!pages?.isReady});
++        setError('');
++      }catch(reason){if(!disposed&&request===sequence)setError(reason instanceof Error?reason.message:'无法读取进度，请重试');}
++    };
++    refreshRef.current=refresh;
++    const changed=()=>{if(disposed)return;const position=rendition.getPosition();ConfigService.setObjectConfig(props.currentBook.key,position,'recordLocation');propsRef.current.handleCurrentChapter(position.chapterTitle||'');propsRef.current.handleFetchPercentage(propsRef.current.currentBook);void refresh();};
++    const unsubscribe=subscribeRendition(rendition,['rendered','book-pagination-changed'],()=>{void refresh();});
++    const unsubscribePage=subscribeRendition(rendition,['page-changed'],changed);
++    void refresh();
++    return()=>{disposed=true;active.current=false;sequence++;unsubscribe();unsubscribePage();};
++  },[rendition,nativePages,props.currentBook.key,revision]);
++  const navigate=async(target:ReaderLocationTarget)=>{await engine.navigate(target);await refreshRef.current();};
++  if(!rendition)return <Message>正在准备阅读进度…</Message>;
++  return <>{error&&<><Message error>{error}</Message><Button onClick={retry}>重新读取进度</Button></>}<ProgressPanel key={props.currentBook.key} {...snapshot} chapterCount={chapterCount} onNavigate={navigate}/></>;
++}
+diff --git a/src/reader-ui/reader/ReaderChrome.module.css b/src/reader-ui/reader/ReaderChrome.module.css
+new file mode 100644
+index 0000000..bfb0080
+--- /dev/null
++++ b/src/reader-ui/reader/ReaderChrome.module.css
+@@ -0,0 +1,24 @@
++.progressContent { display:grid; gap:20px; min-width:0; }
++.progressSummary { display:flex; align-items:baseline; gap:16px; flex-wrap:wrap; }
++.progressSummary strong { font-size:24px; font-weight:650; }
++.muted { color:var(--ui-secondary); font-size:14px; }
++.jump { display:grid; grid-template-columns:minmax(0,1fr) auto auto; align-items:end; gap:10px; }
++.jump > span { padding-bottom:10px; }
++.fullRow { grid-column:1/-1; }
++.header { position:absolute; inset:0 0 auto; min-height:44px; padding:4px 16px; display:flex; align-items:center; gap:12px; z-index:40; background:var(--ui-canvas); color:var(--ui-text); border-bottom:1px solid var(--ui-border-subtle); box-sizing:border-box; }
++.bookTitle { flex:1; min-width:0; display:flex; align-items:baseline; gap:16px; }
++.bookTitle strong,.bookTitle span { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
++.bookTitle strong { font-size:14px; font-weight:600; }
++.bookTitle span { font-size:13px; color:var(--ui-secondary); }
++.headerActions { display:flex; gap:4px; flex-shrink:0; }
++.toolbarDock { position:absolute; bottom:8px; left:50%; transform:translateX(-50%); max-width:calc(100% - 24px); z-index:46; border:1px solid var(--ui-border-subtle); border-radius:14px; background:var(--ui-raised); color:var(--ui-text); box-shadow:var(--ui-shadow); }
++.toolbarDock[hidden] { display:none; }
++.toolbar { max-width:100%; overflow-x:auto; overscroll-behavior:contain; scrollbar-width:thin; white-space:nowrap; }
++.navigationError { position:absolute; z-index:55; bottom:80px; left:50%; transform:translateX(-50%); width:min(360px,calc(100% - 32px)); box-sizing:border-box; padding:16px; border-radius:12px; background:var(--ui-overlay); color:var(--ui-text); border:1px solid var(--ui-danger); }
++@media(max-width:759px) { .header{padding:2px 8px;gap:4px;} .bookTitle{display:block;} .bookTitle strong{display:block;} .bookTitle span{display:none;} .toolbarDock{bottom:8px;} }
++.bookmarkControl { position:relative; display:flex; }
++.bookmarkError { position:absolute; top:calc(100% + 8px); right:0; width:240px; padding:12px; border:1px solid var(--ui-danger); border-radius:8px; background:var(--ui-overlay); box-shadow:var(--ui-shadow); }
++.statistics { display:grid; grid-template-columns:1fr 1fr; gap:16px; padding:16px 0; margin:0; }
++.statistics dt { color:var(--ui-secondary); font-size:13px; }
++.statistics dd { font-size:24px; margin:8px 0 0; }
++.statistics small { font-size:13px; }
+diff --git a/src/reader-ui/reader/ReaderChrome.test.tsx b/src/reader-ui/reader/ReaderChrome.test.tsx
+new file mode 100644
+index 0000000..6253661
+--- /dev/null
++++ b/src/reader-ui/reader/ReaderChrome.test.tsx
+@@ -0,0 +1,19 @@
++import React,{act} from 'react';
++import {createRoot} from 'react-dom/client';
++import {Simulate} from 'react-dom/test-utils';
++import {ReaderChrome} from './ReaderChrome';
++declare const it:any,expect:any,jest:any;
++(globalThis as any).IS_REACT_ACT_ENVIRONMENT=true;
++const mockMode=jest.fn();
++jest.mock('../theme/AppearanceProvider',()=>({useAppearance:()=>({mode:'dark',setMode:mockMode})}));
++jest.mock('@flowstack-ui/brick',()=>({Toolbar:{Root:({children,...props}:any)=><div {...props}>{children}</div>,Button:({children,...props}:any)=><button {...props}>{children}</button>,Separator:()=>null}}));
++jest.mock('../primitives/Controls',()=>({Button:({children,variant,...props}:any)=><button {...props}>{children}</button>,Message:({children}:any)=><p role="alert">{children}</p>}));
++it('delegates panel actions, reports navigation failure and switches only app appearance',async()=>{
++ const el=document.createElement('div');document.body.append(el);const root=createRoot(el),select=jest.fn(),next=jest.fn().mockRejectedValueOnce(new Error('无法翻页'));
++ await act(async()=>root.render(<ReaderChrome title="测试书" chapter="第一章" percentage={20} active="contents" onSelect={select} onBack={()=>{}} onPrevious={async()=>{}} onNext={next} onProgress={()=>{}}/>));
++ const button=(name:string)=>Array.from(el.querySelectorAll('button')).find(b=>b.getAttribute('aria-label')===name)!;
++ await act(async()=>Simulate.click(button('下一页')));expect(el.textContent).toContain('无法翻页');
++ await act(async()=>Simulate.click(button('笔记')));expect(select.mock.calls[0][0]).toBe('notes');
++ await act(async()=>Simulate.click(button('切换到浅色模式')));expect(mockMode).toHaveBeenCalledWith('light');
++ await act(async()=>root.unmount());el.remove();
++});
+diff --git a/src/reader-ui/reader/ReaderChrome.tsx b/src/reader-ui/reader/ReaderChrome.tsx
+new file mode 100644
+index 0000000..c1efe46
+--- /dev/null
++++ b/src/reader-ui/reader/ReaderChrome.tsx
+@@ -0,0 +1,16 @@
++import React from 'react';
++import {Toolbar} from '@flowstack-ui/brick';
++import {Button, Message} from '../primitives/Controls';
++import {ReaderIcon} from '../primitives/ReaderIcon';
++import {useAppearance} from '../theme/AppearanceProvider';
++import css from './ReaderChrome.module.css';
++export type ReadingPanel = 'contents'|'ai'|'notes'|'speech'|'appearance'|'more';
++const actions: {id:ReadingPanel;label:string;icon:string}[]=[{id:'contents',label:'目录',icon:'list'},{id:'notes',label:'笔记',icon:'knowledge'},{id:'ai',label:'AI 问书',icon:'spark'},{id:'speech',label:'朗读',icon:'headphones'},{id:'appearance',label:'外观',icon:'type'},{id:'more',label:'更多',icon:'more'}];
++export function ReaderChrome({title,chapter,percentage,active,blocked=false,bookmark,onBack,onSelect,onPrevious,onNext,onProgress,progressOpen=false,speechStatus="未开始"}:{title:string;chapter:string;percentage:number;active:ReadingPanel|null;blocked?:boolean;bookmark?:React.ReactNode;onBack:()=>void;onSelect:(panel:ReadingPanel,trigger:HTMLButtonElement)=>void;onPrevious:()=>Promise<unknown>;onNext:()=>Promise<unknown>;onProgress:(trigger:HTMLButtonElement)=>void;progressOpen?:boolean;speechStatus?:string}) {
++ const {mode,setMode}=useAppearance(),[busy,setBusy]=React.useState(false),[error,setError]=React.useState('');
++ const inFlight=React.useRef(false),mounted=React.useRef(true);
++ React.useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;};},[]);
++ const turn=async(command:()=>Promise<unknown>)=>{if(inFlight.current)return;inFlight.current=true;setBusy(true);setError('');try{await command();}catch(reason){if(mounted.current)setError(reason instanceof Error?reason.message:'翻页失败，请重试');}finally{inFlight.current=false;if(mounted.current)setBusy(false);}};
++ const percent=Math.max(0,Math.min(100,Math.round(percentage*100)))||0;
++ return <><header className={css.header}><Button variant="ghost" aria-label="回到书库" disabled={blocked} onClick={onBack}><ReaderIcon name="library"/></Button><div className={css.bookTitle}><strong title={title}>{title}</strong>{chapter&&<span aria-label="当前章节" title={chapter}>{chapter}</span>}</div><div className={css.headerActions}>{bookmark}<Button variant="ghost" aria-label={mode==='dark'?'切换到浅色模式':'切换到深色模式'} disabled={blocked} onClick={()=>setMode(mode==='dark'?'light':'dark')}><ReaderIcon name={mode==='dark'?'sun':'moon'}/></Button></div></header><div className={css.toolbarDock} hidden={blocked}><Toolbar.Root aria-label="阅读工具栏" className={css.toolbar}><Toolbar.Button aria-label="上一页" disabled={busy} onClick={()=>{void turn(onPrevious);}}><ReaderIcon name="previous"/></Toolbar.Button><Toolbar.Button aria-label={`阅读进度 ${percent}%`} aria-expanded={progressOpen} onClick={event=>onProgress(event.currentTarget as HTMLButtonElement)}>{percent}%</Toolbar.Button><Toolbar.Button aria-label="下一页" disabled={busy} onClick={()=>{void turn(onNext);}}><ReaderIcon name="next"/></Toolbar.Button><Toolbar.Separator/>{actions.map(action=><Toolbar.Button key={action.id} title={action.id==='speech'?`朗读 · ${speechStatus}`:action.label} aria-label={action.label} aria-expanded={active===action.id} onClick={event=>onSelect(action.id,event.currentTarget as HTMLButtonElement)}><ReaderIcon name={action.icon}/><span>{action.label}</span></Toolbar.Button>)}</Toolbar.Root></div>{error&&<div className={css.navigationError}><Message error>{error}</Message><Button onClick={()=>setError('')}>关闭提示</Button></div>}</>;
++}
+diff --git a/src/reader-ui/reader/ReaderOperations.tsx b/src/reader-ui/reader/ReaderOperations.tsx
+new file mode 100644
+index 0000000..5c5121d
+--- /dev/null
++++ b/src/reader-ui/reader/ReaderOperations.tsx
+@@ -0,0 +1,16 @@
++import React from 'react';
++import {Button,Message} from '../primitives/Controls';
++import {ReaderIcon} from '../primitives/ReaderIcon';
++import css from './ReaderChrome.module.css';
++export function BookmarkControl({checked,busy,disabled,onClick,error}:{checked:boolean;busy?:boolean;disabled?:boolean;onClick:()=>void;error?:string}) {
++ const label=checked?'取消书签':'添加书签';
++ return <div className={css.bookmarkControl}><Button variant="ghost" aria-label={label} title={label} aria-pressed={checked} disabled={busy||disabled} onClick={onClick}><svg width="20" height="24" viewBox="0 0 22 28" aria-hidden="true"><path d="M4 2h14v23l-7-5-7 5Z" fill={checked?'currentColor':'none'} stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round"/></svg></Button>{error&&<div className={css.bookmarkError}><Message error>{error}</Message></div>}</div>;
++}
++export function FullscreenControl({active,onClick,error}:{active:boolean;onClick:()=>void;error?:string}){
++ const label=active?'退出全屏':'全屏';
++ return <><Button aria-label={label} aria-pressed={active} onClick={onClick}><ReaderIcon name="fullscreen"/>{label}</Button>{error&&<Message error>{error}</Message>}</>;
++}
++export function ReadingStatistics({currentSeconds,remainingSeconds}:{currentSeconds:number;remainingSeconds:number}){
++ const remaining=Math.ceil(remainingSeconds/60);
++ return <dl aria-label="阅读统计" className={css.statistics}><div><dt>本次阅读</dt><dd>{Math.max(0,Math.floor(currentSeconds/60))}<small> 分钟</small></dd></div><div><dt>预计剩余</dt><dd>{remaining>0?remaining:'—'}{remaining>0&&<small> 分钟</small>}</dd></div></dl>;
++}
+-- 
+2.50.1 (Apple Git-155)
+

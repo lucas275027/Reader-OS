@@ -1,0 +1,64 @@
+From b805b8f2cee550483dcd68814f9711b0a5327f55 Mon Sep 17 00:00:00 2001
+From: lucas275027 <lucas.yelei@icloud.com>
+Date: Wed, 21 Oct 2026 08:11:20 +0800
+Subject: [PATCH] Retain contents keyboard active item when pointer leaves
+
+---
+ src/reader-ui/reader/ContentsPanel.test.tsx | 9 +++++----
+ src/reader-ui/reader/ContentsPanel.tsx      | 2 +-
+ 2 files changed, 6 insertions(+), 5 deletions(-)
+
+diff --git a/src/reader-ui/reader/ContentsPanel.test.tsx b/src/reader-ui/reader/ContentsPanel.test.tsx
+index 2583e3e..8ea0475 100644
+--- a/src/reader-ui/reader/ContentsPanel.test.tsx
++++ b/src/reader-ui/reader/ContentsPanel.test.tsx
+@@ -3,14 +3,14 @@ import {createRoot} from 'react-dom/client';
+ import {Simulate} from 'react-dom/test-utils';
+ import {ContentsPanel} from './ContentsPanel';
+ declare const jest:any, it:any, expect:any;
+-const mockReveal=jest.fn();
++const mockReveal=jest.fn(),mockLeave=jest.fn();
+ jest.mock('@flowstack-ui/brick',()=>{
+  const React=require('react'),Selection=React.createContext(()=>{});
+  return {Tree:{
+   Root:React.forwardRef(({children,onValueChange,onFocus,onPointerDownCapture,value}:any,ref:any)=><Selection.Provider value={onValueChange}><div role="tree" tabIndex={0} ref={ref} onPointerDownCapture={onPointerDownCapture} onFocus={event=>{onFocus?.(event);if(!event.defaultPrevented)mockReveal(value);}}>{children}</div></Selection.Provider>),
+-  Item:({children,value,onPointerMove,'aria-current':current}:any)=>{
++  Item:({children,value,onPointerMove,onPointerLeave,'aria-current':current}:any)=>{
+    const select=React.useContext(Selection);
+-   return <div role="treeitem" aria-current={current} onPointerMove={event=>{onPointerMove?.(event);if(!event.defaultPrevented)mockReveal(value);}} onClick={()=>select(value)}>{children}</div>;
++   return <div role="treeitem" aria-current={current} onPointerMove={event=>{onPointerMove?.(event);if(!event.defaultPrevented)mockReveal(value);}} onPointerLeave={event=>{onPointerLeave?.(event);if(!event.defaultPrevented)mockLeave(value);}} onClick={()=>select(value)}>{children}</div>;
+   },
+   ItemContent:({children}:any)=><div data-slot="tree-item-content">{children}</div>,ItemText:({children}:any)=><span>{children}</span>,Indicator:()=>null,Group:({children}:any)=><div>{children}</div>
+  }};
+@@ -19,7 +19,7 @@ jest.mock('../primitives/Controls',()=>({Button:({children}:any)=><button>{child
+ jest.mock('./NavigationSearchSlot',()=>({NavigationSearchField:()=>null}));
+ it('keeps pointer movement from triggering tree scroll reveal while clicks still jump',async()=>{
+  (globalThis as any).IS_REACT_ACT_ENVIRONMENT=true;
+- mockReveal.mockClear();
++ mockReveal.mockClear();mockLeave.mockClear();
+  const host=document.createElement('div'),root=createRoot(host),jump=jest.fn(async()=>{});
+  const node={id:'chapter-1',label:'Chapter 1',href:'one.xhtml',index:1,ancestors:[],children:[]};
+  try {
+@@ -29,6 +29,7 @@ it('keeps pointer movement from triggering tree scroll reveal while clicks still
+   expect(mockReveal).not.toHaveBeenCalled();
+   await act(async()=>Simulate.click(row));
+   expect(jump).toHaveBeenCalledWith(node);
++  act(()=>Simulate.pointerLeave(row));expect(mockLeave).not.toHaveBeenCalled();
+  } finally {act(()=>root.unmount());}
+ });
+ it('reveals the current row once on open, updates its highlight without pulling back, and reveals again on reopen',async()=>{
+diff --git a/src/reader-ui/reader/ContentsPanel.tsx b/src/reader-ui/reader/ContentsPanel.tsx
+index 97df0a1..b3ed0a8 100644
+--- a/src/reader-ui/reader/ContentsPanel.tsx
++++ b/src/reader-ui/reader/ContentsPanel.tsx
+@@ -34,6 +34,6 @@ export function ContentsPanel({nodes,current,expanded,onExpandedChange,onJump}:{
+   finally{pending.current=false;if(mounted.current)setBusy(false);}
+  };
+  // Pointer hover must not invoke Tree scroll-reveal; clicks and keyboard retain its focus/navigation behavior.
+- const renderNode=(node:ContentsNode):React.ReactNode=><Tree.Item key={node.id} value={node.id} label={node.label} onPointerMove={event=>event.preventDefault()} expandable={!keyword&&!!node.children.length} aria-current={current===node.id?'location':undefined}><Tree.ItemContent><Tree.Indicator/><Tree.ItemText title={node.label}>{node.label}</Tree.ItemText></Tree.ItemContent>{!keyword&&!!node.children.length&&<Tree.Group>{node.children.map(renderNode)}</Tree.Group>}</Tree.Item>;
++ const renderNode=(node:ContentsNode):React.ReactNode=><Tree.Item key={node.id} value={node.id} label={node.label} onPointerMove={event=>event.preventDefault()} onPointerLeave={event=>event.preventDefault()} expandable={!keyword&&!!node.children.length} aria-current={current===node.id?'location':undefined}><Tree.ItemContent><Tree.Indicator/><Tree.ItemText title={node.label}>{node.label}</Tree.ItemText></Tree.ItemContent>{!keyword&&!!node.children.length&&<Tree.Group>{node.children.map(renderNode)}</Tree.Group>}</Tree.Item>;
+  return <section ref={contentsRef} className={css.contents} aria-label="章节浏览" onWheelCapture={keepManualPosition} onTouchMoveCapture={keepManualPosition} onPointerDownCapture={keepManualPosition}><NavigationSearchField><Input size="md" type="search" aria-label="搜索章节标题" placeholder="搜索章节标题" value={query} onChange={e=>setQuery(e.target.value)}/></NavigationSearchField><div className={css.actions}><span>{keyword?`找到 ${results.length} 个章节`:`共 ${flat.length} 个章节`}</span>{!keyword&&<div className={css.expandActions}><Button size="xs" variant="ghost" tone="neutral" onClick={()=>onExpandedChange(flat.filter(n=>n.children.length).map(n=>n.id))}>展开全部</Button><Button size="xs" variant="ghost" tone="neutral" onClick={()=>onExpandedChange([])}>收起全部</Button></div>}</div>{busy&&<Message>正在定位章节…</Message>}{error&&<Message error>{error}</Message>}{!results.length?<Message>{keyword?'没有匹配的章节':'本书暂无目录'}</Message>:<Tree.Root ref={treeRef} onPointerDownCapture={focusFromPointer} onFocus={event=>{if(pointerFocus.current)event.preventDefault();}} aria-label={keyword?'章节搜索结果':'章节目录'} value={current || null} onValueChange={value=>{void jump(value);}} expandedValue={keyword?[]:expanded} onExpandedValueChange={onExpandedChange} variant="plain" size="md">{results.map(renderNode)}</Tree.Root>}</section>;
+ }
+-- 
+2.50.1 (Apple Git-155)
+

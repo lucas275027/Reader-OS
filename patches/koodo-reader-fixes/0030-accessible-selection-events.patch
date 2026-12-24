@@ -1,0 +1,174 @@
+From 6c20520a7baf059fe5fa479edb8f0887632cd6b1 Mon Sep 17 00:00:00 2001
+From: lucas275027 <lucas.yelei@icloud.com>
+Date: Fri, 16 Oct 2026 10:48:30 +0800
+Subject: [PATCH] feat: adapt mouse and keyboard selections to the controlled
+ annotation UI
+
+---
+ src/components/popups/popupNote/component.tsx    |  3 ++-
+ src/containers/viewer/component.tsx              | 14 +++++++++-----
+ .../adapters/annotationHighlight.test.ts         |  3 +++
+ src/reader-ui/adapters/annotationHighlight.ts    |  5 +++++
+ src/reader-ui/adapters/selectionEvents.test.ts   |  5 +++++
+ src/reader-ui/adapters/selectionEvents.ts        | 16 ++++++++++++++++
+ src/reader-ui/annotations/AnnotationEditor.tsx   |  2 +-
+ 7 files changed, 41 insertions(+), 7 deletions(-)
+ create mode 100644 src/reader-ui/adapters/annotationHighlight.test.ts
+ create mode 100644 src/reader-ui/adapters/annotationHighlight.ts
+ create mode 100644 src/reader-ui/adapters/selectionEvents.test.ts
+ create mode 100644 src/reader-ui/adapters/selectionEvents.ts
+
+diff --git a/src/components/popups/popupNote/component.tsx b/src/components/popups/popupNote/component.tsx
+index ba99151..0ea1e43 100644
+--- a/src/components/popups/popupNote/component.tsx
++++ b/src/components/popups/popupNote/component.tsx
+@@ -5,6 +5,7 @@ import { getIframeDoc } from '../../../utils/reader/docUtil';
+ import { postAnnotationUpsert, postAnnotationDelete } from '../../../utils/reader/readerCenterAnnotationBridge';
+ import { requestTagSuggestions, normalizeTagSuggestionResult } from '../../../utils/reader/readerCenterTagSuggestions';
+ import { createAnnotationCommands, loadAnnotationSource, AnnotationDraft } from '../../../reader-ui/adapters/annotationCommands';
++import {normalizeAnnotationHighlight} from '../../../reader-ui/adapters/annotationHighlight';
+ import { captureSelectionSnapshot } from '../../../reader-ui/adapters/selectionSnapshot';
+ import { AnnotationEditor } from '../../../reader-ui/annotations/AnnotationEditor';
+ import { Dialog } from '../../../reader-ui/overlays/Dialog';
+@@ -120,5 +121,5 @@ export default function PopupNote(props: PopupNoteProps) {
+   }), value.tags)} styles={KookitConfig.HighlightStyleTypes.map(item => ({
+     value: item.value,
+     label: styleNames[item.value] || props.t((item as any).label || (item as any).name || item.value)
+-  }))} colors={KookitConfig.HighlightPresetColors} parseColor={value => highlightUtil.getHighlightValue(value)} formatColor={value => highlightUtil.formatHighlightValue(value)} />;
++  }))} colors={KookitConfig.HighlightPresetColors} parseColor={value => normalizeAnnotationHighlight(value,highlightUtil.getHighlightValue(value),KookitConfig.HighlightStyleTypes.map(item=>item.value),KookitConfig.HighlightPresetColors.background[0])} formatColor={value => highlightUtil.formatHighlightValue(value)} />;
+ }
+diff --git a/src/containers/viewer/component.tsx b/src/containers/viewer/component.tsx
+index 24ab8af..948b2cd 100644
+--- a/src/containers/viewer/component.tsx
++++ b/src/containers/viewer/component.tsx
+@@ -1,3 +1,4 @@
++import {subscribeSelectionEvents} from "../../reader-ui/adapters/selectionEvents";
+ import React from "react";
+ import { READER_CENTER_PRODUCT } from "../../constants/readerCenterProduct";
+ import { ViewerProps, ViewerState } from "./interface";
+@@ -43,6 +44,7 @@ class Viewer extends React.Component<ViewerProps, ViewerState> {
+   private resizeHandler: (() => void) | null = null;
+   private resizeTimer: ReturnType<typeof setTimeout> | null = null;
+   private renderGate = createReaderRenderGate();
++  private selectionEventCleanups: Array<() => void> = [];
+   lock: boolean;
+   constructor(props: ViewerProps) {
+     super(props);
+@@ -113,6 +115,8 @@ class Viewer extends React.Component<ViewerProps, ViewerState> {
+     window.addEventListener("resize", this.resizeHandler);
+   }
+   componentWillUnmount() {
++    this.selectionEventCleanups.forEach(cleanup => cleanup());
++    this.selectionEventCleanups = [];
+     if (this.resizeHandler) {
+       window.removeEventListener("resize", this.resizeHandler);
+       this.resizeHandler = null;
+@@ -558,6 +562,8 @@ class Viewer extends React.Component<ViewerProps, ViewerState> {
+     );
+   };
+   handleBindGesture = () => {
++    this.selectionEventCleanups.forEach(cleanup => cleanup());
++    this.selectionEventCleanups = [];
+     let docs = getIframeDoc(
+       this.props.currentBook.format,
+       this.props.currentBook.key
+@@ -571,27 +577,25 @@ class Viewer extends React.Component<ViewerProps, ViewerState> {
+         doc,
+         this.props.handleReadingSurfacePointerDown
+       );
+-      doc.addEventListener("pointerup", (event) => {
++      this.selectionEventCleanups.push(subscribeSelectionEvents(doc, (event, selection) => {
+         if (
+           this.props.currentBook.format === "PDF" &&
+           !ConfigService.getAllListConfig("convertPDFBooks").includes(
+             this.props.currentBook.key
+           )
+         ) {
+-          let ownerDoc = (event.target as HTMLElement).ownerDocument;
++          let ownerDoc = (event.target as HTMLElement)?.ownerDocument || doc;
+           let targetIframe = ownerDoc?.defaultView?.frameElement;
+           let id = targetIframe?.getAttribute("id") || "";
+           let chapterDocIndex = id ? parseInt(id.split("-").reverse()[0]) : 0;
+           this.setState({ chapterDocIndex });
+         }
+ 
+-        let selection = doc!.getSelection();
+-        if (!selection || selection.rangeCount === 0 || selection.isCollapsed) return;
+ 
+         this.props.handleNoteKey("");
+         var rect = selection.getRangeAt(0).getBoundingClientRect();
+         this.setState({ rect });
+-      });
++      }, () => !this.props.isOpenMenu || this.props.menuMode === "menu"));
+       doc.addEventListener("contextmenu", (event) => {
+         // Reader Center uses pointer selection for the contextual toolbar.
+         // Right click must never be a second, competing way to open it.
+diff --git a/src/reader-ui/adapters/annotationHighlight.test.ts b/src/reader-ui/adapters/annotationHighlight.test.ts
+new file mode 100644
+index 0000000..9bd3a64
+--- /dev/null
++++ b/src/reader-ui/adapters/annotationHighlight.test.ts
+@@ -0,0 +1,3 @@
++import {normalizeAnnotationHighlight} from './annotationHighlight';
++declare const it:any,expect:any;
++it('retains a valid serialized style and normalizes legacy bare custom hex for display',()=>{expect(normalizeAnnotationHighlight('#f6c9c4',{styleType:'#f6c9c4',color:undefined},['background','underline'],'#FEF3CD')).toEqual({styleType:'background',color:'#f6c9c4'});expect(normalizeAnnotationHighlight('underline-#123456',{styleType:'underline',color:'#123456'},['background','underline'],'#FEF3CD')).toEqual({styleType:'underline',color:'#123456'})});
+diff --git a/src/reader-ui/adapters/annotationHighlight.ts b/src/reader-ui/adapters/annotationHighlight.ts
+new file mode 100644
+index 0000000..9fa0728
+--- /dev/null
++++ b/src/reader-ui/adapters/annotationHighlight.ts
+@@ -0,0 +1,5 @@
++/** Normalize only the editing display; untouched legacy records keep their stored color. */
++export function normalizeAnnotationHighlight(stored:string,parsed:{styleType:string;color?:string},styles:string[],fallback:string){
++ if(styles.includes(parsed.styleType)&&parsed.color)return {styleType:parsed.styleType,color:parsed.color};
++ return {styleType:styles.includes('background')?'background':styles[0],color:/^#[0-9a-f]{3,8}$/i.test(stored)?stored:fallback};
++}
+diff --git a/src/reader-ui/adapters/selectionEvents.test.ts b/src/reader-ui/adapters/selectionEvents.test.ts
+new file mode 100644
+index 0000000..89bfc6e
+--- /dev/null
++++ b/src/reader-ui/adapters/selectionEvents.test.ts
+@@ -0,0 +1,5 @@
++import {subscribeSelectionEvents} from './selectionEvents';
++declare const it:any,expect:any,jest:any;
++it('supports mouse and keyboard selection and releases every listener on unmount',()=>{const doc=document.implementation.createHTMLDocument('reader');const selection:any={rangeCount:1,isCollapsed:false};doc.getSelection=()=>selection;const listener=jest.fn();const stop=subscribeSelectionEvents(doc,listener);doc.dispatchEvent(new MouseEvent('mouseup'));doc.dispatchEvent(new KeyboardEvent('keyup',{key:'Shift'}));expect(listener).toHaveBeenCalledTimes(2);stop();doc.dispatchEvent(new MouseEvent('mouseup'));expect(listener).toHaveBeenCalledTimes(2)});
++it('does not double-open for the pointerup followed by mouseup browser sequence',()=>{const doc=document.implementation.createHTMLDocument('reader');doc.getSelection=()=>({rangeCount:1,isCollapsed:false} as any);const listener=jest.fn();const stop=subscribeSelectionEvents(doc,listener);doc.dispatchEvent(new Event('pointerup'));doc.dispatchEvent(new MouseEvent('mouseup'));expect(listener).toHaveBeenCalledTimes(1);stop()});
++it('does not reopen the toolbar over an active editor or a collapsed selection',()=>{const doc=document.implementation.createHTMLDocument('reader');doc.getSelection=()=>({rangeCount:1,isCollapsed:true} as any);const listener=jest.fn();const stop=subscribeSelectionEvents(doc,listener,()=>false);doc.dispatchEvent(new MouseEvent('mouseup'));expect(listener).not.toHaveBeenCalled();stop()});
+diff --git a/src/reader-ui/adapters/selectionEvents.ts b/src/reader-ui/adapters/selectionEvents.ts
+new file mode 100644
+index 0000000..7cda22d
+--- /dev/null
++++ b/src/reader-ui/adapters/selectionEvents.ts
+@@ -0,0 +1,16 @@
++/** UI event adaptation only. Selection/range computation remains in the rendition. */
++export function subscribeSelectionEvents(doc:Document,listener:(event:Event,selection:Selection)=>void,canHandle:()=>boolean=()=>true):()=>void {
++ let lastPointerUp=-Infinity;
++ const handle=(event:Event)=>{
++  if(!canHandle())return;
++  if(event.type==='keyup'){const key=event as KeyboardEvent;if(!['Shift','ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(key.key)&&!(key.key.toLowerCase()==='a'&&(key.metaKey||key.ctrlKey)))return}
++  if(event.type==='pointerup')lastPointerUp=Date.now();
++  if(event.type==='mouseup'&&Date.now()-lastPointerUp<80)return;
++  const target=event.target as HTMLElement|null;
++  if(target?.closest?.('input,textarea,[contenteditable="true"]'))return;
++  const selection=doc.getSelection();
++  if(selection&&selection.rangeCount>0&&!selection.isCollapsed)listener(event,selection);
++ };
++ for(const name of ['pointerup','mouseup','keyup'])doc.addEventListener(name,handle);
++ return ()=>{for(const name of ['pointerup','mouseup','keyup'])doc.removeEventListener(name,handle)};
++}
+diff --git a/src/reader-ui/annotations/AnnotationEditor.tsx b/src/reader-ui/annotations/AnnotationEditor.tsx
+index 67f93bf..00e6fa0 100644
+--- a/src/reader-ui/annotations/AnnotationEditor.tsx
++++ b/src/reader-ui/annotations/AnnotationEditor.tsx
+@@ -159,7 +159,7 @@ export function AnnotationEditor(props: Props) {
+               color: props.colors[value]?.[0] || highlight.color
+             })
+           }))} options={props.styles} /></Field>
+- <div className={css.row} aria-label="划线颜色">{(props.colors[highlight.styleType] || []).map((color, index) => <Button key={color} aria-label={`划线颜色 ${index + 1} ${color}`} aria-pressed={highlight.color === color} onClick={() => setDraft(d => ({
++ <div className={css.row} aria-label="划线颜色">{Array.from(new Set([highlight.color, ...(props.colors[highlight.styleType] || [])])).map((color, index) => <Button key={color} aria-label={`划线颜色 ${index + 1} ${color}`} aria-pressed={highlight.color === color} onClick={() => setDraft(d => ({
+             ...d,
+             color: props.formatColor({
+               styleType: highlight.styleType,
+-- 
+2.50.1 (Apple Git-155)
+

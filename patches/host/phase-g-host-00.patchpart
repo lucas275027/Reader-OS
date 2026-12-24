@@ -1,0 +1,75 @@
+diff --git a/src/main.ts b/src/main.ts
+index d2cf571..03a99aa 100644
+--- a/src/main.ts
++++ b/src/main.ts
+@@ -48,6 +48,13 @@ import {
+   loadDoubaoTtsSettings,
+   type DoubaoTtsSettings,
+ } from "./tts/DoubaoTtsSettings";
++import { askReaderAssistant } from "./ai/AiReaderService";
++import {
++  AiReaderCredentialStore,
++  DEFAULT_AI_READER_SETTINGS,
++  loadAiReaderSettings,
++  type AiReaderSettings,
++} from "./ai/AiReaderSettings";
+ import { suggestAnnotationTags } from "./ai/AiTagSuggester";
+ import {
+   AiTagCredentialStore,
+@@ -77,6 +84,8 @@ export default class ReaderCenterPlugin extends Plugin {
+   private ttsAudioCache: TtsAudioCache | null = null;
+   private aiTagSettings: AiTagSettings = { ...DEFAULT_AI_TAG_SETTINGS };
+   private aiTagCredentials: AiTagCredentialStore | null = null;
++  private aiReaderSettings: AiReaderSettings = { ...DEFAULT_AI_READER_SETTINGS };
++  private aiReaderCredentials: AiReaderCredentialStore | null = null;
+   private aiTagRegistry: KnowledgeTagRegistry = loadKnowledgeTagRegistry(null);
+   private doubaoTtsProvider: TtsProvider | null = null;
+   private ttsProvider: TtsProvider | null = null;
+@@ -92,6 +101,7 @@ export default class ReaderCenterPlugin extends Plugin {
+     this.weReadSettings = loadWeReadSettings(this.pluginData);
+     this.doubaoTtsSettings = loadDoubaoTtsSettings(this.pluginData);
+     this.aiTagSettings = loadAiTagSettings(this.pluginData);
++    this.aiReaderSettings = loadAiReaderSettings(this.pluginData);
+     this.aiTagRegistry = loadKnowledgeTagRegistry(this.pluginData);
+     if (!("aiTagRegistry" in this.pluginData)) {
+       this.pluginData = {
+@@ -118,6 +128,7 @@ export default class ReaderCenterPlugin extends Plugin {
+     }
+     this.doubaoTtsCredentials = new DoubaoTtsCredentialStore(this.app.secretStorage);
+     this.aiTagCredentials = new AiTagCredentialStore(this.app.secretStorage);
++    this.aiReaderCredentials = new AiReaderCredentialStore(this.app.secretStorage);
+     this.weReadCredentials = new WeReadCredentialStore(this.app.secretStorage);
+     this.weReadClient = new WeReadOfficialClient({
+       getApiKey: () => this.weReadCredentials?.getApiKey() ?? null,
+@@ -235,6 +246,18 @@ export default class ReaderCenterPlugin extends Plugin {
+               compatibilityMode: this.aiTagSettings.compatibilityMode,
+             });
+           },
++          async (request) => {
++            if (!this.aiReaderSettings.model.trim()) {
++              throw new Error("请到 Obsidian 设置 → Reader Center → AI问书 · 阅读助手完成配置");
++            }
++            return askReaderAssistant({
++              input: request,
++              ...this.aiReaderSettings,
++              apiKey: this.aiReaderCredentials?.getApiKey() ?? "",
++            });
++          },
++          () => ({ configured: Boolean(this.aiReaderSettings.model.trim()) }),
++          () => this.openAiReaderSettings(),
+         );
+       },
+     );
+@@ -369,6 +392,7 @@ export default class ReaderCenterPlugin extends Plugin {
+     this.weReadCredentials = null;
+     this.doubaoTtsCredentials = null;
+     this.aiTagCredentials = null;
++    this.aiReaderCredentials = null;
+     this.doubaoTtsProvider = null;
+     this.ttsProvider = null;
+     this.ttsAudioCache = null;
+@@ -389,6 +413,54 @@ export default class ReaderCenterPlugin extends Plugin {
+     await this.ttsAudioCache.clear();
+   }
+ 
++  getAiReaderApiKey(): string | null {

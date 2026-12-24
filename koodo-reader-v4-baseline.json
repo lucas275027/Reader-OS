@@ -1,0 +1,8 @@
+{
+  "schema": "reader-os.koodo-consolidation-baseline.v1",
+  "upstreamBaseSha": "97a6a0fe28c4b9c0737a575b48556cb403de6ccb",
+  "preConsolidationPatchCount": 156,
+  "consolidatedPatchCount": 5,
+  "expectedSourceTreeSha": "f98cbfad61f18e295b0d173b921df14cb54b2cb8",
+  "originalRecordedSourceTreeSha": "1634f3955dea69a99f6f730572bab71f7e991972"
+}

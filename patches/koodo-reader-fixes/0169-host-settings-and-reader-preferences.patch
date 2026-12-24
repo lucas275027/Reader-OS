@@ -1,0 +1,435 @@
+diff --git a/src/components/dialogs/settingDialog/component.tsx b/src/components/dialogs/settingDialog/component.tsx
+--- a/src/components/dialogs/settingDialog/component.tsx
++++ b/src/components/dialogs/settingDialog/component.tsx
+@@ -1,50 +1,8 @@
+ import React from 'react';
+ import {openReaderCenterServiceSettings} from '../../../utils/reader/readerCenterHostBridge';
+-import {Button} from '../../../reader-ui/primitives/Controls';
+-import VaultShelfControls from '../../vaultShelfControls';
+-import { SettingInfoProps } from './interface';
+-import ReadingSetting from '../../../containers/settings/readingSetting';
+-import AppearanceSetting from '../../../containers/settings/appearanceSetting';
+-import BackgroundSetting from '../../../containers/settings/backgroundSetting';
+-import FontSetting from '../../../containers/settings/fontSetting';
+-import ShortcutSetting from '../../../containers/settings/shortcutSetting';
+-import { ReaderOsAdvancedSetting, ReaderOsLanguageControl, ReaderOsLibraryDataSetting } from '../../../containers/settings/readerOsCoreSetting/component';
+-import css from '../../../reader-ui/settings/SettingsWorkspace.module.css';
+-import { SettingsWorkspace } from '../../../reader-ui/settings/SettingsWorkspace';
+-export default function SettingDialog(p: SettingInfoProps) {
+-  const sections = [{
+-    id: 'reading',
+-    label: '阅读',
+-    content: <ReadingSetting />
+-  }, {
+-    id: 'appearance',
+-    label: '外观',
+-    content: <><AppearanceSetting /><details className={css.optional}><summary>字体与背景资源</summary><div><FontSetting /><BackgroundSetting /></div></details></>
+-  }, {
+-    id: 'library-data',
+-    label: '书库与数据',
+-    content: <><VaultShelfControls onChange={p.handleFetchBooks} onOpenTrash={()=>{p.handleSetting(false);p.handleSettingMode("reading");p.handleShelf("");p.handleMode("trash");p.history.push("/manager/trash");}}/><ReaderOsLibraryDataSetting /></>
+-  }, {
+-    id: 'shortcut',
+-    label: '快捷键',
+-    content: <ShortcutSetting />
+-  }, {
+-    id: 'services',
+-    label: '连接与服务',
+-    content: <div className={css.fields}>
+-      <section className={css.section}><h3>微信读书</h3><p className={css.help}>连接官方 API，设置书架和笔记同步。</p><Button variant="soft" onClick={()=>openReaderCenterServiceSettings('weread')}>配置微信读书</Button></section>
+-      <section className={css.section}><h3>AI 服务</h3><p className={css.help}>设置 AI 问书、阅读计划、分类与标签推荐的服务和模型。</p><Button variant="soft" onClick={()=>openReaderCenterServiceSettings('ai')}>配置 AI 服务</Button></section>
+-      <section className={css.section}><h3>朗读服务</h3><p className={css.help}>配置豆包语音、管理音色与朗读缓存。阅读中的声音和语速可在朗读菜单中调整。</p><Button variant="soft" onClick={()=>openReaderCenterServiceSettings('speech')}>配置朗读服务</Button></section>
+-    </div>
+-  }, {
+-    id: 'advanced',
+-    label: '高级',
+-    content: <><ReaderOsLanguageControl /><ReaderOsAdvancedSetting /></>
+-  }];
+-  React.useEffect(() => {
+-    if (!sections.some(s => s.id === p.settingMode)) p.handleSettingMode('reading');
+-  }, [p.settingMode]);
+-  return <SettingsWorkspace sections={sections} active={p.settingMode} onActive={p.handleSettingMode} onClose={() => {
+-    p.handleSetting(false);
+-  }} />;
++import {SettingInfoProps} from './interface';
++// Compatibility entry for old commands: route to Obsidian, never mount a second settings UI.
++export default function SettingDialog(p:SettingInfoProps) {
++ React.useEffect(()=>{p.handleSetting(false);openReaderCenterServiceSettings('general');},[]);
++ return null;
+ }
+diff --git a/src/components/dialogs/settingDialog/component.test.tsx b/src/components/dialogs/settingDialog/component.test.tsx
+--- a/src/components/dialogs/settingDialog/component.test.tsx
++++ b/src/components/dialogs/settingDialog/component.test.tsx
+@@ -1,22 +1,13 @@
+ import React,{act} from 'react';
+ import {createRoot} from 'react-dom/client';
+ import SettingDialog from './component';
++import {openReaderCenterServiceSettings} from '../../../utils/reader/readerCenterHostBridge';
+ declare const jest:any,it:any,expect:any;
+-jest.mock('../../../reader-ui/settings/SettingsWorkspace',()=>({SettingsWorkspace:({sections}:any)=><main>{sections.find((s:any)=>s.id==='library-data').content}</main>}));
+-jest.mock('../../vaultShelfControls',()=>({__esModule:true,default:({onOpenTrash}:any)=><button onClick={onOpenTrash}>打开回收站</button>}));
+-jest.mock('../../../containers/settings/readingSetting',()=>()=>null);
+-jest.mock('../../../containers/settings/appearanceSetting',()=>()=>null);
+-jest.mock('../../../containers/settings/backgroundSetting',()=>()=>null);
+-jest.mock('../../../containers/settings/fontSetting',()=>()=>null);
+-jest.mock('../../../containers/settings/shortcutSetting',()=>()=>null);
+-jest.mock('../../../containers/settings/readerOsCoreSetting/component',()=>({ReaderOsLibraryDataSetting:()=>null,ReaderOsAdvancedSetting:()=>null,ReaderOsLanguageControl:()=>null}));
+-it('closes settings and opens the existing trash route without deleting records',()=>{
++jest.mock('../../../utils/reader/readerCenterHostBridge',()=>({openReaderCenterServiceSettings:require('@jest/globals').jest.fn()}));
++it('redirects legacy settings commands to Obsidian without mounting a separate panel',()=>{
+  (globalThis as any).IS_REACT_ACT_ENVIRONMENT=true;
+- const rootElement=document.createElement('div'),root=createRoot(rootElement);
+- const props:any={settingMode:'library-data',handleSetting:jest.fn(),handleSettingMode:jest.fn(),handleShelf:jest.fn(),handleMode:jest.fn(),handleFetchBooks:jest.fn(),history:{push:jest.fn()}};
+- act(()=>root.render(<SettingDialog {...props}/>));
+- expect(props.history.push).not.toHaveBeenCalled();
+- act(()=>rootElement.querySelector('button')!.click());
+- expect(props.handleSetting).toHaveBeenCalledWith(false);expect(props.handleShelf).toHaveBeenCalledWith('');expect(props.handleMode).toHaveBeenCalledWith('trash');expect(props.history.push).toHaveBeenCalledWith('/manager/trash');
++ const host=document.createElement('div'),root=createRoot(host),handleSetting=jest.fn();
++ act(()=>root.render(<SettingDialog {...{handleSetting} as any}/>));
++ expect(handleSetting).toHaveBeenCalledWith(false);expect(openReaderCenterServiceSettings).toHaveBeenCalledWith('general');expect(host.children.length).toBe(0);
+  act(()=>root.unmount());
+ });
+diff --git a/src/utils/reader/readerCenterHostBridge.ts b/src/utils/reader/readerCenterHostBridge.ts
+--- a/src/utils/reader/readerCenterHostBridge.ts
++++ b/src/utils/reader/readerCenterHostBridge.ts
+@@ -95,6 +95,11 @@
+   dependencies: BridgeDependencies
+ ): Promise<void> {
+   if (event.source !== dependencies.parentWindow) return;
++  if (event.data?.type === 'reader-center:preferences') {
++    const {handlePreferenceRequest}=await import('./readerPreferences');
++    handlePreferenceRequest(event, dependencies.parentWindow);
++    return;
++  }
+   const data = event.data;
+   if (
+     data &&
+@@ -177,6 +182,6 @@
+ }
+ 
+ 
+-export function openReaderCenterServiceSettings(section: 'weread' | 'ai' | 'speech'): void {
++export function openReaderCenterServiceSettings(section: 'weread' | 'ai' | 'speech' | 'general' | 'library' | 'advanced'): void {
+   window.parent.postMessage({type:'reader-center:open-ai-settings', section}, '*');
+ }
+diff --git a/src/containers/panels/settingPanel/component.tsx b/src/containers/panels/settingPanel/component.tsx
+--- a/src/containers/panels/settingPanel/component.tsx
++++ b/src/containers/panels/settingPanel/component.tsx
+@@ -1,3 +1,5 @@
++import {ReadingPreferences} from '../../../reader-ui/reader/ReadingPreferences';
++import {ReadingResources} from '../../../reader-ui/reader/ReadingResources';
+ import css from "../../../reader-ui/reader/AppearancePanel.module.css";
+ import React from "react";
+ import { AppearancePanel } from "../../../reader-ui/reader/AppearancePanel";
+@@ -43,7 +45,7 @@
+     const isFixedPDF = this.props.currentBook.format === "PDF" && !ConfigService.getAllListConfig("convertPDFBooks").includes(this.props.currentBook.key);
+     const sliders = sliderConfigs.filter(item => !isFixedPDF || item.isPDF);
+     const revision = this.state.themeRevision;
+-    return <AppearancePanel reading={<><ModeControl key={`mode-${revision}`} compact /></>} typography={<>{sliders.filter(item => ["fontSize", "scale"].includes(item.mode)).map(item => <SliderList key={`${revision}-${item.mode}`} item={item} compact />)}<DropdownList key={`basic-${revision}`} group="basic" />{isFixedPDF && <p>{this.props.t("PDF uses its original typography")}</p>}</>} advanced={<>{sliders.filter(item => !["fontSize", "scale"].includes(item.mode)).map(item => <SliderList key={`${revision}-${item.mode}`} item={item} />)}<details className={css.advancedOptions}><summary>高级设置</summary><div><DropdownList key={`advanced-${revision}`} group="advanced" /><SettingSwitch key={`switches-${revision}`} />{this.props.advancedControls}</div></details></>} onReset={this.handleClearAllStyle} />;
++    return <AppearancePanel preferences={<><ReadingPreferences onApply={this.props.renderBookFunc}/><ReadingResources/></>} reading={<><ModeControl key={`mode-${revision}`} compact /></>} typography={<>{sliders.filter(item => ["fontSize", "scale"].includes(item.mode)).map(item => <SliderList key={`${revision}-${item.mode}`} item={item} compact />)}<DropdownList key={`basic-${revision}`} group="basic" />{isFixedPDF && <p>{this.props.t("PDF uses its original typography")}</p>}</>} advanced={<>{sliders.filter(item => !["fontSize", "scale"].includes(item.mode)).map(item => <SliderList key={`${revision}-${item.mode}`} item={item} />)}<details className={css.advancedOptions}><summary>高级设置</summary><div><DropdownList key={`advanced-${revision}`} group="advanced" /><SettingSwitch key={`switches-${revision}`} />{this.props.advancedControls}</div></details></>} onReset={this.handleClearAllStyle} />;
+   }
+ }
+ export default SettingPanel;
+diff --git a/src/reader-ui/reader/AppearancePanel.tsx b/src/reader-ui/reader/AppearancePanel.tsx
+--- a/src/reader-ui/reader/AppearancePanel.tsx
++++ b/src/reader-ui/reader/AppearancePanel.tsx
+@@ -6,11 +6,13 @@
+   reading,
+   typography,
+   advanced,
++  preferences,
+   onReset
+ }: {
+   reading: React.ReactNode;
+   typography: React.ReactNode;
+   advanced: React.ReactNode;
++  preferences?: React.ReactNode;
+   onReset: () => Promise<unknown>;
+ }) {
+   const [busy, setBusy] = React.useState(false),
+@@ -23,7 +25,7 @@
+       active.current = false;
+     };
+   }, []);
+-  return <div className={css.appearance}><Tabs.Root defaultValue="reading"><Tabs.List className={css.appearanceTabs} aria-label="外观设置"><Tabs.Trigger value="reading">字体</Tabs.Trigger><Tabs.Trigger value="advanced">排版</Tabs.Trigger></Tabs.List><Tabs.Content value="reading" keepMounted inset="none"><div className={css.fields}>{typography}</div></Tabs.Content><Tabs.Content value="advanced" keepMounted inset="none"><div className={css.fields}><section className={css.group}>{reading}</section>{advanced}<Button size="sm" variant="ghost" tone="neutral" disabled={busy} onClick={async () => {
++  return <div className={css.appearance}><Tabs.Root defaultValue="reading"><Tabs.List className={css.appearanceTabs} aria-label="阅读选项"><Tabs.Trigger value="reading">字体</Tabs.Trigger><Tabs.Trigger value="advanced">排版</Tabs.Trigger><Tabs.Trigger value="preferences">阅读</Tabs.Trigger></Tabs.List><Tabs.Content value="reading" keepMounted inset="none"><div className={css.fields}>{typography}</div></Tabs.Content><Tabs.Content value="advanced" keepMounted inset="none"><div className={css.fields}><section className={css.group}>{reading}</section>{advanced}<Button size="sm" variant="ghost" tone="neutral" disabled={busy} onClick={async () => {
+             if (busy) return;
+             setBusy(true);
+             setError('');
+@@ -36,5 +38,5 @@
+             } finally {
+               if (active.current) setBusy(false);
+             }
+-          }}>{busy ? '正在恢复…' : '恢复默认排版'}</Button>{error && <Message error>{error}</Message>}{status && <Message>{status}</Message>}</div></Tabs.Content></Tabs.Root></div>;
++          }}>{busy ? '正在恢复…' : '恢复默认排版'}</Button>{error && <Message error>{error}</Message>}{status && <Message>{status}</Message>}</div></Tabs.Content><Tabs.Content value="preferences" keepMounted inset="none"><div className={css.fields}>{preferences}</div></Tabs.Content></Tabs.Root></div>;
+ }
+diff --git a/src/pages/reader/component.tsx b/src/pages/reader/component.tsx
+--- a/src/pages/reader/component.tsx
++++ b/src/pages/reader/component.tsx
+@@ -180,7 +180,7 @@
+         window.innerHeight || document.body.clientHeight
+       ),
+       scale: ConfigService.getReaderConfig("scale") || "1",
+-      isTouch: ConfigService.getReaderConfig("isTouch") === "yes",
++      isTouch: ConfigService.getReaderConfig("isTouch") === "yes" || !!window.matchMedia?.("(any-pointer: coarse)").matches,
+       isPreventTrigger:
+         ConfigService.getReaderConfig("isPreventTrigger") === "yes",
+       isShowScale: false,
+@@ -459,16 +459,8 @@
+   };
+ 
+   handleEdgeMouseEnter = (position: PanelPosition) => {
+-    if (
+-      this.state.isTouch ||
+-      this.state[PANEL_OPEN_STATE[position]] ||
+-      this.state.isPreventTrigger
+-    ) {
+-      this.cancelLeaveReader(position);
+-      this.setState({ hoverPanel: position });
+-      return;
+-    }
+-    this.scheduleEnterReader(position);
++    this.cancelLeaveReader(position);
++    this.setState({ hoverPanel: position });
+   };
+ 
+   handleEdgeMouseLeave = (position: PanelPosition) => {
+diff --git a/src/pages/manager/component.tsx b/src/pages/manager/component.tsx
+--- a/src/pages/manager/component.tsx
++++ b/src/pages/manager/component.tsx
+@@ -1,3 +1,4 @@
++import {openReaderCenterServiceSettings} from '../../utils/reader/readerCenterHostBridge';
+ import {WeReadWorkspace} from '../../reader-ui/weread/WeReadWorkspace';
+ import SyncedNoteList from "../../containers/lists/noteList";
+ import {ReadingPlanPage} from '../../reader-ui/planning/ReadingPlanPage';
+@@ -430,6 +431,7 @@
+   };
+   handleNativeDestination = (section: string) => {
+     setLibraryCategory("");
++    if (section === "trash") { this.handleLibraryMode("trash"); return; }
+     if (section === "knowledge") {
+       this.handleKnowledgeCenter();
+       return;
+@@ -899,7 +901,7 @@
+         </div>
+         <NativeSidebar section={isWeRead ? "weread" : isReadingPlan ? "plan" : isKnowledgeCenter ? "knowledge" : this.props.mode === "trash" ? "trash" : this.props.mode === "favorite" ? "favorite" : this.props.mode === "shelf" ? `shelf:${this.props.shelfTitle}` : isReadingHome ? "home" : browseSection}
+           onSelect={this.handleNativeDestination}
+-          onSettings={() => this.props.handleSetting(true)} />
++          onSettings={() => openReaderCenterServiceSettings('general')} />
+         <NativeMain className={libraryCss.mainContent}>
+         {!isWeRead && !isReadingPlan && !isKnowledgeCenter && !isBookshelfV42 && (
+           <LibraryV3Heading
+@@ -920,7 +922,7 @@
+                   );
+                 },
+                 onOpenTrash: () => this.handleLibraryMode("trash"),
+-                onOpenSettings: () => this.props.handleSetting(true),
++                onOpenSettings: () => openReaderCenterServiceSettings('general'),
+                 onRefreshBooks: this.props.handleFetchBooks,
+               },
+             })}
+@@ -972,7 +974,7 @@
+         ) : (
+           isBookshelfV42 && this.props.mode !== "trash" ? (<><Header {...({handleDrag:this.handleDrag} as any)}/><NativeLibrary books={books || []} notes={knowledgeAnnotations} section={this.props.mode === "favorite" ? "favorite" : isReadingHome && this.props.mode !== "shelf" ? "home" : browseSection}
+             shelfTitle={this.props.mode === "shelf" ? this.props.shelfTitle : undefined} onNavigateShelf={this.handleNativeDestination} onOpenNotes={(book) => {this.setState({knowledgeSearch:book.name});this.handleKnowledgeCenter();}}
+-            onImportCloud={() => this.props.handleImportDialog(true)} onImportOPDS={() => this.props.handleOPDSDialog(true)} onManage={() => this.props.handleSortShelfDialog(true)}/></>) : isBookshelfV42 ? (
++            onRefresh={this.props.handleFetchBooks} onImportCloud={() => this.props.handleImportDialog(true)} onImportOPDS={() => this.props.handleOPDSDialog(true)} onManage={() => this.props.handleSortShelfDialog(true)}/></>) : isBookshelfV42 ? (
+             <>{managerRoutes}</>
+           ) : managerRoutes
+         )}
+diff --git a/src/components/popups/popupAssist/component.tsx b/src/components/popups/popupAssist/component.tsx
+--- a/src/components/popups/popupAssist/component.tsx
++++ b/src/components/popups/popupAssist/component.tsx
+@@ -393,7 +393,7 @@
+     }
+   };
+   scrollToBottom = () => {
+-    if (this.chatBoxRef.current) {
++    if (this.chatBoxRef.current && this.chatBoxRef.current.dataset.followPaused !== "true") {
+       const scrollHeight = this.chatBoxRef.current.scrollHeight;
+       const height = this.chatBoxRef.current.clientHeight;
+       const maxScrollTop = scrollHeight - height;
+diff --git a/src/reader-ui/library/LibraryWorkspace.tsx b/src/reader-ui/library/LibraryWorkspace.tsx
+--- a/src/reader-ui/library/LibraryWorkspace.tsx
++++ b/src/reader-ui/library/LibraryWorkspace.tsx
+@@ -1,3 +1,5 @@
++import VaultShelfControls from '../../components/vaultShelfControls';
++import {Dialog} from '../overlays/Dialog';
+ import {PRIMARY_CATEGORIES} from '../../models/bookCategories';
+ import {STATE_STATUS,getReaderStateStatus} from '../../utils/reader/readerStateSync';
+ import {planBookKeys,prioritizePlanBooks,PLAN_CHANGED} from '../planning/readingPlan';
+@@ -46,6 +48,7 @@
+   onImportURL: () => void;
+   onImportCloud: () => void;
+   onImportOPDS: () => void;
++  onRefresh?: () => void;
+   onManage: () => void;
+   onSort: () => void;
+ }
+@@ -67,6 +70,7 @@
+     try { localStorage.setItem('reader-center:cover-size',String(size)); } catch { /* Keep resizing available when storage is unavailable. */ }
+   };
+   const [searchOpen,setSearchOpen]=React.useState(false);
++  const [maintenanceOpen,setMaintenanceOpen]=React.useState(false);
+   const [classificationOpen,setClassificationOpen]=React.useState(false);
+   const [query, setQuery] = React.useState(''),
+     [filter, setFilter] = React.useState<ReadingFilter>('all'),
+@@ -166,9 +170,10 @@
+     {id:'favorite', label:'收藏', href:'#/manager/favorite'},
+   ];
+   const importActions=[{id:'local',label:'导入本地图书',onSelect:p.onImport},{id:'folder',label:'导入文件夹',onSelect:p.onImportFolder},{id:'url',label:'从链接导入',onSelect:p.onImportURL},{id:'cloud',label:'从云端导入',onSelect:p.onImportCloud},{id:'opds',label:'从 OPDS 导入',onSelect:p.onImportOPDS}];
+-  const libraryActions=[{id:'classify',label:'AI 分类',onSelect:()=>setClassificationOpen(true)},{id:'select',label:'多选',onSelect:()=>{p.handleSelectedBooks([]);p.handleSelectBook(true);}},{id:'manage',label:'管理书架',onSelect:p.onManage}];
++  const libraryActions=[{id:'maintenance',label:'书库维护',onSelect:()=>setMaintenanceOpen(true)},{id:'trash',label:'回收站',onSelect:()=>p.onNavigateShelf?.('trash')},{id:'classify',label:'AI 分类',onSelect:()=>setClassificationOpen(true)},{id:'select',label:'多选',onSelect:()=>{p.handleSelectedBooks([]);p.handleSelectBook(true);}},{id:'manage',label:'管理书架',onSelect:p.onManage}];
++  const maintenance=<Dialog open={maintenanceOpen} label="书库维护" onClose={()=>setMaintenanceOpen(false)}><VaultShelfControls onChange={()=>p.onRefresh?.()} onOpenTrash={()=>{setMaintenanceOpen(false);p.onNavigateShelf?.('trash');}}/></Dialog>;
+   const headerActions=<div className={css.headerCommands}>
+-    {phone&&<Button variant="ghost" tone="neutral" aria-label="搜索书库" aria-expanded={searchOpen} onClick={()=>setSearchOpen(open=>!open)}><ReaderIcon name="search"/></Button>}
++    {maintenance}{phone&&<Button variant="ghost" tone="neutral" aria-label="搜索书库" aria-expanded={searchOpen} onClick={()=>setSearchOpen(open=>!open)}><ReaderIcon name="search"/></Button>}
+     {!phone&&p.section==='home'&&<Menu glass trigger={<Button variant="ghost" tone="neutral" aria-label="导入图书">导入</Button>} actions={importActions}/>}
+     <Menu glass trigger={<Button variant="ghost" tone="neutral" aria-label="书库更多操作" title="更多操作"><ReaderIcon name="more"/></Button>} actions={phone||p.section!=='home'?[{id:'import',label:'导入图书',children:importActions},...libraryActions]:libraryActions}/>
+   </div>;
+diff --git a/src/reader-ui/reader/AiPanel.tsx b/src/reader-ui/reader/AiPanel.tsx
+--- a/src/reader-ui/reader/AiPanel.tsx
++++ b/src/reader-ui/reader/AiPanel.tsx
+@@ -34,7 +34,7 @@
+   {p.configured===null?<Message>正在读取 AI 问书配置…</Message>:!p.configured?<section className={css.empty}><h3>{p.configurationError?'暂时无法连接 AI 问书':'尚未配置 AI 问书'}</h3><p>{p.configurationError || (p.embedded?'请在 Obsidian 的 Reader OS 设置中配置接口地址、模型和 API Key。':'选择已配置的阅读助手服务，或前往设置添加服务。')}</p><div className={css.actions}>{p.canConfigure&&<Button onClick={p.onConfigure}>前往 AI 问书设置</Button>}<Button onClick={p.onRefresh}>重新检查配置</Button></div></section>:null}
+   {!p.embedded&&<Select label="阅读助手服务" value={p.service} options={[{value:'',label:'请选择服务'},...p.services]} onChange={p.onService}/>}
+   {p.configured&&<>
+-   <div ref={p.conversationRef} className={css.conversation} aria-label="问书对话" aria-busy={p.busy}>
++   <div onScroll={e=>{const el=e.currentTarget;el.dataset.followPaused=String(el.scrollHeight-el.clientHeight-el.scrollTop>48);}} ref={p.conversationRef} className={css.conversation} aria-label="问书对话" aria-busy={p.busy}>
+     {p.selectedText&&<section className={css.selection} aria-label="所选原文"><blockquote>{p.selectedText}</blockquote><Button size="xs" variant="ghost" tone="neutral" aria-label="移除选中文字" disabled={p.busy} onClick={p.onRemoveSelection}>×</Button></section>}
+     {!p.messages.length&&!p.busy&&<div className={css.empty}><p>读到这里，有什么想聊的？</p><span>可以围绕当前章节或划线内容提问。</span></div>}
+     {p.messages.map((message,index)=><article key={`${index}:${message.role}`} aria-label={message.role==='user'?'你的问题':'AI 回答'} className={message.role==='user'?css.user:css.assistant}>
+diff --git a/src/containers/viewer/component.tsx b/src/containers/viewer/component.tsx
+--- a/src/containers/viewer/component.tsx
++++ b/src/containers/viewer/component.tsx
+@@ -65,7 +65,7 @@
+           {}
+         ).chapterTitle || "",
+       isDisablePopup: ConfigService.getReaderConfig("isDisablePopup") === "yes",
+-      isTouch: ConfigService.getReaderConfig("isTouch") === "yes",
++      isTouch: ConfigService.getReaderConfig("isTouch") === "yes" || !!window.matchMedia?.("(any-pointer: coarse)").matches,
+       chapterDocIndex: parseInt(
+         ConfigService.getObjectConfig(
+           this.props.currentBook.key,
+diff --git a/src/utils/reader/readerPreferences.ts b/src/utils/reader/readerPreferences.ts
+new file mode 100644
+--- /dev/null
++++ b/src/utils/reader/readerPreferences.ts
+@@ -0,0 +1,36 @@
++import { ConfigService } from '../../assets/lib/kookit-extra-browser.min';
++import { setReaderAppearance, getReaderAppearance } from '../../pages/manager/readerAppearance';
++import { setCoverMotionPreference } from '../../reader-ui/motion/coverMotionPreference';
++// This bridge deliberately exposes preferences only, never storage or credentials.
++const flags = ['isOpenBook','isPrecacheBook','isExportOriginalName','isUseOriginalName','isDisableTrashBin','isDeleteShelfBook','isHideShelfBook','isDisablePDFCover','isDisableCrop','isShowShelfBookCount','isDisableAI','isManualScroll'];
++const choices:Record<string,string[]> = {lang:['zhCN','zhTW','en'],searchEngine:['google','baidu','bing','duckduckgo']};
++export function readPreferences():Record<string,string> {
++ const value:Record<string,string>={};
++ [...flags,...Object.keys(choices),'startupShelf'].forEach(key=>value[key]=ConfigService.getReaderConfig(key)||'');
++ value.appearance=getReaderAppearance();
++ value.coverMotion=localStorage.getItem('reader-os:cover-motion')||'system';
++ return value;
++}
++export function updatePreferences(patch:Record<string,unknown>) {
++ // Validate the whole patch before any writes, preserving all unrelated legacy keys.
++ for(const [key,value] of Object.entries(patch)) {
++  if(typeof value!=='string'||value.length>300||!((flags.includes(key)&&['yes','no'].includes(value))||(choices[key]?.includes(value))||(key==='startupShelf')||(key==='appearance'&&['light','dark'].includes(value))||(key==='coverMotion'&&['system','on','off'].includes(value))))throw Error('不支持的偏好设置');
++ }
++ for(const [key,value] of Object.entries(patch) as [string,string][]) {
++  if(key==='appearance')setReaderAppearance(value as 'light'|'dark');
++  else if(key==='coverMotion')setCoverMotionPreference(value as 'system'|'on'|'off');
++  else ConfigService.setReaderConfig(key,value);
++ }
++ window.dispatchEvent(new Event('reader-preferences-change'));
++ return readPreferences();
++}
++export function handlePreferenceRequest(event:MessageEvent,parent:MessageEventSource|null) {
++ const data=event.data;
++ if(event.source!==parent||!data||data.type!=='reader-center:preferences'||typeof data.requestId!=='string'||data.requestId.length>100)return false;
++ try {
++  if(data.patch&&(typeof data.patch!=='object'||Array.isArray(data.patch)))throw Error('偏好设置无效');
++  const values=data.patch?updatePreferences(data.patch):readPreferences();
++  window.parent.postMessage({type:'reader-center:preferences-result',requestId:data.requestId,values},'*');
++ }catch(error){window.parent.postMessage({type:'reader-center:preferences-result',requestId:data.requestId,error:error instanceof Error?error.message:'设置未能保存'},'*');}
++ return true;
++}
+diff --git a/src/utils/reader/readerPreferences.test.ts b/src/utils/reader/readerPreferences.test.ts
+new file mode 100644
+--- /dev/null
++++ b/src/utils/reader/readerPreferences.test.ts
+@@ -0,0 +1,18 @@
++import {readPreferences,updatePreferences,handlePreferenceRequest} from './readerPreferences';
++import {ConfigService} from '../../assets/lib/kookit-extra-browser.min';
++declare const jest:any,it:any,expect:any,beforeEach:any;
++jest.mock('../../assets/lib/kookit-extra-browser.min',()=>({ConfigService:{getReaderConfig:require('@jest/globals').jest.fn(),setReaderConfig:require('@jest/globals').jest.fn()}}));
++jest.mock('../../pages/manager/readerAppearance',()=>({getReaderAppearance:()=> 'dark',setReaderAppearance:require('@jest/globals').jest.fn()}));
++jest.mock('../../reader-ui/motion/coverMotionPreference',()=>({setCoverMotionPreference:require('@jest/globals').jest.fn()}));
++const original:Record<string,string>={isOpenBook:'yes',isDeleteShelfBook:'no',startupShelf:'旧书架',lang:'ja'};
++beforeEach(()=>{jest.clearAllMocks();(ConfigService.getReaderConfig as any).mockImplementation((key:string)=>original[key]||'');});
++it('reads legacy values without changing defaults, keys or unrelated settings',()=>{
++ const values=readPreferences();expect(values).toMatchObject(original);expect(values.appearance).toBe('dark');expect(ConfigService.setReaderConfig).not.toHaveBeenCalled();expect(values.apiKey).toBeUndefined();
++});
++it('writes only the explicitly edited key',()=>{updatePreferences({isOpenBook:'no'});expect(ConfigService.setReaderConfig).toHaveBeenCalledTimes(1);expect(ConfigService.setReaderConfig).toHaveBeenCalledWith('isOpenBook','no');});
++it('rejects unknown keys atomically before modifying any setting',()=>{
++ expect(()=>updatePreferences({isOpenBook:'no',apiKey:'secret'})).toThrow();expect(ConfigService.setReaderConfig).not.toHaveBeenCalled();
++});
++it('ignores preferences commands from another window',()=>{
++ expect(handlePreferenceRequest({source:{},data:{type:'reader-center:preferences',requestId:'x',patch:{isOpenBook:'no'}}} as any,window.parent)).toBe(false);expect(ConfigService.setReaderConfig).not.toHaveBeenCalled();
++});
+diff --git a/src/reader-ui/reader/ReadingPreferences.tsx b/src/reader-ui/reader/ReadingPreferences.tsx
+new file mode 100644
+--- /dev/null
++++ b/src/reader-ui/reader/ReadingPreferences.tsx
+@@ -0,0 +1,12 @@
++import React from 'react';
++import {ConfigService} from '../../assets/lib/kookit-extra-browser.min';
++import {SettingsToggle,SettingsSection} from '../settings/SettingsFields';
++import {Message} from '../primitives/Controls';
++export function ReadingPreferences({onApply}:{onApply:()=>void|Promise<unknown>}) {
++ const [revision,refresh]=React.useState(0),[busy,setBusy]=React.useState(false),[error,setError]=React.useState('');
++ const flag=(key:string,label:string,inverse=false,apply=false)=><SettingsToggle key={key} label={label} checked={(ConfigService.getReaderConfig(key)==='yes')!==inverse} readOnly={busy} onChange={async next=>{
++  setError('');ConfigService.setReaderConfig(key,(next!==inverse)?'yes':'no');refresh(revision+1);
++  if(apply){setBusy(true);try{await onApply();}catch{setError('设置已保留，重新打开图书后生效。');}finally{setBusy(false);}}
++ }}/>;
++ return <><SettingsSection title="选择与批注">{flag('isDisablePopup','选中文字时显示工具栏',true)}</SettingsSection><SettingsSection title="连续阅读">{flag('isDisableAutoScroll','滚动到章末时继续下一章',true,true)}</SettingsSection><SettingsSection title="使用原书样式">{flag('isOverwriteText','使用原书字体与文字样式',true,true)}{flag('isOverwriteBackground','使用原书背景',true,true)}{flag('isOverwriteLink','使用原书链接样式',true,true)}</SettingsSection>{error&&<Message error>{error}</Message>}</>;
++}
+diff --git a/src/reader-ui/reader/ReadingPreferences.test.tsx b/src/reader-ui/reader/ReadingPreferences.test.tsx
+new file mode 100644
+--- /dev/null
++++ b/src/reader-ui/reader/ReadingPreferences.test.tsx
+@@ -0,0 +1,21 @@
++import React,{act} from 'react';
++import {createRoot} from 'react-dom/client';
++import {ReadingPreferences} from './ReadingPreferences';
++import {ConfigService} from '../../assets/lib/kookit-extra-browser.min';
++declare const jest:any,it:any,expect:any;
++jest.mock('../../assets/lib/kookit-extra-browser.min',()=>({ConfigService:{getReaderConfig:(key:string)=>({isDisablePopup:'yes',isOverwriteText:'yes',isOverwriteBackground:'no'} as any)[key]||'',setReaderConfig:require('@jest/globals').jest.fn()}}));
++jest.mock('../settings/SettingsFields',()=>({SettingsSection:({children}:any)=><section>{children}</section>,SettingsToggle:({label,checked,onChange}:any)=><button aria-pressed={checked} onClick={()=>onChange(!checked)}>{label}</button>}));
++jest.mock('../primitives/Controls',()=>({Message:({children}:any)=><p>{children}</p>}));
++it('preserves mixed legacy values and changes only the selected reading option',async()=>{
++ (globalThis as any).IS_REACT_ACT_ENVIRONMENT=true;
++ const host=document.createElement('div'),root=createRoot(host),apply=jest.fn();
++ act(()=>root.render(<ReadingPreferences onApply={apply}/>));
++ const buttons=Array.from(host.querySelectorAll('button'));
++ expect(ConfigService.setReaderConfig).not.toHaveBeenCalled();
++ expect(buttons.find(b=>b.textContent==='选中文字时显示工具栏')!.getAttribute('aria-pressed')).toBe('false');
++ expect(buttons.find(b=>b.textContent==='使用原书字体与文字样式')!.getAttribute('aria-pressed')).toBe('false');
++ expect(buttons.find(b=>b.textContent==='使用原书背景')!.getAttribute('aria-pressed')).toBe('true');
++ await act(async()=>buttons.find(b=>b.textContent==='使用原书背景')!.click());
++ expect(ConfigService.setReaderConfig).toHaveBeenCalledTimes(1);expect(ConfigService.setReaderConfig).toHaveBeenCalledWith('isOverwriteBackground','yes');expect(apply).toHaveBeenCalledTimes(1);
++ act(()=>root.unmount());
++});
+diff --git a/src/reader-ui/reader/ReadingResources.tsx b/src/reader-ui/reader/ReadingResources.tsx
+new file mode 100644
+--- /dev/null
++++ b/src/reader-ui/reader/ReadingResources.tsx
+@@ -0,0 +1,10 @@
++import React from 'react';
++import FontSetting from '../../containers/settings/fontSetting';
++import BackgroundSetting from '../../containers/settings/backgroundSetting';
++import ChapterSetting from '../../containers/settings/chapterSetting';
++import TextSetting from '../../containers/settings/textSetting';
++import css from './AppearancePanel.module.css';
++export function ReadingResources(){
++ const [assets,setAssets]=React.useState(false),[text,setText]=React.useState(false);
++ return <><details className={css.advancedOptions} onToggle={e=>setAssets(e.currentTarget.open)}><summary>字体与背景资源</summary>{assets&&<div><FontSetting/><BackgroundSetting/></div>}</details><details className={css.advancedOptions} onToggle={e=>setText(e.currentTarget.open)}><summary>文本处理与章节解析</summary>{text&&<div><TextSetting/><ChapterSetting/></div>}</details></>;
++}

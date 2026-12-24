@@ -1,0 +1,66 @@
+.workspace { display:grid; gap:16px; min-width:0; color:var(--ui-text); }
+.tabs { max-width:100%; overflow-x:auto; scrollbar-width:thin; }
+.search { display:flex; gap:8px; min-width:0; }
+.search > input { min-width:0; flex:1; }
+.mark { display:grid; gap:12px; padding:16px; border:1px solid var(--ui-border-subtle); border-radius:12px; background:var(--ui-raised); min-width:0; }
+.mark p,.mark blockquote { margin:0; overflow-wrap:anywhere; white-space:pre-wrap; }
+.quote { line-height:1.7; }
+.meta { color:var(--ui-secondary); font-size:13px; overflow-wrap:anywhere; }
+.actions { display:flex; flex-wrap:wrap; gap:8px; }
+
+.bookSummary{display:grid;grid-template-columns:60px minmax(0,1fr);gap:16px;align-items:start;padding-bottom:20px;border-bottom:1px solid var(--ui-border-subtle);}
+.cover{height:88px;position:relative;}
+.bookSummary h3{font-size:16px;line-height:1.5;margin:0;overflow-wrap:anywhere;}
+.bookSummary p{font-size:13px;color:var(--ui-secondary);margin:8px 0 0;}
+
+.tabs{margin-block-end:12px;}
+.pinButton{margin-block-start:4px;justify-self:start;}
+/* Search is the first task in every navigation tab, shared by portal rather than duplicated state. */
+.searchSlot{min-width:0;min-height:42px;margin-bottom:4px;}
+.searchSlot input{--brick-input-background:var(--ui-subtle);--brick-input-border:transparent;--brick-input-radius:999px;--brick-input-hover-border:transparent;}
+.bookSummary{grid-template-columns:56px minmax(0,1fr);gap:18px;padding:10px 0 22px;border-bottom:0;}
+.bookSummary h3{font-size:16px;line-height:1.6;font-weight:600;}
+.bookSummary p{font-size:12px;margin-top:6px;}
+.mark{border:0;border-radius:14px;padding:18px;background:var(--ui-subtle);gap:14px;}
+.meta{font-size:12px;color:var(--ui-muted);}
+.quote{font-size:15px;line-height:1.85;}
+.tabs{margin-bottom:6px;}
+.pinButton{color:var(--ui-muted);font-size:12px;}
+.searchSlot.searchSlot :global(.brick-input){--brick-input-background:var(--ui-subtle);--brick-input-border:transparent;--brick-input-hover-border:transparent;--brick-input-radius:999px;}
+
+.workspace[data-navigation-pane] {
+ display:flex;
+ flex-direction:column;
+ height:100%;
+ min-height:0;
+ gap:8px;
+}
+.workspace[data-navigation-pane] > button { align-self:start; flex:none; }
+.dockTabs { display:flex; flex-direction:column; min-height:0; flex:1; }
+.dockTabs .tabs { flex:none; }
+.dockPanel:not([hidden]) {
+ flex:1;
+ min-height:0;
+ overflow:auto;
+ overscroll-behavior:contain;
+ scrollbar-gutter:stable;
+ scrollbar-width:thin;
+}
+.workspace[data-navigation-pane] .tabs { margin-bottom:8px; }
+.workspace[data-navigation-pane] .tabs button { font-size:13px; padding-inline:8px; min-height:36px; }
+.workspace[data-navigation-pane] .mark {
+ background:transparent;
+ border:0;
+ border-bottom:1px solid var(--ui-border-subtle);
+ border-radius:0;
+ padding:12px 3px 14px;
+ gap:8px;
+}
+.workspace[data-navigation-pane] .quote { border-inline-start:2px solid var(--ui-accent-text); padding-inline-start:10px; }
+.dockTabs .askTab { padding-inline-end:0; }
+
+.tabs {
+ --brick-tabs-indicator-color:var(--ui-accent-text);
+ --brick-tabs-selected-foreground:var(--ui-accent-text);
+ --brick-tabs-hover-background:var(--ui-subtle);
+}

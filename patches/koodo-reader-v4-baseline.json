@@ -1,0 +1,16 @@
+{
+  "schema": "reader-os.koodo-patch-baseline.v4",
+  "logicalPatchCount": 5,
+  "payloadPartCount": 91,
+  "expectedTreeSha": "f98cbfad61f18e295b0d173b921df14cb54b2cb8",
+  "expectedCommitCount": 5,
+  "partsDirectory": "patches/koodo-reader-v4-baseline",
+  "payloadSha256": "0a21f119a94b6a4bb34254f847350f1d9190ea8e361ec4d77deb457d3a70dd92",
+  "recovery": {
+    "originalRecordedTreeSha": "1634f3955dea69a99f6f730572bab71f7e991972",
+    "historicalPatchSource": "f4deaf199395956a680d5b6b667f3d47641b843a^",
+    "historicalReplayTreeSha": "d51768aa49b95f46c34b269cf67a20f638e99faa",
+    "semanticOwnerEvidence": "Lucas-Reader-OS-V4.1-Local-RC-SOURCE-R10.zip",
+    "semanticOwnerBlob": "7741db705b53d4d11ad241ee6e392feb9158eabf"
+  }
+}

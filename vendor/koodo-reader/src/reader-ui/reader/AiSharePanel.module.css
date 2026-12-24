@@ -1,0 +1,4 @@
+.zoomed.zoomed{display:block;max-block-size:min(54vh,560px);overflow:auto;}
+.zoomed.zoomed img{inline-size:100%;max-inline-size:100%;block-size:auto;max-block-size:none;}
+.previewTools{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;}
+.previewTools p{margin:0;font-size:13px;color:var(--ui-secondary);}

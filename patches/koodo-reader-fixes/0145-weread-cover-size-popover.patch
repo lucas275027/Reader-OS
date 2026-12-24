@@ -1,0 +1,103 @@
+diff --git a/src/reader-ui/weread/WeReadWorkspace.tsx b/src/reader-ui/weread/WeReadWorkspace.tsx
+--- a/src/reader-ui/weread/WeReadWorkspace.tsx
++++ b/src/reader-ui/weread/WeReadWorkspace.tsx
+@@ -2,10 +2,15 @@
+ import React from 'react';
+ import {Button,Input} from '../primitives/Controls';
+ import {Menu} from '../overlays/Menu';
++import {Popover} from '../overlays/Popover';
+ import {ReaderIcon} from '../primitives/ReaderIcon';
+ import {requestWeRead,WeReadBook,WeReadCommand,WeReadStatus,WeReadPreview} from './weReadBridge';
+ import css from './WeReadWorkspace.module.css';
+ import shelf from '../library/ShelfPresentation.module.css';
++const MIN_COVER_SIZE = 80;
++const MAX_COVER_SIZE = 240;
++const DEFAULT_COVER_SIZE = 128;
++const COVER_SIZE_KEY = 'reader-center:weread-cover-size';
+ type Request=(command:WeReadCommand,signal?:AbortSignal)=>Promise<any>;
+ const initial:WeReadStatus={enabled:false,configured:false,cache:{books:[],albums:[],articleCount:0,syncedAt:0}};
+ function Cover({book,request,compact=false}:{book:WeReadBook;request:Request;compact?:boolean}){
+@@ -22,6 +27,14 @@
+  React.useEffect(()=>{let live=true;localEpubBooks().then(books=>{if(live)setLocalBooks(books);},()=>{});request({action:'localLinks'}).then(r=>{if(live&&Array.isArray(r?.links))setLinks(r.links);},()=>{});return()=>{live=false;};},[request]);
+  const [notebooks,setNotebooks]=React.useState<WeReadBook[]>([]);
+  const [statusLoaded,setStatusLoaded]=React.useState(false);
++ const [coverSize,setCoverSize]=React.useState(() => {
++  try {
++   const saved = Number(localStorage.getItem(COVER_SIZE_KEY));
++   return saved >= MIN_COVER_SIZE && saved <= MAX_COVER_SIZE ? saved : DEFAULT_COVER_SIZE;
++  } catch {
++   return DEFAULT_COVER_SIZE;
++  }
++ });
+  const [shelfSynced,setShelfSynced]=React.useState(false);
+  React.useEffect(() => {
+   if (!shelfSynced) return;
+@@ -55,7 +68,7 @@
+  };
+  const notes=(id:string)=>{setSelected(id);setPreview(null);setTab('notes');void run({action:'previewNotes',bookId:id});};
+  React.useEffect(()=>{const receive=(event:MessageEvent)=>{if(event.source!==window.parent||event.data?.type!=='reader-center:weread-show-notes'||!status.cache.books.some(book=>book.bookId===event.data.bookId))return;notes(event.data.bookId);};window.addEventListener('message',receive);return()=>window.removeEventListener('message',receive);},[request,status.cache.books,busy]);
+- return <section ref={workspaceRef} className={css.workspace} aria-label="微信读书来源">
++ return <section ref={workspaceRef} className={css.workspace} aria-label="微信读书来源" style={{'--weread-cover-size':`${coverSize}px`} as React.CSSProperties}>
+  <header className={css.header}>
+   <h1>微信读书</h1>
+   <div className={css.tabs} role="group" aria-label="微信读书内容">
+@@ -64,6 +77,28 @@
+   </div>
+   {tab==='books'&&<Input className={css.search} type="search" startAdornment={<ReaderIcon name="search"/>} value={query} aria-label="搜索微信读书" placeholder="搜索书名或作者" onChange={e=>setQuery(e.currentTarget.value)}/>}
+   <div className={css.actions}>
++   {tab==='books'&&status.cache.books.length>0&&(
++    <Popover
++     label="封面大小"
++     trigger={<Button size="sm" variant="ghost" tone="neutral" aria-label="调整封面大小"><ReaderIcon name="grid"/></Button>}
++    >
++     <input
++      className={css.coverSize}
++      type="range"
++      min={MIN_COVER_SIZE}
++      max={MAX_COVER_SIZE}
++      step={8}
++      value={coverSize}
++      aria-label="封面大小"
++      aria-valuetext={`${coverSize} 像素`}
++      onChange={event => {
++       const size = event.currentTarget.valueAsNumber;
++       setCoverSize(size);
++       try { localStorage.setItem(COVER_SIZE_KEY, String(size)); } catch { /* Resizing remains available for this session. */ }
++      }}
++     />
++    </Popover>
++   )}
+    {status.enabled&&status.configured&&status.cache.syncedAt>0&&(
+     <Button
+      size="sm" variant="ghost" tone="neutral" disabled={!!busy}
+diff --git a/src/reader-ui/weread/WeReadWorkspace.module.css b/src/reader-ui/weread/WeReadWorkspace.module.css
+--- a/src/reader-ui/weread/WeReadWorkspace.module.css
++++ b/src/reader-ui/weread/WeReadWorkspace.module.css
+@@ -86,11 +86,11 @@
+ .header { justify-content: flex-start; }
+ .header .actions { margin-inline-start: auto; }
+ .header .search { inline-size: min(100%, 240px); }
+-.grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 128px), 128px)); }
++.grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--weread-cover-size)), var(--weread-cover-size))); }
+ .card .bookButton > p { line-height: 1.4; }
+ @media (max-width: 650px) {
+   .header .search { order: 1; inline-size: 100%; }
+-  .grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 128px), 1fr)); }
++  .grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--weread-cover-size)), 1fr)); }
+ }
+ 
+ /* The search and shelf commands share the header on desktop. */
+@@ -164,3 +164,13 @@
+   .header:has(.search) .actions { margin-inline-start: auto; }
+   .actions > button { inline-size: 40px; }
+ }
++
++.coverSize {
++  appearance: auto;
++  inline-size: min(152px, 65vw);
++  block-size: 32px;
++  margin: 0;
++  accent-color: var(--ui-accent);
++  cursor: pointer;
++}
++.coverSize:focus-visible { outline: 2px solid var(--ui-accent); outline-offset: 2px; }

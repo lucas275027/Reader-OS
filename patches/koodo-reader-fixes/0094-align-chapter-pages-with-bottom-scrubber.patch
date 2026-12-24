@@ -1,0 +1,30 @@
+From 72b834d8a921b118276afe688b1b10504a722c72 Mon Sep 17 00:00:00 2001
+From: lucas275027 <lucas.yelei@icloud.com>
+Date: Sat, 24 Oct 2026 16:24:36 +0800
+Subject: [PATCH] Align remaining chapter pages with the bottom scrubber
+
+---
+ src/reader-ui/reader/ReaderChrome.module.css | 6 +++---
+ 1 file changed, 3 insertions(+), 3 deletions(-)
+
+diff --git a/src/reader-ui/reader/ReaderChrome.module.css b/src/reader-ui/reader/ReaderChrome.module.css
+index 9df0eab..6e12af5 100644
+--- a/src/reader-ui/reader/ReaderChrome.module.css
++++ b/src/reader-ui/reader/ReaderChrome.module.css
+@@ -39,10 +39,10 @@
+ .readingFooter{position:absolute;z-index:42;left:calc(var(--reader-center-shell-margin,72px) + 32px);right:calc(var(--reader-center-shell-margin,72px) + 32px);bottom:calc(var(--reader-center-shell-bottom,40px) + 8px);padding:4px 0 7px;min-height:38px;color:var(--ui-secondary);}
+ .readingFooter[hidden]{display:none;}
+ .readingFooter[data-active=true] .footerScrubber,.readingFooter:focus-within .footerScrubber,.readingFooter:hover .footerScrubber{opacity:1;}
+-.footerMeta{position:relative;display:flex;align-items:center;justify-content:center;min-height:26px;font-size:11px;}
++.footerMeta{display:flex;align-items:center;justify-content:center;min-height:26px;font-size:11px;}
+ .footerMeta>button{font-size:11px;min-height:24px;height:24px;padding:0 8px;color:var(--ui-secondary);}
+-.chapterRemaining{position:absolute;right:0;max-width:35%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;}
+-.footerScrubber{opacity:0;transition:opacity 180ms ease-out;position:relative;max-width:680px;margin:2px auto 0;}
++.chapterRemaining{position:absolute;right:0;bottom:7px;display:flex;align-items:center;height:44px;max-width:90px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;}
++.footerScrubber{opacity:0;transition:opacity 180ms ease-out;position:relative;width:calc(100% - 200px);max-width:680px;margin:2px auto 0;}
+ .footerScrubber :global(.brick-slider){--brick-slider-track-size:3px;--brick-slider-thumb-size:10px;--brick-slider-range-background:var(--ui-secondary);--brick-slider-thumb-border:var(--ui-secondary);}
+ .scrubPreview{position:absolute;bottom:calc(100% + 12px);left:50%;transform:translateX(-50%);max-width:min(360px,80vw);min-width:140px;padding:10px 14px;border:1px solid var(--ui-border-subtle);border-radius:10px;background:var(--ui-overlay);box-shadow:var(--ui-shadow);display:grid;gap:3px;text-align:center;pointer-events:none;font-size:12px;}
+ .scrubPreview strong{font-size:12px;font-weight:500;max-width:320px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+-- 
+2.50.1 (Apple Git-155)
+

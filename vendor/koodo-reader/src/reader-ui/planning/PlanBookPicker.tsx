@@ -1,0 +1,11 @@
+import React from 'react';
+import {CheckboxGroup} from '@flowstack-ui/brick';
+import {Button,Input} from '../primitives/Controls';
+import css from './PlanBookPicker.module.css';
+interface Choice {key:string;name:string;author?:string;progress?:number;primaryCategory?:string;tags?:string[];}
+export function PlanBookPicker({books,selected,onChange,disabled=false,titles={}}:{books:Choice[];selected:string[];onChange:(keys:string[])=>void;disabled?:boolean;titles?:Record<string,string>}){
+ const [query,setQuery]=React.useState('');
+ const matching=books.filter(b=>`${b.name} ${b.author||''} ${b.primaryCategory||''} ${(b.tags||[]).join(' ')}`.toLowerCase().includes(query.trim().toLowerCase()));
+ const title=(key:string)=>titles[key]||books.find(b=>b.key===key)?.name||'已移除的图书';
+ return <section className={css.picker} aria-label="选择计划书目"><header><strong>这四周准备读什么？</strong><span role="status" aria-atomic="true">已选 {selected.length} / 4 本</span></header><p className={css.hint}>选择1—4本作为阅读目标。AI 会为全部已选书籍安排顺序，不会擅自删减。</p>{selected.length>0&&<ul className={css.selected} aria-label="已选计划书目">{selected.map(key=><li key={key}><span title={title(key)}>{title(key)}</span><Button variant="ghost" size="sm" disabled={disabled} aria-label={`移除计划书目：${title(key)}`} onClick={()=>onChange(selected.filter(k=>k!==key))}>移除</Button></li>)}</ul>}<Input type="search" aria-label="搜索计划书目" placeholder="搜索书名、作者或分类标签" value={query} disabled={disabled} onChange={e=>setQuery(e.currentTarget.value)}/><div className={css.results}><CheckboxGroup.Root aria-label="可选计划图书" value={selected} onValueChange={next=>{if(!disabled&&next.length<=4)onChange(next);}}>{matching.map(book=><CheckboxGroup.Item key={book.key} value={book.key} aria-label={`选择计划图书：${book.name}`} disabled={disabled||(selected.length>=4&&!selected.includes(book.key))} className={css.option}><CheckboxGroup.ItemLabel><span className={css.name}>{book.name}</span></CheckboxGroup.ItemLabel><CheckboxGroup.ItemDescription>{book.author||'未知作者'} · {book.primaryCategory||'未分类'} · 已读 {Math.round((book.progress||0)*100)}%</CheckboxGroup.ItemDescription></CheckboxGroup.Item>)}</CheckboxGroup.Root></div>{!matching.length&&<p className={css.hint}>没有找到匹配图书，试试其他关键词；已选书目仍保留。</p>}<p className={css.hint}>{selected.length>=4?'已选满4本，移除一本后可继续选择。':`可选 ${books.length} 本，已排除回收站和已读完的图书。`}</p></section>;
+}

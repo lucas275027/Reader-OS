@@ -1,0 +1,32 @@
+From e4f29c28bfd6305ce75c99826ac84483cc02c317 Mon Sep 17 00:00:00 2001
+From: lucas275027 <lucas.yelei@icloud.com>
+Date: Sun, 18 Oct 2026 22:27:08 +0800
+Subject: [PATCH] Apply quiet search surfaces to the public control wrappers
+
+---
+ src/reader-ui/reader/NavigationWorkspace.module.css | 1 +
+ src/reader-ui/reader/ReaderPanel.module.css         | 2 ++
+ 2 files changed, 3 insertions(+)
+
+diff --git a/src/reader-ui/reader/NavigationWorkspace.module.css b/src/reader-ui/reader/NavigationWorkspace.module.css
+index b91841b..a4ff803 100644
+--- a/src/reader-ui/reader/NavigationWorkspace.module.css
++++ b/src/reader-ui/reader/NavigationWorkspace.module.css
+@@ -26,3 +26,4 @@
+ .quote{font-size:15px;line-height:1.85;}
+ .tabs{margin-bottom:6px;}
+ .pinButton{color:var(--ui-muted);font-size:12px;}
++.searchSlot.searchSlot :global(.brick-input){--brick-input-background:var(--ui-subtle);--brick-input-border:transparent;--brick-input-hover-border:transparent;--brick-input-radius:999px;}
+diff --git a/src/reader-ui/reader/ReaderPanel.module.css b/src/reader-ui/reader/ReaderPanel.module.css
+index e2f2337..ab088d8 100644
+--- a/src/reader-ui/reader/ReaderPanel.module.css
++++ b/src/reader-ui/reader/ReaderPanel.module.css
+@@ -27,3 +27,5 @@
+ .scrim.scrim{background:rgba(12,15,20,.18);}
+ .panel :global(.brick-input),.panel :global(.brick-select-trigger){--brick-input-radius:12px;--brick-select-trigger-radius:12px;}
+ @media(max-width:759px){.panel.panel{border-radius:18px;}.header.header{padding:18px 18px 12px;}.body.body{padding:0 18px 18px;}}
++.panel :global(.brick-input){--brick-input-background:var(--ui-subtle);--brick-input-border:transparent;--brick-input-hover-border:transparent;}
++.panel :global(.brick-select-trigger){--brick-select-trigger-background:var(--ui-subtle);--brick-select-trigger-border:transparent;}
+-- 
+2.50.1 (Apple Git-155)
+

@@ -1,0 +1,173 @@
+diff --git a/src/reader-ui/knowledge/AnnotationStream.tsx b/src/reader-ui/knowledge/AnnotationStream.tsx
+--- a/src/reader-ui/knowledge/AnnotationStream.tsx
++++ b/src/reader-ui/knowledge/AnnotationStream.tsx
+@@ -109,7 +109,13 @@
+     setOpenKey(null);
+     window.requestAnimationFrame(() => lastRow.current?.focus());
+   };
+-  if (!active) return <p className={css.empty} role="status">暂无符合条件的{itemType}。</p>;
++  const count = <div className={css.annotationCount} role="status">{p.cards.length} 条{itemType}</div>;
++  if (!active) return <div className={css.annotationList}>
++    <div className={css.annotationIndex}>
++      {count}
++      <p className={css.empty}>暂无符合条件的{itemType}。</p>
++    </div>
++  </div>;
+   const canJump = !!active.cfi && p.books.some(book => book.key === active.bookKey);
+   const alreadyMade = knowledgeCards.some(card => card.sourceAnnotationIds.includes(active.key));
+   const activeThought = thought(active);
+@@ -117,6 +123,7 @@
+ 
+   return <div className={css.annotationList} data-detail-open={!!openItem}>
+     <div className={css.annotationIndex}>
++      {count}
+       <ul aria-label={`${itemType}列表`}>
+         {Array.from(groups, ([bookKey, items], index) => {
+           const expanded = expandedBooks.get(bookKey) ?? index === 0;
+diff --git a/src/reader-ui/knowledge/AnnotationWorkspace.tsx b/src/reader-ui/knowledge/AnnotationWorkspace.tsx
+--- a/src/reader-ui/knowledge/AnnotationWorkspace.tsx
++++ b/src/reader-ui/knowledge/AnnotationWorkspace.tsx
+@@ -17,7 +17,9 @@
+   const toolbarTarget = React.useContext(AnnotationToolbarTarget);
+   const search = React.useContext(KnowledgeSearchContext),
+     [book, setBook] = React.useState('all'),
+-    [tags, setTags] = React.useState<string[]>([]);
++    [tags, setTags] = React.useState<string[]>([]),
++    [sorting, setSorting] = React.useState(false),
++    [sortError, setSortError] = React.useState('');
+   React.useEffect(() => {
+     const refresh=()=>p.handleFetchNotes();refresh();
+     window.addEventListener('reader-center:inventory-updated',refresh);
+@@ -56,10 +58,25 @@
+   const globalSearch = p.isSearch ? new Set((p.searchResults as unknown[]).map(item => typeof item === 'object' && item ? (item as any).key : item)) : null;
+   const cards = records.filter((note, index) => (book === 'all' || note.bookKey === book) && tags.every(tag => (note.tag || []).includes(tag)) && matchesKnowledgeSearch(search, note, names[note.bookKey]) && (!globalSearch || globalSearch.has(note.key) || globalSearch.has(index)));
+   const filterCount = tags.length + Number(book !== 'all');
++  const sort = p.noteSortCode?.sort === 2 ? 2 : 1;
++  const order = p.noteSortCode?.order === 1 ? 1 : 2;
++  const updateSort = async (next: { sort: number; order: number }) => {
++    setSorting(true);
++    setSortError('');
++    try {
++      ConfigService.setReaderConfig('noteSortCode', JSON.stringify(next));
++      p.handleNoteSortCode?.(next);
++      await p.handleFetchNotes();
++    } catch (reason) {
++      setSortError(reason instanceof Error ? reason.message : '排序失败，请重试');
++    } finally {
++      setSorting(false);
++    }
++  };
+   const toolbar = <div className={css.annotationToolbar} role="group" aria-label="摘录与笔记工具">
+-    <Popover label="筛选摘录与笔记" trigger={
++    <Popover label="筛选与排序" trigger={
+       <Button className={css.annotationFilter} size="sm" variant="ghost" tone="neutral" data-filtered={filterCount > 0}>
+-        <ReaderIcon name="filter"/>筛选{filterCount > 0 && <span className={css.filterCount}>{filterCount}</span>}
++        <ReaderIcon name="filter"/>筛选与排序{filterCount > 0 && <span className={css.filterCount}>{filterCount}</span>}
+       </Button>
+     }>
+       <div className={css.annotationFilterPanel}>
+@@ -81,10 +98,25 @@
+         </div>
+         {filterCount > 0 && <Button size="sm" variant="ghost" tone="neutral"
+           onClick={() => { setBook('all'); setTags([]); }}>清除筛选</Button>}
++        {p.handleNoteSortCode && <div className={css.annotationSortFields} role="group" aria-label="排序">
++          <label className={css.annotationBookField}>
++            排序依据
++            <select value={sort} disabled={sorting} onChange={event => void updateSort({ sort: Number(event.currentTarget.value), order })}>
++              <option value={1}>创建时间</option>
++              <option value={2}>阅读进度</option>
++            </select>
++          </label>
++          <label className={css.annotationBookField}>
++            排序方向
++            <select value={order} disabled={sorting} onChange={event => void updateSort({ sort, order: Number(event.currentTarget.value) })}>
++              <option value={2}>降序</option>
++              <option value={1}>升序</option>
++            </select>
++          </label>
++        </div>}
++        {sortError && <Message error>{sortError}</Message>}
+       </div>
+     </Popover>
+-    {p.handleSortDisplay && <Button size="sm" variant="ghost" tone="neutral" onClick={() => p.handleSortDisplay?.(true)}>排序</Button>}
+-    {!loadingBooks && <span className={css.annotationCount} role="status">{cards.length} 条</span>}
+   </div>;
+   return <div className={`${css.content} ${css.annotationContent}`}>
+     {toolbarTarget ? createPortal(toolbar, toolbarTarget) : toolbar}
+diff --git a/src/reader-ui/knowledge/KnowledgeWorkspace.module.css b/src/reader-ui/knowledge/KnowledgeWorkspace.module.css
+--- a/src/reader-ui/knowledge/KnowledgeWorkspace.module.css
++++ b/src/reader-ui/knowledge/KnowledgeWorkspace.module.css
+@@ -80,7 +80,16 @@
+ .annotationToolbar > button { min-block-size:34px; font-size:.8125rem; padding-inline:7px; }
+ .annotationFilter svg { inline-size:15px; block-size:15px; }
+ .filterCount { font-variant-numeric:tabular-nums; }
+-.annotationCount { color:var(--ui-secondary); margin-inline:6px 2px; font-size:.75rem; white-space:nowrap; }
++.annotationCount {
++ position:sticky;
++ inset-block-start:0;
++ z-index:1;
++ padding:3px 10px 6px;
++ color:var(--ui-secondary);
++ background:var(--ui-canvas);
++ font-size:.8125rem;
++ font-variant-numeric:tabular-nums;
++}
+ .annotationFilterPanel {
+  display:grid;
+  gap:12px;
+@@ -92,6 +101,13 @@
+  font-size:.8125rem;
+ }
+ .annotationFilterPanel > button { justify-self:start; }
++.annotationSortFields {
++ display:grid;
++ grid-template-columns:minmax(0, 1fr) minmax(0, 1fr);
++ gap:8px;
++ padding-block-start:10px;
++ border-block-start:1px solid var(--ui-border-subtle);
++}
+ .annotationBookField,.annotationTagField { display:grid; gap:5px; min-inline-size:0; font-weight:600; }
+ .annotationBookField select {
+  inline-size:100%;
+diff --git a/src/containers/lists/noteList/index.tsx b/src/containers/lists/noteList/index.tsx
+--- a/src/containers/lists/noteList/index.tsx
++++ b/src/containers/lists/noteList/index.tsx
+@@ -1,7 +1,7 @@
+ import { connect } from "react-redux";
+ import { stateType } from "../../../store";
+ import NoteList from "./component";
+-import { handleFetchNotes, handleShowPopupNote, handleNoteKey, handleSortDisplay } from "../../../store/actions";
++import { handleFetchNotes, handleShowPopupNote, handleNoteKey, handleNoteSortCode } from "../../../store/actions";
+ import { withTranslation } from "react-i18next";
+ const mapStateToProps = (state: stateType) => {
+   return {
+@@ -11,13 +11,14 @@
+     isSearch: state.manager.isSearch,
+     isCollapsed: state.sidebar.isCollapsed,
+     searchResults: state.manager.searchResults,
+-    tabMode: state.sidebar.mode
++    tabMode: state.sidebar.mode,
++    noteSortCode: state.manager.noteSortCode
+   };
+ };
+ const actionCreator = {
+   handleFetchNotes,
+   handleShowPopupNote,
+   handleNoteKey,
+-  handleSortDisplay
++  handleNoteSortCode
+ };
+ export default connect(mapStateToProps, actionCreator)((withTranslation()(NoteList) as any));
+diff --git a/src/containers/lists/noteList/interface.tsx b/src/containers/lists/noteList/interface.tsx
+--- a/src/containers/lists/noteList/interface.tsx
++++ b/src/containers/lists/noteList/interface.tsx
+@@ -9,7 +9,8 @@
+   searchResults: number[];
+   tabMode: string;
+   handleFetchNotes: () => void;
+-  handleSortDisplay?: (open: boolean) => void;
++  noteSortCode?: { sort: number; order: number };
++  handleNoteSortCode?: (value: { sort: number; order: number }) => void;
+   handleShowPopupNote: (isOpen: boolean) => void;
+   handleNoteKey: (key: string) => void;
+   t: (title: string) => string;

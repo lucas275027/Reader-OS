@@ -1,0 +1,1136 @@
+From 3c01b19d51b11aebb672118a5446d6c95c8efd03 Mon Sep 17 00:00:00 2001
+From: lucas275027 <lucas.yelei@icloud.com>
+Date: Sat, 17 Oct 2026 08:08:09 +0800
+Subject: [PATCH] Rebuild AI reading conversation and poster in independent
+ task UI
+
+---
+ .../popups/popupAssist/component.test.tsx     |  26 +
+ .../popups/popupAssist/component.tsx          | 620 +++---------------
+ .../popups/popupAssist/interface.tsx          |   1 +
+ src/pages/reader/component.test.tsx           |   7 +
+ src/pages/reader/component.tsx                |   5 +-
+ src/reader-ui/reader/AiPanel.module.css       |  17 +
+ src/reader-ui/reader/AiPanel.test.tsx         |  23 +
+ src/reader-ui/reader/AiPanel.tsx              |  23 +
+ src/reader-ui/reader/AiSharePanel.test.tsx    |  20 +
+ src/reader-ui/reader/AiSharePanel.tsx         |  23 +
+ src/utils/reader/readerCenterAiAbort.test.ts  |   8 +
+ src/utils/reader/readerCenterHostBridge.ts    |  11 +-
+ 12 files changed, 246 insertions(+), 538 deletions(-)
+ create mode 100644 src/components/popups/popupAssist/component.test.tsx
+ create mode 100644 src/reader-ui/reader/AiPanel.module.css
+ create mode 100644 src/reader-ui/reader/AiPanel.test.tsx
+ create mode 100644 src/reader-ui/reader/AiPanel.tsx
+ create mode 100644 src/reader-ui/reader/AiSharePanel.test.tsx
+ create mode 100644 src/reader-ui/reader/AiSharePanel.tsx
+ create mode 100644 src/utils/reader/readerCenterAiAbort.test.ts
+
+diff --git a/src/components/popups/popupAssist/component.test.tsx b/src/components/popups/popupAssist/component.test.tsx
+new file mode 100644
+index 0000000..555cf74
+--- /dev/null
++++ b/src/components/popups/popupAssist/component.test.tsx
+@@ -0,0 +1,26 @@
++import PopupAssist from './component';
++import {requestReaderCenterAi} from '../../../utils/reader/readerCenterHostBridge';
++declare const it:any,expect:any,jest:any;
++jest.mock('../../../reader-ui/reader/AiPanel',()=>({AiPanel:()=>null}));
++jest.mock('../../../reader-ui/reader/AiSharePanel',()=>({AiSharePanel:()=>null}));
++jest.mock('../../../assets/lib/kookit-extra-browser.min',()=>({ConfigService:{getReaderConfig:()=>'',getObjectConfig:()=>[],setObjectConfig:require('@jest/globals').jest.fn()}}));
++jest.mock('../../../utils/reader/readerCenterHostBridge',()=>({requestReaderCenterAi:require('@jest/globals').jest.fn(),requestReaderCenterAiStatus:require('@jest/globals').jest.fn(),openReaderCenterAiSettings:()=>{}}));
++jest.mock('../../../utils/request/reader',()=>({getAnswerStream:()=>{}}));
++jest.mock('../../../utils/request/common',()=>({chatStream:()=>{}}));
++jest.mock('file-saver',()=>({saveAs:()=>{}}));
++function create(){const p:any={embedded:true,currentBook:{key:'a',name:'测试书'},chapter:'第一章',originalText:'正文',quoteText:'',plugins:[],t:(s:string)=>s,handleQuoteText:()=>{}};const instance=new (PopupAssist as any)(p);instance.mounted=true;instance.setState=(next:any,done:any)=>{instance.state={...instance.state,...(typeof next==='function'?next(instance.state):next)};done?.();};instance.state.hostAiConfigured=true;return instance;}
++it('retains a failed question, retries without duplicate history and rejects duplicate in-flight sends',async()=>{
++ const panel=create();(requestReaderCenterAi as any).mockRejectedValueOnce(new Error('服务暂不可用')).mockResolvedValueOnce('真实回答');
++ await panel.handleEmbeddedQuestion('原来的问题');expect(panel.state.inputQuestion).toBe('原来的问题');expect(panel.state.hostAiError).toBe('服务暂不可用');
++ await panel.retryQuestion();expect(panel.state.askHistory).toEqual([{role:'user',content:'原来的问题'},{role:'assistant',content:'真实回答'}]);
++ let finish:any;(requestReaderCenterAi as any).mockImplementationOnce(()=>new Promise(r=>finish=r));const pending=panel.handleEmbeddedQuestion('下一问');await panel.handleEmbeddedQuestion('不应发送');expect(requestReaderCenterAi).toHaveBeenCalledTimes(3);finish('第二个回答');await pending;panel.componentWillUnmount();
++});
++it('ignores old answers when cancelled or switched to another book and resets waiting state',async()=>{
++ const panel=create();let finish:any;(requestReaderCenterAi as any).mockImplementationOnce(()=>new Promise(r=>finish=r));const pending=panel.handleEmbeddedQuestion('未完成的问题');panel.stopWaiting();finish('过期回答');await pending;expect(panel.state.isWaiting).toBe(false);expect(panel.state.inputQuestion).toBe('未完成的问题');expect(panel.state.askHistory.some((m:any)=>m.content==='过期回答')).toBe(false);
++ let next:any;(requestReaderCenterAi as any).mockImplementationOnce(()=>new Promise(r=>next=r));const second=panel.handleEmbeddedQuestion('另一个问题');const previous=panel.props;panel.props={...previous,currentBook:{key:'b',name:'新书'}};panel.componentDidUpdate(previous,panel.state);next('上一本书的回答');await second;expect(panel.state.isWaiting).toBe(false);expect(panel.state.askHistory).toEqual([]);panel.componentWillUnmount();
++});
++it('aborts the bridge listener on close and cannot publish a late answer',async()=>{
++ const panel=create();let finish:any;(requestReaderCenterAi as any).mockImplementationOnce(()=>new Promise(r=>finish=r));const pending=panel.handleEmbeddedQuestion('关闭前的问题');
++ const signal=(requestReaderCenterAi as any).mock.calls.slice(-1)[0][1].signal;panel.componentWillUnmount();expect(signal.aborted).toBe(true);finish('关闭后的回答');await pending;
++ expect(panel.state.askHistory.some((message:any)=>message.content==='关闭后的回答')).toBe(false);
++});
+diff --git a/src/components/popups/popupAssist/component.tsx b/src/components/popups/popupAssist/component.tsx
+index 7ed0020..3804bcd 100644
+--- a/src/components/popups/popupAssist/component.tsx
++++ b/src/components/popups/popupAssist/component.tsx
+@@ -1,21 +1,12 @@
+ import React from "react";
+-import "../popupDict/popupDict.css";
+-import "./popupAssist.css";
+ import { PopupAssistProps, PopupAssistState, AiChatMessage } from "./interface";
+ import {
+   ConfigService,
+   KookitConfig,
+ } from "../../../assets/lib/kookit-extra-browser.min";
+-import Parser from "html-react-parser";
+-import DOMPurify from "dompurify";
+-import { Trans } from "react-i18next";
+-import { handleContextMenu } from "../../../utils/common";
+-import toast from "react-hot-toast";
+ import { saveAs } from "file-saver";
+ import { getAnswerStream } from "../../../utils/request/reader";
+ import { chatStream } from "../../../utils/request/common";
+-import { marked } from "marked";
+-import { sampleQuestion } from "../../../constants/settingList";
+ import {
+   openReaderCenterAiSettings,
+   requestReaderCenterAi,
+@@ -27,10 +18,11 @@ import {
+ } from "../../../utils/reader/readerCenterAiSelection";
+ import {
+   buildReaderCenterAiPosterContent,
+-  renderReaderCenterAiPosterCanvas,
+   ReaderCenterAiPosterContent,
+ } from "../../../utils/reader/readerCenterAiPoster";
+ import { getLatestReaderCenterAiExchange } from "../../../utils/reader/readerCenterAiAnswerActions";
++import {AiPanel} from "../../../reader-ui/reader/AiPanel";
++import {AiSharePanel} from "../../../reader-ui/reader/AiSharePanel";
+ class PopupAssist extends React.Component<PopupAssistProps, PopupAssistState> {
+   chatBoxRef: React.RefObject<HTMLDivElement>;
+   textareaRef: React.RefObject<HTMLTextAreaElement>;
+@@ -39,6 +31,11 @@ class PopupAssist extends React.Component<PopupAssistProps, PopupAssistState> {
+   isHydrating = false;
+   private aiRequestGate = new ReaderCenterAiRequestGate();
+   private pendingSelectionQuestion = false;
++  private mounted = false;
++  private requestPending = false;
++  private questionAbort: AbortController | null = null;
++  private statusAbort: AbortController | null = null;
++  private statusGate = new ReaderCenterAiRequestGate();
+ 
+   constructor(props: PopupAssistProps) {
+     super(props);
+@@ -56,6 +53,7 @@ class PopupAssist extends React.Component<PopupAssistProps, PopupAssistState> {
+       hostAiError: "",
+       selectedContext: "",
+       posterContent: null,
++      failedQuestion: "",
+     };
+     this.chatBoxRef = React.createRef();
+     this.textareaRef = React.createRef();
+@@ -163,7 +161,7 @@ class PopupAssist extends React.Component<PopupAssistProps, PopupAssistState> {
+     const quoteText = (this.props.quoteText || "").trim();
+     if (!quoteText) return;
+     if (this.props.embedded) {
+-      this.aiRequestGate.invalidate();
++      this.aiRequestGate.invalidate();this.questionAbort?.abort();this.requestPending=false;
+       this.pendingSelectionQuestion = true;
+       const settledHistory =
+         this.state.isWaiting && this.state.askHistory[this.state.askHistory.length - 1]?.role === "user"
+@@ -199,6 +197,7 @@ class PopupAssist extends React.Component<PopupAssistProps, PopupAssistState> {
+     this.props.handleQuoteText("");
+   };
+   componentDidMount(): void {
++    this.mounted = true;
+     this.loadChatHistory();
+     this.consumeQuoteText();
+     if (this.props.embedded) {
+@@ -224,16 +223,17 @@ class PopupAssist extends React.Component<PopupAssistProps, PopupAssistState> {
+     prevProps: PopupAssistProps,
+     prevState: PopupAssistState
+   ): void {
++    if (prevProps.currentBook?.key !== this.props.currentBook?.key) {
++      this.aiRequestGate.invalidate(); this.statusGate.invalidate();
++      this.questionAbort?.abort(); this.statusAbort?.abort(); this.requestPending=false;
++      this.stopUpdateInterval();this.answerTextAccumulator="";this.pendingSelectionQuestion=false;
++      this.setState({selectedContext:"",hostAiError:"",posterContent:null,isWaiting:false,inputQuestion:"",question:"",answer:"",failedQuestion:""});
++      this.loadChatHistory();
++      if(this.props.embedded)void this.refreshEmbeddedAiStatus();
++      return;
++    }
+     if (this.props.embedded) {
+       if (prevProps.quoteText !== this.props.quoteText && this.props.quoteText) this.consumeQuoteText();
+-      if (prevProps.currentBook?.key !== this.props.currentBook?.key) {
+-        this.aiRequestGate.invalidate();
+-        this.pendingSelectionQuestion = false;
+-        this.setState({ selectedContext: "", hostAiError: "", posterContent: null });
+-        this.loadChatHistory();
+-        void this.refreshEmbeddedAiStatus();
+-        return;
+-      }
+       if (!this.isHydrating && prevState.askHistory !== this.state.askHistory) {
+         const bookKey = this.props.currentBook?.key;
+         if (bookKey) this.saveHistory(bookKey, "ask", this.state.askHistory);
+@@ -263,10 +263,6 @@ class PopupAssist extends React.Component<PopupAssistProps, PopupAssistState> {
+     if (prevProps.quoteText !== this.props.quoteText && this.props.quoteText) {
+       this.consumeQuoteText();
+     }
+-    if (prevProps.currentBook?.key !== this.props.currentBook?.key) {
+-      this.loadChatHistory();
+-      return;
+-    }
+     if (this.isHydrating) {
+       return;
+     }
+@@ -282,7 +278,9 @@ class PopupAssist extends React.Component<PopupAssistProps, PopupAssistState> {
+     }
+   }
+   componentWillUnmount(): void {
+-    this.aiRequestGate.invalidate();
++    this.mounted=false;
++    this.aiRequestGate.invalidate();this.statusGate.invalidate();
++    this.questionAbort?.abort();this.statusAbort?.abort();
+     this.saveChatHistory();
+     if (this.updateInterval) {
+       clearInterval(this.updateInterval);
+@@ -290,19 +288,16 @@ class PopupAssist extends React.Component<PopupAssistProps, PopupAssistState> {
+     }
+   }
+   refreshEmbeddedAiStatus = async () => {
+-    if (!this.props.embedded) return;
+-    if (window.parent === window) { this.setState({ hostAiConfigured: false, hostAiError: "" }); return; }
+-    this.setState({ hostAiConfigured: null, hostAiError: "" });
++    if (!this.props.embedded) {this.props.handleFetchPlugins();return;}
++    this.statusAbort?.abort();const abort=new AbortController();this.statusAbort=abort;
++    const token=this.statusGate.next();
++    if(window.parent===window){this.setState({hostAiConfigured:false,hostAiError:"当前页面未连接 Obsidian Reader OS，请在插件中配置并使用 AI 问书。"});return;}
++    this.setState({hostAiConfigured:null,hostAiError:""});
+     try {
+-      const status = await requestReaderCenterAiStatus();
+-      this.setState({ hostAiConfigured: status.configured, hostAiError: "" }, () => {
+-        if (status.configured && this.pendingSelectionQuestion) {
+-          void this.handleEmbeddedSelectionQuestion();
+-        }
+-      });
+-    } catch (error) {
+-      this.setState({ hostAiConfigured: false, hostAiError: error instanceof Error ? error.message : "无法连接 AI问书服务" });
+-    }
++      const status=await requestReaderCenterAiStatus({signal:abort.signal});
++      if(!this.mounted||!this.statusGate.isCurrent(token))return;
++      this.setState({hostAiConfigured:status.configured,hostAiError:""},()=>{if(status.configured&&this.pendingSelectionQuestion)void this.handleEmbeddedSelectionQuestion();});
++    }catch(error){if(this.mounted&&this.statusGate.isCurrent(token)&&!abort.signal.aborted)this.setState({hostAiConfigured:false,hostAiError:error instanceof Error?error.message:"无法连接 AI 问书服务"});}
+   };
+   handleEmbeddedSelectionQuestion = async () => {
+     if (!this.pendingSelectionQuestion || !this.state.selectedContext) return;
+@@ -311,31 +306,43 @@ class PopupAssist extends React.Component<PopupAssistProps, PopupAssistState> {
+   };
+ 
+   handleEmbeddedQuestion = async (question: string) => {
+-    const q = question.trim().slice(0, 4000);
+-    const bookKey = this.props.currentBook?.key || "";
+-    if (!q || !bookKey || this.state.isWaiting) return;
+-    const requestToken = this.aiRequestGate.next();
+-    const history = this.state.askHistory.slice(-20);
+-    const userMessage: AiChatMessage = { role: "user", content: q };
+-    this.setState({ askHistory: [...history, userMessage], inputQuestion: "", answer: "", isWaiting: true, hostAiError: "", posterContent: null });
++    const q=question.trim().slice(0,4000),bookKey=this.props.currentBook?.key || "";
++    if(!q||!bookKey||this.requestPending)return;
++    this.requestPending=true;
++    const requestToken=this.aiRequestGate.next(),abort=new AbortController();this.questionAbort?.abort();this.questionAbort=abort;
++    const all=this.state.askHistory,last=all[all.length-1];
++    const history=(this.state.failedQuestion===q&&last?.role==='user'&&last.content===q?all.slice(0,-1):all).slice(-20);
++    const userMessage:AiChatMessage={role:'user',content:q};
++    this.setState({askHistory:[...history,userMessage],inputQuestion:"",question:q,answer:"",isWaiting:true,hostAiError:"",posterContent:null,failedQuestion:""});
+     try {
+-      const answer = await requestReaderCenterAi({
+-        bookKey, bookTitle: (this.props.currentBook?.name || "").slice(0,300),
+-        chapter: (this.props.chapter || "").slice(0,1000), question: q,
+-        selectedText: this.state.selectedContext.slice(0,12000),
+-        context: (this.props.originalText || "").slice(0,40000), history,
+-      });
+-      if (!this.aiRequestGate.isCurrent(requestToken)) return;
+-      this.setState({ askHistory: [...history, userMessage, { role: "assistant", content: answer }], isWaiting: false, hostAiError: "" });
+-      if (ConfigService.getReaderConfig("isManualScroll") !== "yes") setTimeout(this.scrollToBottom, 0);
+-    } catch (error) {
+-      if (!this.aiRequestGate.isCurrent(requestToken)) return;
+-      this.setState({ isWaiting: false, hostAiError: error instanceof Error ? error.message : "AI问书请求失败" });
+-    }
++      const answer=await requestReaderCenterAi({bookKey,bookTitle:(this.props.currentBook?.name||"").slice(0,300),chapter:(this.props.chapter||"").slice(0,1000),question:q,selectedText:this.state.selectedContext.slice(0,12000),context:(this.props.originalText||"").slice(0,40000),history},{signal:abort.signal});
++      if(!this.mounted||!this.aiRequestGate.isCurrent(requestToken))return;
++      this.setState({askHistory:[...history,userMessage,{role:'assistant',content:answer}],isWaiting:false,hostAiError:"",failedQuestion:""});
++      if(ConfigService.getReaderConfig('isManualScroll')!=='yes')this.scrollToBottom();
++    }catch(error){
++      if(!this.mounted||!this.aiRequestGate.isCurrent(requestToken)||abort.signal.aborted)return;
++      this.setState((state)=>({isWaiting:false,hostAiError:error instanceof Error?error.message:'AI 问书请求失败',inputQuestion:state.inputQuestion || q,failedQuestion:q}));
++    }finally{if(this.aiRequestGate.isCurrent(requestToken))this.requestPending=false;}
++  };
++  stopWaiting = () => {
++    this.aiRequestGate.invalidate();this.questionAbort?.abort();this.requestPending=false;
++    this.stopUpdateInterval();this.answerTextAccumulator="";
++    this.setState(state=>({isWaiting:false,answer:"",inputQuestion:state.inputQuestion || state.question,failedQuestion:state.question,hostAiError:"已停止等待，可重试上次问题。"}));
++  };
++  retryQuestion = () => {
++    if(this.props.embedded)return this.handleEmbeddedQuestion(this.state.failedQuestion);
++    this.submitQuestion(this.state.failedQuestion);
++  };
++  submitQuestion = (question:string) => {
++    if(this.props.embedded){void this.handleEmbeddedQuestion(question);return;}
++    const q=question.trim().slice(0,4000);if(!q||this.requestPending)return;
++    this.requestPending=true;
++    const field=this.state.mode==='ask'?'askHistory':'chatHistory',all=this.state[field],last=all[all.length-1];
++    const history=this.state.failedQuestion===q&&last?.role==='user'&&last.content===q?all.slice(0,-1):all;
++    this.setState({[field]:[...history,{role:'user',content:q}],question:q,inputQuestion:"",answer:"",isWaiting:true,failedQuestion:"",hostAiError:""} as any,()=>{void this.handleAnswer();});
+   };
+-
+   getLatestEmbeddedAnswer = () =>
+-    getLatestReaderCenterAiExchange(this.state.askHistory);
++    getLatestReaderCenterAiExchange(this.state.mode === "ask" ? this.state.askHistory : this.state.chatHistory);
+ 
+   openAnswerPoster = () => {
+     const latest = this.getLatestEmbeddedAnswer();
+@@ -353,60 +360,11 @@ class PopupAssist extends React.Component<PopupAssistProps, PopupAssistState> {
+ 
+   closeAnswerPoster = () => this.setState({ posterContent: null });
+ 
+-  exportAnswerPoster = () => {
+-    const poster = this.state.posterContent;
+-    if (!poster) return;
+-    const canvas = renderReaderCenterAiPosterCanvas(poster);
+-    canvas.toBlob((blob) => {
+-      if (!blob) return;
+-      const safeBookName = (poster.bookTitle || "Reader-OS").replace(/[\\/:*?"<>|]/g, "-");
+-      saveAs(blob, `${safeBookName}-AI阅读洞察.png`);
+-    }, "image/png");
+-  };
+-
+-  copyAnswerPoster = () => {
+-    const poster = this.state.posterContent;
+-    if (!poster) return;
+-    const canvas = renderReaderCenterAiPosterCanvas(poster);
+-    canvas.toBlob(async (blob) => {
+-      if (!blob) return;
+-      try {
+-        const ClipboardItemCtor = (window as any).ClipboardItem;
+-        if (!navigator.clipboard?.write || !ClipboardItemCtor) {
+-          throw new Error("Clipboard image API unavailable");
+-        }
+-        await navigator.clipboard.write([new ClipboardItemCtor({ "image/png": blob })]);
+-        toast.success("图片已复制");
+-      } catch (_error) {
+-        toast("当前环境不支持直接复制图片，请使用导出 PNG");
+-      }
+-    }, "image/png");
+-  };
+-
+   copyLatestEmbeddedAnswer = async () => {
+-    const latest = this.getLatestEmbeddedAnswer();
+-    if (!latest) return;
+-    try {
+-      if (navigator.clipboard?.writeText) {
+-        await navigator.clipboard.writeText(latest.answer);
+-      } else {
+-        const textarea = document.createElement("textarea");
+-        textarea.value = latest.answer;
+-        textarea.setAttribute("readonly", "");
+-        textarea.style.position = "fixed";
+-        textarea.style.opacity = "0";
+-        document.body.appendChild(textarea);
+-        textarea.select();
+-        const copied = document.execCommand("copy");
+-        textarea.remove();
+-        if (!copied) throw new Error("Copy command failed");
+-      }
+-      toast.success("回答已复制");
+-    } catch (_error) {
+-      toast("当前环境不支持直接复制回答");
+-    }
++    const latest=this.getLatestEmbeddedAnswer();if(!latest)throw new Error("暂无可复制的回答");
++    if(!navigator.clipboard?.writeText)throw new Error("当前环境无法访问剪贴板");
++    await navigator.clipboard.writeText(latest.answer);
+   };
+-
+   focusEmbeddedFollowUp = () => {
+     const textarea = this.textareaRef.current;
+     if (!textarea) return;
+@@ -415,35 +373,6 @@ class PopupAssist extends React.Component<PopupAssistProps, PopupAssistState> {
+     textarea.setSelectionRange(end, end);
+   };
+ 
+-  renderAnswerPoster() {
+-    const poster = this.state.posterContent as ReaderCenterAiPosterContent | null;
+-    if (!poster) return null;
+-    return (
+-      <div className="reader-center-ai-poster-overlay" role="dialog" aria-modal="true" aria-label="AI 阅读洞察预览" onMouseDown={this.closeAnswerPoster}>
+-        <div className="reader-center-ai-poster-shell" onMouseDown={(event) => event.stopPropagation()}>
+-          <div className="reader-center-ai-poster-toolbar">
+-            <strong>阅读洞察</strong>
+-            <button type="button" aria-label="关闭海报预览" onClick={this.closeAnswerPoster}><span className="icon-close" aria-hidden="true"></span></button>
+-          </div>
+-          <div className="reader-center-ai-poster-stage">
+-            <article className="reader-center-ai-poster-preview">
+-              <h3>{poster.title}</h3>
+-              <div className="reader-center-ai-poster-meta">{[poster.bookTitle, poster.chapter].filter(Boolean).join(" · ")}</div>
+-              {poster.quote && <blockquote className="reader-center-ai-poster-quote">{poster.quote}</blockquote>}
+-              <ol>{poster.points.map((point, index) => <li key={`${index}-${point}`}>{point}</li>)}</ol>
+-              {poster.summary && <p className="reader-center-ai-poster-summary">{poster.summary}</p>}
+-              <footer>Lucas Reader OS · AI 阅读洞察</footer>
+-            </article>
+-          </div>
+-          <div className="reader-center-ai-poster-actions">
+-            <button type="button" onClick={this.exportAnswerPoster}>导出 PNG</button>
+-            <button type="button" onClick={this.copyAnswerPoster}>复制图片</button>
+-          </div>
+-        </div>
+-      </div>
+-    );
+-  }
+-
+   autoResizeTextarea = () => {
+     const el = this.textareaRef.current;
+     if (!el) return;
+@@ -499,6 +428,7 @@ class PopupAssist extends React.Component<PopupAssistProps, PopupAssistState> {
+     this.handleDoAnswer(originalText);
+   }
+   handleDoAnswer = async (text: string) => {
++    const token=this.aiRequestGate.next();
+     try {
+       if (
+         this.state.aiService &&
+@@ -540,6 +470,7 @@ class PopupAssist extends React.Component<PopupAssistProps, PopupAssistState> {
+           systemPrompt + "\n\nUser question: " + currentQuestion,
+           historyMessages,
+           (result) => {
++            if(!this.mounted||!this.aiRequestGate.isCurrent(token))return;
+             if (result && result.done) {
+               return;
+             }
+@@ -551,6 +482,7 @@ class PopupAssist extends React.Component<PopupAssistProps, PopupAssistState> {
+             }
+           }
+         );
++        if(!this.mounted||!this.aiRequestGate.isCurrent(token))return;
+         this.stopUpdateInterval(this.answerTextAccumulator);
+         const finalAnswer = this.answerTextAccumulator;
+         this.answerTextAccumulator = "";
+@@ -582,6 +514,7 @@ class PopupAssist extends React.Component<PopupAssistProps, PopupAssistState> {
+         this.state.aiService &&
+         this.state.aiService !== "official-ai-assistant-plugin"
+       ) {
++        throw new Error("此阅读助手尚不支持当前请求，请选择已配置的服务");
+       } else if (this.props.isAuthed) {
+         let plugin = this.props.plugins.find(
+           (item) => item.key === "official-ai-assistant-plugin"
+@@ -599,6 +532,7 @@ class PopupAssist extends React.Component<PopupAssistProps, PopupAssistState> {
+             : this.state.chatHistory,
+           this.state.mode,
+           (result) => {
++            if(!this.mounted||!this.aiRequestGate.isCurrent(token))return;
+             if (result && result.text) {
+               if (!this.answerTextAccumulator) {
+                 this.setState({ isWaiting: false });
+@@ -607,6 +541,7 @@ class PopupAssist extends React.Component<PopupAssistProps, PopupAssistState> {
+             }
+           }
+         );
++        if(!this.mounted||!this.aiRequestGate.isCurrent(token))return;
+         this.stopUpdateInterval(this.answerTextAccumulator);
+         const finalAnswer = this.answerTextAccumulator;
+         this.answerTextAccumulator = "";
+@@ -642,24 +577,21 @@ class PopupAssist extends React.Component<PopupAssistProps, PopupAssistState> {
+         if (ConfigService.getReaderConfig("isManualScroll") !== "yes") {
+           this.scrollToBottom();
+         }
+-      }
++      } else {throw new Error("请先配置可用的阅读助手服务");}
+     } catch (error) {
+-      toast.error(
+-        this.props.t("Error happened") +
+-          ": " +
+-          (error instanceof Error ? error.message : String(error))
+-      );
+-      console.error(error);
++      if(!this.mounted||!this.aiRequestGate.isCurrent(token))return;
++      this.stopUpdateInterval();
+       this.setState({
+-        answer: this.props.t("Error happened"),
++        answer: "",isWaiting:false,hostAiError:error instanceof Error?error.message:"请求失败，请重试",failedQuestion:this.state.question,inputQuestion:this.state.inputQuestion || this.state.question,
+       });
+-    }
++    } finally {if(this.aiRequestGate.isCurrent(token)){this.requestPending=false;if(this.mounted&&this.state.isWaiting)this.setState({isWaiting:false});}}
+   };
+   handleChangeAiService = (aiService: string) => {
+     let plugin = this.props.plugins.find((item) => item.key === aiService);
+     if (!plugin) {
+       return;
+     }
++    if(this.state.isWaiting)this.stopWaiting();
+     this.setState(
+       {
+         aiService: aiService,
+@@ -668,41 +600,16 @@ class PopupAssist extends React.Component<PopupAssistProps, PopupAssistState> {
+       () => {
+         ConfigService.setReaderConfig("aiService", aiService);
+         if (!plugin) return;
+-        this.handleAnswer();
+       }
+     );
+   };
+-  handleRenderHistoryMessage = (message: any[]) => {
+-    return message.map((item, index) => {
+-      return (
+-        <div
+-          key={index}
+-          className={
+-            item.role === "assistant"
+-              ? "popup-message-assistant"
+-              : "popup-message-user"
+-          }
+-        >
+-          {Parser(
+-            DOMPurify.sanitize(
+-              marked.parse(item.content) + "<address></address>"
+-            ) || " ",
+-            {
+-              replace: (_domNode) => {},
+-            }
+-          )}
+-        </div>
+-      );
+-    });
+-  };
+   handleExportChatHistory = () => {
+     const messages =
+       this.state.mode === "ask"
+         ? this.state.askHistory
+         : this.state.chatHistory;
+     if (messages.length === 0) {
+-      toast(this.props.t("Nothing to export"));
+-      return;
++      throw new Error("暂无可导出的对话");
+     }
+     const now = new Date();
+     const year = now.getFullYear();
+@@ -723,370 +630,13 @@ class PopupAssist extends React.Component<PopupAssistProps, PopupAssistState> {
+       new Blob([JSON.stringify(exportData, null, 2)], {
+         type: "application/json;charset=UTF-8",
+       }),
+-      `KoodoReader-${modeLabel}-Assistant-${bookName}-${dateStr}.json`
++      `ReaderOS-${modeLabel}-Assistant-${bookName.replace(/[\\/:*?"<>|]/g,"-")}-${dateStr}.json`
+     );
+-    toast.success(this.props.t("Export successful"));
+-  };
+-  handleNewQuestion = (question: string) => {
+-    if (this.state.mode === "ask") {
+-      this.setState(
+-        {
+-          askHistory: [
+-            ...this.state.askHistory,
+-            {
+-              role: "user",
+-              content: this.props.t(question),
+-            },
+-          ],
+-          question: this.props.t(question),
+-          answer: "",
+-          isWaiting: true,
+-        },
+-        () => {
+-          this.handleAnswer();
+-        }
+-      );
+-    } else {
+-      this.setState(
+-        {
+-          chatHistory: [
+-            ...this.state.chatHistory,
+-            {
+-              role: "user",
+-              content: this.props.t(question),
+-            },
+-          ],
+-          question: this.props.t(question),
+-          answer: this.props.t(""),
+-          isWaiting: true,
+-        },
+-        () => {
+-          this.handleAnswer();
+-        }
+-      );
+-    }
+-    setTimeout(() => {
+-      if (ConfigService.getReaderConfig("isManualScroll") !== "yes") {
+-        this.scrollToBottom();
+-      }
+-    }, 100);
+   };
+-  renderEmbedded() {
+-    const messages = this.state.askHistory;
+-    if (this.state.hostAiConfigured === null) return (
+-      <div className="dict-container reader-center-ai-assist"><div className="reader-center-ai-empty-state">
+-        <span className="icon-loading popup-assistant-loading" aria-hidden="true"></span><h3>正在连接 AI问书</h3>
+-        <p>正在读取 Reader OS 中的阅读助手配置。</p>
+-      </div></div>
+-    );
+-    if (!this.state.hostAiConfigured) return (
+-      <div className="dict-container reader-center-ai-assist"><div className="reader-center-ai-empty-state">
+-        <div className="reader-center-ai-empty-icon" aria-hidden="true"><span className="icon-ai-assist"></span></div>
+-        <h3>尚未配置 AI问书</h3><p>在 Reader OS 设置中配置接口地址、模型和 API Key 后，即可结合当前章节与选中文字提问。</p>
+-        {this.state.hostAiError && <div className="reader-center-ai-error" role="status">{this.state.hostAiError}</div>}
+-        <button type="button" onClick={this.openAiSettings}>前往 AI问书设置</button>
+-      </div></div>
+-    );
+-    const quickQuestions = ["总结当前章节", "解释核心概念", "提炼关键观点"];
+-    const latestAnswer = this.getLatestEmbeddedAnswer();
+-    return (
+-      <div className="dict-container reader-center-ai-assist">
+-        <div className="reader-center-ai-context-summary"><div><span className="reader-center-ai-context-kicker">正在阅读</span>
+-          <strong>{this.props.currentBook?.name || "当前图书"}</strong></div>
+-          {this.props.chapter && <span className="reader-center-ai-context-chapter">{this.props.chapter}</span>}
+-        </div>
+-        {this.state.selectedContext && <div className="reader-center-ai-selection-card">
+-          <div className="reader-center-ai-selection-label">选中文字</div><div className="reader-center-ai-selection-text">{this.state.selectedContext}</div>
+-          <button type="button" aria-label="移除选中文字" onClick={() => this.setState({ selectedContext: "" })}><span className="icon-close" aria-hidden="true"></span></button>
+-        </div>}
+-        <div className="reader-center-ai-conversation dict-text-box" ref={this.chatBoxRef}>
+-          {this.handleRenderHistoryMessage(messages)}
+-          {this.state.isWaiting ? <div className="popup-message-assistant reader-center-ai-thinking"><span className="icon-loading popup-assistant-loading" aria-hidden="true"></span><span>正在结合当前阅读内容思考…</span></div>
+-            : messages.length === 0 ? <div className="reader-center-ai-welcome"><strong>问问这本书</strong><span>回答会优先依据当前章节与选中文字；材料不足时会明确说明。</span></div> : null}
+-          {this.state.hostAiError && <div className="reader-center-ai-error" role="status">{this.state.hostAiError}</div>}
+-        </div>
+-        {latestAnswer && !this.state.isWaiting && <div className="reader-center-ai-answer-actions" aria-label="回答操作">
+-          <button type="button" onClick={() => void this.copyLatestEmbeddedAnswer()}>复制回答</button>
+-          <button type="button" onClick={this.focusEmbeddedFollowUp}>继续追问</button>
+-          <button type="button" className="reader-center-ai-poster-trigger" onClick={this.openAnswerPoster}>生成海报</button>
+-        </div>}
+-        <div className="reader-center-ai-composer">
+-          <div className="popup-assist-shortcut-container">{quickQuestions.map((question) => <button type="button" className="popup-assist-shortcut" key={question} disabled={this.state.isWaiting} onClick={() => void this.handleEmbeddedQuestion(question)}>{question}</button>)}</div>
+-          <div className="reader-center-ai-input-row">
+-            <textarea ref={this.textareaRef} name="reader-ai-question" placeholder="问问这本书…" id="trans-add-content-box" className="trans-add-content-box" value={this.state.inputQuestion}
+-              onChange={(event: React.ChangeEvent<HTMLTextAreaElement>) => this.setState({ inputQuestion: event.target.value }, this.autoResizeTextarea)}
+-              onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); void this.handleEmbeddedQuestion(this.state.inputQuestion); } }} />
+-            <button type="button" className="popup-assistant-send-button" aria-label="发送问题" disabled={this.state.isWaiting || !this.state.inputQuestion.trim()} onClick={() => void this.handleEmbeddedQuestion(this.state.inputQuestion)}>发送</button>
+-          </div>
+-        </div>
+-        {this.renderAnswerPoster()}
+-      </div>
+-    );
+-  }
+-
+   render() {
+-    if (this.props.embedded) {
+-      return this.renderEmbedded();
+-    }
+-    return (
+-      <div className="dict-container">
+-        <div
+-          className="dict-service-container"
+-          style={{
+-            display: "flex",
+-            justifyContent: "space-between",
+-            alignItems: "center",
+-            width: "calc(100% - 50px)",
+-            top: "20px",
+-          }}
+-        >
+-          <div className="reader-center-ai-mode-label">
+-            <span className="icon-bookmark trans-icon" aria-hidden="true"></span>
+-            <span>{this.props.t("Reading Assistant")}</span>
+-          </div>
+-
+-          <div
+-            style={{
+-              display: "flex",
+-              alignItems: "center",
+-              gap: "8px",
+-            }}
+-          >
+-            <div
+-              className="popup-assist-export-button"
+-              title={this.props.t("Export")}
+-              onClick={this.handleExportChatHistory}
+-            >
+-              <span className="icon-share"></span>
+-            </div>
+-            <select
+-              className="dict-service-selector"
+-              style={{ margin: 0, color: "#f16464" }}
+-              value={this.state.aiService}
+-              onChange={(event: React.ChangeEvent<HTMLSelectElement>) => {
+-                if (event.target.value === "add-new") {
+-                  this.openAiSettings();
+-                  return;
+-                }
+-                this.handleChangeAiService(event.target.value);
+-              }}
+-            >
+-              <option
+-                value={""}
+-                key={"select"}
+-                className="add-dialog-shelf-list-option"
+-              >
+-                {this.props.t("Please select")}
+-              </option>
+-              {this.props.plugins
+-                .filter((item) => item.type === "assistant")
+-                .map((item) => {
+-                  return (
+-                    <option
+-                      value={item.key}
+-                      key={item.key}
+-                      className="add-dialog-shelf-list-option"
+-                    >
+-                      {this.props.t(item.displayName)}
+-                    </option>
+-                  );
+-                })}
+-              <option
+-                value={"add-new"}
+-                key={"add-new"}
+-                className="add-dialog-shelf-list-option"
+-              >
+-                {this.props.t("Add new plugin")}
+-              </option>
+-            </select>
+-          </div>
+-        </div>
+-
+-        {this.state.isAddNew && (
+-          <div
+-            style={{
+-              marginTop: this.props.embedded ? "40px" : "150px",
+-              textAlign: "center",
+-              fontSize: "17px",
+-              color: "#f16464",
+-            }}
+-          >
+-            <span
+-              style={{
+-                textDecoration: "underline",
+-                cursor: "pointer",
+-                textAlign: "center",
+-              }}
+-              onClick={() => {
+-                this.openAiSettings();
+-              }}
+-            >
+-              <Trans>Add new plugin</Trans>
+-            </span>
+-          </div>
+-        )}
+-        {!this.state.isAddNew && (
+-          <>
+-            <div
+-              style={{
+-                display: "flex",
+-                flexDirection: "column",
+-                height: this.props.embedded
+-                  ? "calc(100% - 50px)"
+-                  : "calc(100% - 10px)",
+-                marginTop: this.props.embedded ? "12px" : "60px",
+-                paddingBottom: "20px",
+-              }}
+-            >
+-              <div
+-                className="dict-text-box"
+-                style={{
+-                  flex: 1,
+-                  marginTop: "0px",
+-                  width: "calc(100% + 20px)",
+-                  height: undefined,
+-                  paddingBottom: "0px",
+-                  paddingLeft: "0px",
+-                  paddingRight: "20px",
+-                }}
+-                ref={this.chatBoxRef}
+-              >
+-                {this.handleRenderHistoryMessage(
+-                  this.state.mode === "ask"
+-                    ? this.state.askHistory
+-                    : this.state.chatHistory
+-                )}
+-                {this.state.isWaiting ? (
+-                  <div
+-                    className="popup-message-assistant"
+-                    style={{ float: "left" }}
+-                  >
+-                    <span
+-                      className="icon-loading popup-assistant-loading"
+-                      style={{
+-                        marginRight: "10px",
+-                        marginTop: "5px",
+-                      }}
+-                    ></span>
+-                    <span>{this.props.t("Thinking, please wait...")}</span>
+-                  </div>
+-                ) : (this.state.mode === "ask"
+-                    ? this.state.askHistory
+-                    : this.state.chatHistory
+-                  ).length > 0 ? (
+-                  <div className="popup-message-assistant">
+-                    {Parser(
+-                      DOMPurify.sanitize(
+-                        marked.parse(
+-                          this.state.answer ? this.state.answer : ""
+-                        ) + "<address></address>"
+-                      ) || " ",
+-                      {
+-                        replace: (_domNode) => {},
+-                      }
+-                    )}
+-                  </div>
+-                ) : (
+-                  <div className="popup-message-assistant">
+-                    {this.state.mode === "ask"
+-                      ? this.props.t(
+-                          "Hi there! What questions do you have about this chapter?"
+-                        )
+-                      : this.props.t(
+-                          "Hi there! I'm happy to help with any questions about reading or learning"
+-                        )}
+-                  </div>
+-                )}
+-              </div>
+-              <div
+-                style={{
+-                  marginLeft: "-25px",
+-                  marginRight: "-25px",
+-                  marginBottom: "0px",
+-                  padding: "0px 25px",
+-                }}
+-              >
+-                <div className="popup-assist-shortcut-container">
+-                  {sampleQuestion
+-                    .filter((item) => item.mode === this.state.mode)
+-                    .map((item) => {
+-                      return (
+-                        <div
+-                          className="popup-assist-shortcut"
+-                          onClick={() => {
+-                            this.handleNewQuestion(item.question);
+-                          }}
+-                        >
+-                          {item.emoji + " " + this.props.t(item.question)}
+-                        </div>
+-                      );
+-                    })}
+-                </div>
+-
+-                <div
+-                  style={{
+-                    display: "flex",
+-                    alignItems: "flex-end",
+-                    justifyContent: "space-between",
+-                  }}
+-                >
+-                  <textarea
+-                    ref={this.textareaRef}
+-                    name="url"
+-                    placeholder={this.props.t(
+-                      this.state.mode === "ask"
+-                        ? "Ask anything about this chapter"
+-                        : "Ask anything about reading or learning"
+-                    )}
+-                    id="trans-add-content-box"
+-                    className="trans-add-content-box"
+-                    style={{
+-                      height: "40px",
+-                      resize: "none",
+-                      overflowY: "hidden",
+-                      marginRight: "10px",
+-                      marginBottom: "0px",
+-                    }}
+-                    onContextMenu={() => {
+-                      handleContextMenu("trans-add-content-box");
+-                    }}
+-                    value={this.state.inputQuestion}
+-                    onChange={(
+-                      event: React.ChangeEvent<HTMLTextAreaElement>
+-                    ) => {
+-                      this.setState(
+-                        { inputQuestion: event.target.value },
+-                        () => {
+-                          this.autoResizeTextarea();
+-                        }
+-                      );
+-                    }}
+-                  />
+-                  <div
+-                    className="popup-assistant-send-button"
+-                    onClick={() => {
+-                      if (this.state.answer || this.state.isWaiting) {
+-                        return;
+-                      }
+-                      this.handleNewQuestion(this.state.inputQuestion);
+-                      this.setState({ inputQuestion: "" }, () => {
+-                        const el = this.textareaRef.current;
+-                        if (el) {
+-                          el.style.height = "40px";
+-                          el.style.overflowY = "hidden";
+-                        }
+-                      });
+-                    }}
+-                  >
+-                    {this.props.t("Send")}
+-                  </div>
+-                </div>
+-              </div>
+-            </div>
+-          </>
+-        )}
+-      </div>
+-    );
++    const messages=this.state.mode==='ask'?this.state.askHistory:this.state.chatHistory;
++    const configured=this.props.embedded?this.state.hostAiConfigured:(!this.state.isAddNew&&!!this.state.aiService);
++    return <><AiPanel key={this.props.currentBook?.key} bookTitle={this.props.currentBook?.name||""} chapter={this.props.chapter} selectedText={this.state.selectedContext} messages={messages} answer={this.state.answer} configured={configured} configurationError={this.props.embedded?this.state.hostAiError:undefined} busy={this.state.isWaiting || this.requestPending} error={this.state.hostAiError} question={this.state.inputQuestion} embedded={!!this.props.embedded} canConfigure={!this.props.embedded||window.parent!==window} service={this.state.aiService} services={this.getAssistantPlugins().map(plugin=>({value:plugin.key,label:plugin.displayName}))} failedQuestion={this.state.failedQuestion} conversationRef={this.chatBoxRef} inputRef={this.textareaRef} onQuestion={inputQuestion=>this.setState({inputQuestion})} onSend={this.submitQuestion} onRetry={()=>{void this.retryQuestion();}} onStop={this.stopWaiting} onRefresh={()=>{void this.refreshEmbeddedAiStatus();}} onConfigure={this.openAiSettings} onService={this.handleChangeAiService} onRemoveSelection={()=>this.setState({selectedContext:""})} onCopy={this.copyLatestEmbeddedAnswer} onExport={this.handleExportChatHistory} onPoster={this.openAnswerPoster} hasAnswer={!!this.getLatestEmbeddedAnswer()}/>{this.state.posterContent&&<AiSharePanel poster={this.state.posterContent} onClose={this.closeAnswerPoster}/>}</>;
+   }
+ }
+ export default PopupAssist;
+diff --git a/src/components/popups/popupAssist/interface.tsx b/src/components/popups/popupAssist/interface.tsx
+index 1527962..4097239 100644
+--- a/src/components/popups/popupAssist/interface.tsx
++++ b/src/components/popups/popupAssist/interface.tsx
+@@ -22,6 +22,7 @@ export interface PopupAssistProps {
+   t: (title: string) => string;
+ }
+ export interface PopupAssistState {
++  failedQuestion: string;
+   aiService: string;
+   isAddNew: boolean;
+   isWaiting: boolean;
+diff --git a/src/pages/reader/component.test.tsx b/src/pages/reader/component.test.tsx
+index 0e45d07..0e3a61c 100644
+--- a/src/pages/reader/component.test.tsx
++++ b/src/pages/reader/component.test.tsx
+@@ -538,4 +538,11 @@ describe("Reader panel visibility", () => {
+     expect(reader.state.readerNavigationTab).toBe('notes');
+   });
+ 
++  it("owns the AI reading drawer instead of the legacy context surface",()=>{
++    const reader=createReader();reader.state.activeReadingMenuItem='ai';
++    const dom=document.createElement('div');dom.innerHTML=renderToStaticMarkup(<AppearanceProvider>{reader.render()}</AppearanceProvider>);
++    expect(dom.querySelector('[data-testid="reader-owned-drawer"][aria-label="AI 问书"]')).not.toBeNull();
++    expect(dom.querySelector('.reader-center-context-panel--ai')).toBeNull();
++  });
++
+ });
+diff --git a/src/pages/reader/component.tsx b/src/pages/reader/component.tsx
+index 6f0de16..2814adb 100644
+--- a/src/pages/reader/component.tsx
++++ b/src/pages/reader/component.tsx
+@@ -1000,13 +1000,16 @@ class Reader extends React.Component<ReaderProps, ReaderState> {
+ 
+         {(this.state.activeReadingMenuItem === "contents" || this.state.activeReadingMenuItem === "notes") && !isReaderChromeBlocked && <ReaderTaskDrawer open label="阅读导航" triggerRef={{current:this.readerContextTrigger}} onClose={this.closeReaderContextPanel}>{this.renderContextPanelContent()}</ReaderTaskDrawer>}
+ 
++        {this.state.activeReadingMenuItem === "ai" && !isReaderChromeBlocked && <ReaderTaskDrawer open label="AI 问书" triggerRef={{current:this.readerContextTrigger}} onClose={this.closeReaderContextPanel}>{this.renderContextPanelContent()}</ReaderTaskDrawer>}
++
+         <ReaderOverlayPortal theme={readerChromeTheme} style={readerShellStyle}>
+         {!isReaderChromeBlocked &&
+           this.state.activeReadingMenuItem &&
+           this.state.activeReadingMenuItem !== "speech" &&
+           this.state.activeReadingMenuItem !== "appearance" &&
+           this.state.activeReadingMenuItem !== "contents" &&
+-          this.state.activeReadingMenuItem !== "notes" && (
++          this.state.activeReadingMenuItem !== "notes" &&
++          this.state.activeReadingMenuItem !== "ai" && (
+           <section
+             className={`reader-center-context-panel reader-center-context-panel--${this.state.activeReadingMenuItem}`}
+             data-reader-context-presentation={readerContextPresentation}
+diff --git a/src/reader-ui/reader/AiPanel.module.css b/src/reader-ui/reader/AiPanel.module.css
+new file mode 100644
+index 0000000..2d4aa3c
+--- /dev/null
++++ b/src/reader-ui/reader/AiPanel.module.css
+@@ -0,0 +1,17 @@
++.panel { display:grid;gap:20px;min-width:0;color:var(--ui-text); }
++.context { display:grid;gap:6px;overflow-wrap:anywhere; }
++.context span,.role { color:var(--ui-secondary);font-size:13px; }
++.selection { display:grid;gap:12px;padding:16px;border:1px solid var(--ui-border-subtle);border-radius:12px;background:var(--ui-subtle); }
++.selection blockquote { margin:0;white-space:pre-wrap;max-height:140px;overflow:auto;overflow-wrap:anywhere;line-height:1.7; }
++.conversation { display:grid;gap:16px;max-height:max(180px,calc(100dvh - 440px));overflow-y:auto;overscroll-behavior:contain;padding:2px; }
++.assistant,.user { min-width:0;padding:14px;border-radius:12px;border:1px solid var(--ui-border-subtle);background:var(--ui-raised); }
++.user { background:var(--ui-accent-soft); }
++.role { display:block;margin-bottom:8px;font-weight:600; }
++.markdown { overflow-wrap:anywhere;line-height:1.75; }
++.markdown > :first-child { margin-top:0; }.markdown > :last-child { margin-bottom:0; }
++.markdown pre { white-space:pre-wrap;background:var(--ui-subtle);padding:12px;border-radius:8px; }
++.markdown img { max-width:100%;height:auto; }.markdown table { display:block;max-width:100%;overflow:auto; }
++.markdown a { color:var(--ui-accent-text);text-decoration:underline; }
++.actions { display:flex;flex-wrap:wrap;gap:8px;align-items:center; }
++.composer { display:grid;gap:12px;min-width:0; }.composer textarea { min-height:96px;max-height:240px;resize:vertical; }
++.label { font-size:14px;font-weight:600; }.empty { color:var(--ui-secondary);line-height:1.7; }.empty h3 { margin:0; }
+diff --git a/src/reader-ui/reader/AiPanel.test.tsx b/src/reader-ui/reader/AiPanel.test.tsx
+new file mode 100644
+index 0000000..0d97af3
+--- /dev/null
++++ b/src/reader-ui/reader/AiPanel.test.tsx
+@@ -0,0 +1,23 @@
++import React,{act} from 'react';
++import {createRoot} from 'react-dom/client';
++import {Simulate} from 'react-dom/test-utils';
++import {AiPanel} from './AiPanel';
++declare const it:any,expect:any,jest:any;
++(globalThis as any).IS_REACT_ACT_ENVIRONMENT=true;
++jest.mock('../primitives/Controls',()=>{const React=require('react');return {Button:({children,size,tone,variant,...props}:any)=><button {...props}>{children}</button>,Textarea:React.forwardRef((props:any,ref:any)=><textarea {...props} ref={ref}/>),Select:()=>null,Field:({children,label}:any)=><label>{label}{children}</label>,Message:({children,error}:any)=><p role={error?'alert':'status'}>{children}</p>};});
++function props():any{return {bookTitle:'测试书',chapter:'第一章',selectedText:'',messages:[],configured:true,busy:false,error:'',question:'尚未发送的草稿',embedded:true,canConfigure:true,service:'',services:[],conversationRef:React.createRef(),inputRef:React.createRef(),onSend:jest.fn(),onRetry:jest.fn(),onStop:jest.fn(),onRefresh:jest.fn(),onConfigure:jest.fn(),onQuestion:jest.fn(),onRemoveSelection:jest.fn(),onCopy:jest.fn(),onExport:jest.fn(),onPoster:jest.fn(),hasAnswer:false};}
++it('shows configuration recovery, retains failure draft and supports retry, IME and explicit submit',async()=>{
++ const el=document.createElement('div');document.body.append(el);const root=createRoot(el),p=props();
++ await act(async()=>root.render(<AiPanel {...p} configured={false} configurationError="连接超时"/>));expect(el.textContent).toContain('连接超时');
++ const button=(text:string)=>Array.from(el.querySelectorAll('button')).find(b=>b.textContent===text)!;
++ await act(async()=>Simulate.click(button('重新检查配置')));expect(p.onRefresh).toHaveBeenCalledTimes(1);
++ await act(async()=>root.render(<AiPanel {...p} error="网络失败" failedQuestion="上次问题"/>));expect(el.querySelector('textarea')?.value).toBe('尚未发送的草稿');
++ await act(async()=>Simulate.click(button('重试上次问题')));expect(p.onRetry).toHaveBeenCalledTimes(1);
++ await act(async()=>Simulate.keyDown(el.querySelector('textarea')!,{key:'Enter',nativeEvent:{isComposing:true}} as any));expect(p.onSend).not.toHaveBeenCalled();
++ await act(async()=>Simulate.submit(el.querySelector('form')!));expect(p.onSend).toHaveBeenCalledWith('尚未发送的草稿');await act(async()=>root.unmount());el.remove();
++});
++it('sanitizes answers and reports copy errors without claiming success',async()=>{
++ const el=document.createElement('div');document.body.append(el);const root=createRoot(el),p=props();p.messages=[{role:'assistant',content:'<img src="x" onerror="bad()"><a href="javascript:bad()">链接</a>\n\n**回答**'}];p.hasAnswer=true;p.onCopy.mockRejectedValue(new Error('剪贴板不可用'));
++ await act(async()=>root.render(<AiPanel {...p}/>));expect(el.querySelector('img')?.getAttribute('onerror')).toBeNull();expect(el.querySelector('a')?.getAttribute('href')).toBeNull();expect(el.querySelector('strong')?.textContent).toBe('测试书');
++ const copy=Array.from(el.querySelectorAll('button')).find(b=>b.textContent==='复制回答')!;await act(async()=>Simulate.click(copy));expect(el.querySelector('[role="alert"]')?.textContent).toBe('剪贴板不可用');expect(el.textContent).not.toContain('回答已复制');await act(async()=>root.unmount());el.remove();
++});
+diff --git a/src/reader-ui/reader/AiPanel.tsx b/src/reader-ui/reader/AiPanel.tsx
+new file mode 100644
+index 0000000..e25eb8e
+--- /dev/null
++++ b/src/reader-ui/reader/AiPanel.tsx
+@@ -0,0 +1,23 @@
++import React from 'react';
++import DOMPurify from 'dompurify';
++import {marked} from 'marked';
++import {Button,Textarea,Select,Message,Field} from '../primitives/Controls';
++import type {AiChatMessage} from '../../components/popups/popupAssist/interface';
++import css from './AiPanel.module.css';
++interface Props {
++ bookTitle:string;chapter?:string;selectedText:string;messages:AiChatMessage[];answer?:string;
++ configured:boolean|null;configurationError?:string;busy:boolean;error:string;question:string;
++ embedded:boolean;canConfigure:boolean;service:string;services:{value:string;label:string}[];
++ failedQuestion?:string;conversationRef:React.RefObject<HTMLDivElement>;inputRef:React.RefObject<HTMLTextAreaElement>;
++ onQuestion:(text:string)=>void;onSend:(question:string)=>void;onRetry:()=>void;onStop:()=>void;
++ onRefresh:()=>void;onConfigure:()=>void;onService:(service:string)=>void;onRemoveSelection:()=>void;
++ onCopy:()=>Promise<void>;onExport:()=>void;onPoster:()=>void;hasAnswer:boolean;
++}
++export function AiPanel(p:Props) {
++ const [actionError,setActionError]=React.useState(''),[status,setStatus]=React.useState('');
++ const mounted=React.useRef(true);React.useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;};},[]);
++ const action=async(command:()=>void|Promise<void>,success:string)=>{
++  setActionError('');setStatus('');try{await command();if(mounted.current)setStatus(success);}catch(reason){if(mounted.current)setActionError(reason instanceof Error?reason.message:'操作失败，请重试');}
++ };
++ return <section className={css.panel} aria-label="AI 问书"><header className={css.context}><strong>{p.bookTitle || '当前图书'}</strong>{p.chapter&&<span>{p.chapter}</span>}</header>{p.selectedText&&<section className={css.selection} aria-label="所选原文"><strong>选中文字</strong><blockquote>{p.selectedText}</blockquote><Button size="sm" disabled={p.busy} onClick={p.onRemoveSelection}>移除选中文字</Button></section>}{p.configured===null?<Message>正在读取 AI 问书配置…</Message>:!p.configured?<section className={css.empty}><h3>{p.configurationError?'暂时无法连接 AI 问书':'尚未配置 AI 问书'}</h3><p>{p.configurationError || (p.embedded?'请在 Obsidian 的 Reader OS 设置中配置接口地址、模型和 API Key。':'选择已配置的阅读助手服务，或前往设置添加服务。')}</p><div className={css.actions}>{p.canConfigure&&<Button onClick={p.onConfigure}>前往 AI 问书设置</Button>}<Button onClick={p.onRefresh}>重新检查配置</Button></div></section>:null}{!p.embedded&&<Select label="阅读助手服务" value={p.service} options={[{value:'',label:'请选择服务'},...p.services]} onChange={p.onService}/>}{p.configured&&<><div ref={p.conversationRef} className={css.conversation} aria-label="问书对话">{!p.messages.length&&!p.busy&&<p className={css.empty}>可以从章节摘要、概念解释或你自己的问题开始。</p>}{p.messages.map((message,index)=><article key={`${index}:${message.role}`} className={message.role==='user'?css.user:css.assistant}><span className={css.role}>{message.role==='user'?'你':'AI 问书'}</span><div className={css.markdown} dangerouslySetInnerHTML={{__html:DOMPurify.sanitize(String(marked.parse(message.content,{async:false})))}}/></article>)}{p.answer&&<article className={css.assistant}><span className={css.role}>AI 问书</span><div className={css.markdown} dangerouslySetInnerHTML={{__html:DOMPurify.sanitize(String(marked.parse(p.answer,{async:false})))}}/></article>}{p.busy&&<Message>正在结合阅读内容思考…</Message>}</div>{p.error&&<div><Message error>{p.error}</Message>{p.failedQuestion&&<Button onClick={p.onRetry}>重试上次问题</Button>}</div>}{p.hasAnswer&&!p.busy&&<div className={css.actions} aria-label="回答操作"><Button onClick={()=>void action(p.onCopy,'回答已复制')}>复制回答</Button><Button onClick={()=>p.inputRef.current?.focus()}>继续追问</Button><Button onClick={p.onPoster}>生成海报</Button></div>}<form className={css.composer} onSubmit={event=>{event.preventDefault();p.onSend(p.question);}}><div className={css.actions}>{['总结当前章节','解释核心概念','提炼关键观点'].map(question=><Button key={question} size="sm" disabled={p.busy} onClick={()=>p.onSend(question)}>{question}</Button>)}</div><Field label="你的问题"><Textarea ref={p.inputRef} aria-label="你的问题" placeholder="问问这本书…" value={p.question} onChange={event=>p.onQuestion(event.target.value)} onKeyDown={event=>{if(event.key==='Enter'&&!event.shiftKey&&!event.nativeEvent.isComposing){event.preventDefault();p.onSend(p.question);}}}/></Field><div className={css.actions}>{p.busy?<Button onClick={p.onStop}>停止等待</Button>:<Button variant="solid" tone="accent" type="submit" disabled={!p.question.trim()}>发送问题</Button>}<Button disabled={!p.messages.length||p.busy} onClick={()=>void action(p.onExport,'对话文件已生成')}>导出对话</Button></div></form></>}{actionError&&<Message error>{actionError}</Message>}{status&&<Message>{status}</Message>}</section>;
++}
+diff --git a/src/reader-ui/reader/AiSharePanel.test.tsx b/src/reader-ui/reader/AiSharePanel.test.tsx
+new file mode 100644
+index 0000000..e52fbe5
+--- /dev/null
++++ b/src/reader-ui/reader/AiSharePanel.test.tsx
+@@ -0,0 +1,20 @@
++import React,{act} from 'react';
++import {createRoot} from 'react-dom/client';
++import {Simulate} from 'react-dom/test-utils';
++import {AiSharePanel} from './AiSharePanel';
++import {renderReaderCenterAiPosterCanvas} from '../../utils/reader/readerCenterAiPoster';
++import {saveAs} from 'file-saver';
++declare const it:any,expect:any,jest:any;
++(globalThis as any).IS_REACT_ACT_ENVIRONMENT=true;
++jest.mock('../../utils/reader/readerCenterAiPoster',()=>({renderReaderCenterAiPosterCanvas:require('@jest/globals').jest.fn()}));
++jest.mock('file-saver',()=>({saveAs:require('@jest/globals').jest.fn()}));
++jest.mock('../overlays/Dialog',()=>({Dialog:({children,footer}:any)=><section>{children}{footer}</section>}));
++jest.mock('../primitives/Controls',()=>({Button:({children,variant,tone,...props}:any)=><button {...props}>{children}</button>,Message:({children,error}:any)=><p role={error?'alert':'status'}>{children}</p>}));
++it('reports empty PNG failures, allows retry, and preserves the full generated image filename',async()=>{
++ let calls=0;const canvas={toDataURL:()=> 'data:image/png;base64,preview',toBlob:(done:any)=>done(calls++===0?null:new Blob(['png'],{type:'image/png'}))};(renderReaderCenterAiPosterCanvas as any).mockReturnValue(canvas);
++ const el=document.createElement('div');document.body.append(el);const root=createRoot(el),poster={title:'洞察',quote:'',points:['观点'],summary:'总结',bookTitle:'测试/图书',chapter:'第一章'};
++ await act(async()=>root.render(<AiSharePanel poster={poster} onClose={()=>{}}/>));expect(el.querySelector('img')?.getAttribute('src')).toContain('data:image/png');
++ const button=()=>Array.from(el.querySelectorAll('button')).find(b=>b.textContent==='导出 PNG')!;
++ await act(async()=>Simulate.click(button()));expect(el.querySelector('[role="alert"]')?.textContent).toContain('海报生成失败');expect(saveAs).not.toHaveBeenCalled();
++ await act(async()=>Simulate.click(button()));expect(saveAs).toHaveBeenCalledWith(expect.any(Blob),'测试-图书-AI阅读洞察.png');expect(el.textContent).toContain('PNG 文件已生成');await act(async()=>root.unmount());el.remove();
++});
+diff --git a/src/reader-ui/reader/AiSharePanel.tsx b/src/reader-ui/reader/AiSharePanel.tsx
+new file mode 100644
+index 0000000..daadd1d
+--- /dev/null
++++ b/src/reader-ui/reader/AiSharePanel.tsx
+@@ -0,0 +1,23 @@
++import React from 'react';
++import {saveAs} from 'file-saver';
++import {Dialog} from '../overlays/Dialog';
++import {Button,Message} from '../primitives/Controls';
++import {ReaderCenterAiPosterContent,renderReaderCenterAiPosterCanvas} from '../../utils/reader/readerCenterAiPoster';
++import css from '../knowledge/KnowledgeSharePanel.module.css';
++export function AiSharePanel({poster,onClose}:{poster:ReaderCenterAiPosterContent;onClose:()=>void}) {
++ const [preview,setPreview]=React.useState(''),[error,setError]=React.useState(''),[status,setStatus]=React.useState(''),[busy,setBusy]=React.useState(false);
++ const generation=React.useRef(0),pending=React.useRef(false);
++ React.useEffect(()=>{generation.current++;pending.current=false;setBusy(false);setStatus('');try{setPreview(renderReaderCenterAiPosterCanvas(poster).toDataURL('image/png'));setError('');}catch(reason){setError(reason instanceof Error?reason.message:'海报生成失败');}return()=>{generation.current++;};},[poster]);
++ const run=async(copy:boolean)=>{
++  if(pending.current)return;pending.current=true;setBusy(true);setError('');setStatus('');const token=generation.current;
++  try {
++   const canvas=renderReaderCenterAiPosterCanvas(poster),blob=await new Promise<Blob>((resolve,reject)=>canvas.toBlob(blob=>blob?resolve(blob):reject(new Error('海报生成失败，请重试')),'image/png'));
++   if(token!==generation.current)return;
++   if(copy){if(!navigator.clipboard?.write||typeof ClipboardItem==='undefined')throw new Error('当前环境不支持复制图片，请导出 PNG');await navigator.clipboard.write([new ClipboardItem({'image/png':blob})]);}
++   else saveAs(blob,`${(poster.bookTitle||'Reader-OS').replace(/[\\/:*?"<>|]/g,'-')}-AI阅读洞察.png`);
++   if(token===generation.current)setStatus(copy?'图片已复制':'PNG 文件已生成');
++  }catch(reason){if(token===generation.current)setError(reason instanceof Error?reason.message:'操作失败，请重试');}
++  finally{if(token===generation.current){pending.current=false;setBusy(false);}}
++ };
++ return <Dialog open label="AI 阅读洞察预览" onClose={()=>{if(!busy)onClose();}} footer={<div className={css.actions}><Button disabled={busy||!preview} onClick={()=>void run(true)}>复制图片</Button><Button disabled={busy||!preview} variant="solid" tone="accent" onClick={()=>void run(false)}>{busy?'处理中…':'导出 PNG'}</Button></div>}><div className={css.content}><p>预览完整海报，再选择导出方式。</p><div className={css.preview}>{preview&&<img src={preview} alt="AI 阅读洞察海报预览"/>}</div>{error&&<Message error>{error}</Message>}{status&&<Message>{status}</Message>}</div></Dialog>;
++}
+diff --git a/src/utils/reader/readerCenterAiAbort.test.ts b/src/utils/reader/readerCenterAiAbort.test.ts
+new file mode 100644
+index 0000000..3c4b9b9
+--- /dev/null
++++ b/src/utils/reader/readerCenterAiAbort.test.ts
+@@ -0,0 +1,8 @@
++import {requestReaderCenterAiStatus} from './readerCenterHostBridge';
++declare const it:any,expect:any,jest:any;
++it('removes message listeners and timeout when the panel aborts its host request',async()=>{
++ const target=new EventTarget(),add=jest.spyOn(target,'addEventListener'),remove=jest.spyOn(target,'removeEventListener'),controller=new AbortController(),parent={postMessage:jest.fn()};
++ const pending=requestReaderCenterAiStatus({parentWindow:parent,messageTarget:target,signal:controller.signal} as any);
++ controller.abort();await expect(pending).rejects.toThrow('已取消');expect(remove).toHaveBeenCalledWith('message',add.mock.calls[0][1]);
++ const aborted=new AbortController();aborted.abort();await expect(requestReaderCenterAiStatus({parentWindow:parent,messageTarget:target,signal:aborted.signal} as any)).rejects.toThrow('已取消');expect(parent.postMessage).toHaveBeenCalledTimes(1);
++});
+diff --git a/src/utils/reader/readerCenterHostBridge.ts b/src/utils/reader/readerCenterHostBridge.ts
+index 1278a1e..6f9f8c9 100644
+--- a/src/utils/reader/readerCenterHostBridge.ts
++++ b/src/utils/reader/readerCenterHostBridge.ts
+@@ -19,7 +19,7 @@ export interface ReaderCenterAiReadingQuery {
+   selectedText: string; context: string; history: ReaderCenterAiReadingMessage[];
+ }
+ interface ReaderCenterAiBridgeOptions {
+-  parentWindow?: any; messageTarget?: EventTarget; requestId?: string; timeoutMs?: number;
++  parentWindow?: any; messageTarget?: EventTarget; requestId?: string; timeoutMs?: number; signal?: AbortSignal;
+ }
+ const createAiRequestId = () => `reader-ai-${Date.now()}-${Math.random().toString(36).slice(2,10)}`;
+ function resolveAiBridge(options: ReaderCenterAiBridgeOptions) {
+@@ -28,16 +28,19 @@ function resolveAiBridge(options: ReaderCenterAiBridgeOptions) {
+     messageTarget: options.messageTarget ?? window,
+     requestId: options.requestId || createAiRequestId(),
+     timeoutMs: options.timeoutMs ?? 12000,
++    signal: options.signal,
+   };
+ }
+ function waitForAiHostMessage<T>(options: {
+   parentWindow:any; messageTarget:EventTarget; requestId:string; timeoutMs:number;
+-  type:string; read:(data:any)=>T|null;
++  type:string; read:(data:any)=>T|null; signal?: AbortSignal;
+ }): Promise<T> {
+   return new Promise((resolve,reject)=>{
++    if(options.signal?.aborted){reject(new Error("AI问书请求已取消"));return;}
+     let timer: ReturnType<typeof setTimeout> | null = null;
+     const cleanup=()=>{
+       options.messageTarget.removeEventListener("message",onMessage as EventListener);
++      options.signal?.removeEventListener("abort",onAbort);
+       if(timer) clearTimeout(timer);
+     };
+     const onMessage=(event:Event)=>{
+@@ -47,11 +50,14 @@ function waitForAiHostMessage<T>(options: {
+       if(typeof data.error==="string" && data.error){ cleanup(); reject(new Error(data.error)); return; }
+       const result=options.read(data); if(result===null) return; cleanup(); resolve(result);
+     };
++    const onAbort=()=>{cleanup();reject(new Error("AI问书请求已取消"));};
+     options.messageTarget.addEventListener("message",onMessage as EventListener);
++    options.signal?.addEventListener("abort",onAbort,{once:true});
+     timer=setTimeout(()=>{ cleanup(); reject(new Error("AI问书连接 Reader OS 超时")); },options.timeoutMs);
+   });
+ }
+ export function requestReaderCenterAiStatus(options: ReaderCenterAiBridgeOptions = {}): Promise<{configured:boolean}> {
++  if(options.signal?.aborted)return Promise.reject(new Error("AI问书请求已取消"));
+   const bridge=resolveAiBridge(options);
+   const response=waitForAiHostMessage<{configured:boolean}>({
+     ...bridge,type:"reader-center:ai-reading-status",
+@@ -61,6 +67,7 @@ export function requestReaderCenterAiStatus(options: ReaderCenterAiBridgeOptions
+   return response;
+ }
+ export function requestReaderCenterAi(input: ReaderCenterAiReadingQuery, options: ReaderCenterAiBridgeOptions = {}): Promise<string> {
++  if(options.signal?.aborted)return Promise.reject(new Error("AI问书请求已取消"));
+   const bridge=resolveAiBridge(options);
+   const response=waitForAiHostMessage<string>({
+     ...bridge,type:"reader-center:ai-reading-result",
+-- 
+2.50.1 (Apple Git-155)
+

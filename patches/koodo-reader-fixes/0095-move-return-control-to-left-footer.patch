@@ -1,0 +1,25 @@
+From 7f64d58a642bbc77e2258686a931aaaf212910dc Mon Sep 17 00:00:00 2001
+From: lucas275027 <lucas.yelei@icloud.com>
+Date: Sat, 24 Oct 2026 20:43:45 +0800
+Subject: [PATCH] Move return-to-location control into the left footer slot
+
+---
+ src/reader-ui/reader/ReaderSurface.module.css | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/src/reader-ui/reader/ReaderSurface.module.css b/src/reader-ui/reader/ReaderSurface.module.css
+index d920da6..2a0f65b 100644
+--- a/src/reader-ui/reader/ReaderSurface.module.css
++++ b/src/reader-ui/reader/ReaderSurface.module.css
+@@ -21,6 +21,6 @@
+ .surface :global(.background),.surface :global(.background-box1){border:0;box-shadow:none;border-radius:18px;}
+ /* The decorative frame must not repaint the actual paper with a derived legacy color. */
+ .surface :global(.background-box1){background:transparent;}
+-/* The legacy return control occupies a separate row above shell progress. */
+-.surface :global(.jump-return-button-container){bottom:calc(var(--reader-center-shell-bottom,40px) + 68px);}
++/* The left footer slot stays clear of the centered page counter and scrubber. */
++.surface :global(.jump-return-button-container){left:calc(var(--reader-center-shell-margin,72px) + 32px);bottom:calc(var(--reader-center-shell-bottom,40px) + 15px);transform:none;height:44px;display:flex;align-items:center;z-index:43;}
+ .surface :global(.jump-return-button){background:var(--ui-subtle);color:var(--ui-secondary);border:1px solid var(--ui-border-subtle);opacity:1;}
+-- 
+2.50.1 (Apple Git-155)
+

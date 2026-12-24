@@ -1,0 +1,269 @@
+From 2a3af5e1843595820beecdbb7ee0fbc614a1f3dc Mon Sep 17 00:00:00 2001
+From: lucas275027 <lucas.yelei@icloud.com>
+Date: Fri, 23 Oct 2026 21:38:37 +0800
+Subject: [PATCH] feat: connect book covers and reading pages with native view
+ transitions
+
+---
+ src/pages/reader/component.tsx              | 11 +--
+ src/reader-ui/entry.css                     | 18 +++++
+ src/reader-ui/library/LibraryWorkspace.tsx  |  2 +-
+ src/reader-ui/motion/bookTransition.test.ts | 74 +++++++++++++++++++++
+ src/reader-ui/motion/bookTransition.ts      | 56 ++++++++++++++++
+ src/reader-ui/motion/useSurfaceMotion.ts    |  2 +-
+ src/utils/file/bookUtil.ts                  |  6 ++
+ 7 files changed, 163 insertions(+), 6 deletions(-)
+ create mode 100644 src/reader-ui/motion/bookTransition.test.ts
+ create mode 100644 src/reader-ui/motion/bookTransition.ts
+
+diff --git a/src/pages/reader/component.tsx b/src/pages/reader/component.tsx
+index 565ff76..65de0b9 100644
+--- a/src/pages/reader/component.tsx
++++ b/src/pages/reader/component.tsx
+@@ -1,3 +1,4 @@
++import {transitionBook} from '../../reader-ui/motion/bookTransition';
+ import { getReaderAppearance } from "../manager/readerAppearance";
+ import ReaderOverlayPortal from "./ReaderOverlayPortal";
+ import { resolveReaderUiTheme, readSystemPrefersDark } from "../manager/readerUiTheme";
+@@ -662,9 +663,11 @@ class Reader extends React.Component<ReaderProps, ReaderState> {
+     }
+     this.readingTimeUtil.stop();
+     window.speechSynthesis?.cancel();
+-    window.parent.postMessage({ type: "reader-center:navigate-library" }, "*");
+-    // Standalone previews have no Obsidian host to handle navigation.
+-    if (window.parent === window) window.location.hash = "/manager/home";
++    transitionBook(this.props.currentBook.key, "close", () => {
++      window.parent.postMessage({ type: "reader-center:navigate-library" }, "*");
++      // Standalone previews have no Obsidian host to handle navigation.
++      if (window.parent === window) window.location.hash = "/manager/home";
++    });
+   };
+   private renderAdvancedTools() {
+     if (!this.props.htmlBook) return null;
+@@ -879,7 +882,7 @@ class Reader extends React.Component<ReaderProps, ReaderState> {
+       window.innerWidth || document.body.clientWidth
+     );
+     return (
+-      <div className={`viewer ${readerSurface.surface}`} data-reader-ui-theme={readerChromeTheme} style={readerShellStyle}>
++      <div className={`viewer ${readerSurface.surface}`} data-reader-ui-theme={readerChromeTheme} data-reader-book-page={this.props.currentBook.key} data-reader-book-ready={this.props.htmlBook?.key === this.props.currentBook.key} style={readerShellStyle}>
+         <Tooltip id="my-tooltip" style={{ zIndex: 25 }} />
+ 
+         <ReaderPaperThemeSync bookKey={this.props.currentBook.key} onBackground={this.props.handleBackgroundColor} onRender={this.props.renderBookFunc}/>
+diff --git a/src/reader-ui/entry.css b/src/reader-ui/entry.css
+index 5f1b4af..9a9aa89 100644
+--- a/src/reader-ui/entry.css
++++ b/src/reader-ui/entry.css
+@@ -27,3 +27,21 @@
+   [data-reader-ui-dialog][data-state],
+   [data-reader-ui-root] [role=tabpanel][data-state=active] {animation:none;}
+ }
++
++/* A single shared snapshot connects the selected cover and the reading surface. */
++[data-reader-book-flight] {view-transition-name:reader-book;}
++::view-transition {pointer-events:none;}
++::view-transition-group(reader-book) {animation-duration:360ms;animation-timing-function:cubic-bezier(.22,1,.36,1);}
++::view-transition-image-pair(reader-book) {perspective:1600px;isolation:isolate;overflow:clip;border-radius:14px;}
++::view-transition-old(reader-book),::view-transition-new(reader-book) {width:100%;height:100%;mix-blend-mode:normal;animation-duration:360ms;animation-fill-mode:both;}
++[data-reader-book-transition=open]::view-transition-old(reader-book) {transform-origin:left center;animation-name:reader-cover-open;}
++[data-reader-book-transition=open]::view-transition-new(reader-book) {animation-name:reader-page-appear;}
++[data-reader-book-transition=close]::view-transition-old(reader-book) {animation-name:reader-page-close;}
++[data-reader-book-transition=close]::view-transition-new(reader-book) {transform-origin:left center;animation-name:reader-cover-close;}
++@keyframes reader-cover-open {0%{opacity:1;transform:rotateY(0);}100%{opacity:0;transform:rotateY(-72deg);}}
++@keyframes reader-page-appear {0%,20%{opacity:0;}100%{opacity:1;}}
++@keyframes reader-page-close {from{opacity:1;transform:rotateY(0);}to{opacity:0;transform:rotateY(8deg);}}
++@keyframes reader-cover-close {from{opacity:0;transform:rotateY(-72deg);}to{opacity:1;transform:rotateY(0);}}
++@media(prefers-reduced-motion:reduce){
++ ::view-transition-group(*),::view-transition-old(*),::view-transition-new(*){animation:none;}
++}
+diff --git a/src/reader-ui/library/LibraryWorkspace.tsx b/src/reader-ui/library/LibraryWorkspace.tsx
+index 94b880d..ec59aa1 100644
+--- a/src/reader-ui/library/LibraryWorkspace.tsx
++++ b/src/reader-ui/library/LibraryWorkspace.tsx
+@@ -144,7 +144,7 @@ export function LibraryWorkspace(p: LibraryWorkspaceProps) {
+                     }
+                   }} onDoubleClick={() => {
+                     if (!p.isSelectBook) read(book);
+-                  }}><div className={css.bookCover} data-reader-book-cover=""><BookCover book={book} fit="cover" /></div><div className={css.bookCopy}><h2 title={book.name}>{book.name}</h2><p title={book.author || '未知作者'}>{book.author || '未知作者'}</p><BookProgress value={locations[book.key]?.percentage} label={`${book.name} 阅读进度`} /></div></button></Button>{!p.isSelectBook && <div className={css.bookActions}><ReaderBookActionMenu book={book}><Button size="sm" variant="ghost" aria-label={`更多操作：${book.name}`}><ReaderIcon name="more" /></Button></ReaderBookActionMenu></div>}</article>;
++                  }}><div className={css.bookCover} data-reader-book-cover="" data-reader-book-key={book.key}><BookCover book={book} fit="cover" /></div><div className={css.bookCopy}><h2 title={book.name}>{book.name}</h2><p title={book.author || '未知作者'}>{book.author || '未知作者'}</p><BookProgress value={locations[book.key]?.percentage} label={`${book.name} 阅读进度`} /></div></button></Button>{!p.isSelectBook && <div className={css.bookActions}><ReaderBookActionMenu book={book}><Button size="sm" variant="ghost" aria-label={`更多操作：${book.name}`}><ReaderIcon name="more" /></Button></ReaderBookActionMenu></div>}</article>;
+             })}</div>{!items.length && <div className={css.empty}><h2>{query ? '没有找到图书' : filter === 'finished' ? '还没有已读图书' : filter === 'reading' ? '还没有在读图书' : p.section === 'favorite' ? '收藏喜欢的图书' : p.section === 'recent' ? '从一本书开始' : '你的书库，从这里开始'}</h2><p>{query ? '试试其他书名或作者。' : '导入图书后，选中封面即可查看详情并开始阅读。'}</p>{query || filter !== 'all' ? <Button onClick={() => {
+               setQuery('');
+               setFilter('all');
+diff --git a/src/reader-ui/motion/bookTransition.test.ts b/src/reader-ui/motion/bookTransition.test.ts
+new file mode 100644
+index 0000000..e0c9c86
+--- /dev/null
++++ b/src/reader-ui/motion/bookTransition.test.ts
+@@ -0,0 +1,74 @@
++import {transitionBook} from './bookTransition';
++declare const jest:any,it:any,expect:any;
++it('navigates immediately once when reduced motion or the native API is unavailable',()=>{
++ const previous=window.matchMedia,native=(document as any).startViewTransition;
++ window.matchMedia=(()=>({matches:true})) as any;
++ const navigate=jest.fn();
++ try {
++  transitionBook('book','open',navigate);expect(navigate).toHaveBeenCalledTimes(1);
++  window.matchMedia=(()=>({matches:false})) as any;(document as any).startViewTransition=undefined;
++  transitionBook('book','open',navigate);expect(navigate).toHaveBeenCalledTimes(2);
++ }finally{window.matchMedia=previous;(document as any).startViewTransition=native;}
++});
++it('captures the cover, navigates once, and clears all transition ownership after completion',async()=>{
++ const media=window.matchMedia,native=(document as any).startViewTransition;
++ window.matchMedia=(()=>({matches:false})) as any;
++ const cover=document.createElement('div');cover.dataset.readerBookKey='book';document.body.append(cover);
++ const page=document.createElement('div');page.dataset.readerBookPage='book';page.dataset.readerBookReady='true';
++ const navigate=jest.fn(()=>{cover.remove();document.body.append(page)});
++ const skipTransition=jest.fn();
++ (document as any).startViewTransition=(update:()=>Promise<void>)=>({finished:Promise.resolve().then(update),skipTransition});
++ try {
++  transitionBook('book','open',navigate);
++  expect(cover.hasAttribute('data-reader-book-flight')).toBe(true);
++  await new Promise(resolve=>setTimeout(resolve,20));
++  expect(navigate).toHaveBeenCalledTimes(1);
++  expect(document.documentElement.hasAttribute('data-reader-book-transition')).toBe(false);
++  expect(page.hasAttribute('data-reader-book-flight')).toBe(false);
++ }finally{cover.remove();page.remove();window.matchMedia=media;(document as any).startViewTransition=native;}
++});
++it('falls back exactly once and cleans snapshot markers when the API throws',()=>{
++ const media=window.matchMedia,native=(document as any).startViewTransition;
++ window.matchMedia=(()=>({matches:false})) as any;
++ const cover=document.createElement('div');cover.dataset.readerBookKey='failure';document.body.append(cover);
++ (document as any).startViewTransition=()=>{throw Error('unsupported snapshot')};
++ const navigate=jest.fn();
++ try {
++  transitionBook('failure','open',navigate);
++  expect(navigate).toHaveBeenCalledTimes(1);
++  expect(cover.hasAttribute('data-reader-book-flight')).toBe(false);
++  expect(document.documentElement.hasAttribute('data-reader-book-transition')).toBe(false);
++ }finally{cover.remove();window.matchMedia=media;(document as any).startViewTransition=native;}
++});
++it('skips an interrupted capture without navigating to the stale book or leaving global flags',async()=>{
++ const media=window.matchMedia,native=(document as any).startViewTransition;
++ window.matchMedia=(()=>({matches:false})) as any;
++ const cover=document.createElement('div');cover.dataset.readerBookKey='stale';document.body.append(cover);
++ let update:()=>Promise<void>=async()=>{},finish:()=>void=()=>{};
++ const finished=new Promise<void>(resolve=>{finish=resolve});const skip=jest.fn();
++ (document as any).startViewTransition=(callback:()=>Promise<void>)=>{update=callback;return {finished,skipTransition:skip}};
++ const stale=jest.fn(),next=jest.fn();
++ try {
++  transitionBook('stale','open',stale);
++  transitionBook('missing','open',next);
++  await update();finish();await finished;await Promise.resolve();
++  expect(skip).toHaveBeenCalledTimes(1);
++  expect(stale).not.toHaveBeenCalled();expect(next).toHaveBeenCalledTimes(1);
++  expect(document.documentElement.hasAttribute('data-reader-book-transition')).toBe(false);
++ }finally{cover.remove();window.matchMedia=media;(document as any).startViewTransition=native;}
++});
++it('bounds a missing destination and releases the native transition without retrying navigation',async()=>{
++ jest.useFakeTimers();
++ const media=window.matchMedia,native=(document as any).startViewTransition;
++ window.matchMedia=(()=>({matches:false})) as any;
++ const cover=document.createElement('div');cover.dataset.readerBookKey='slow';document.body.append(cover);
++ const skip=jest.fn();const navigate=jest.fn(()=>cover.remove());
++ let finished:Promise<void>=Promise.resolve();
++ (document as any).startViewTransition=(update:()=>Promise<void>)=>{finished=Promise.resolve().then(update);return {finished,skipTransition:skip}};
++ try {
++  transitionBook('slow','open',navigate);await Promise.resolve();
++  jest.advanceTimersByTime(900);await finished;await Promise.resolve();await Promise.resolve();
++  expect(skip).toHaveBeenCalledTimes(1);expect(navigate).toHaveBeenCalledTimes(1);
++  expect(document.documentElement.hasAttribute('data-reader-book-transition')).toBe(false);
++ }finally{cover.remove();window.matchMedia=media;(document as any).startViewTransition=native;jest.useRealTimers();}
++});
+diff --git a/src/reader-ui/motion/bookTransition.ts b/src/reader-ui/motion/bookTransition.ts
+new file mode 100644
+index 0000000..5c66a33
+--- /dev/null
++++ b/src/reader-ui/motion/bookTransition.ts
+@@ -0,0 +1,56 @@
++type NativeTransition={finished:Promise<void>;ready?:Promise<void>;skipTransition:()=>void};
++type TransitionDocument=Document & {startViewTransition?:(update:()=>Promise<void>)=>NativeTransition};
++type Flight={id:string;native?:NativeTransition;cancelWait?:()=>void;cleanup?:()=>void;nodes:HTMLElement[]};
++let flight:Flight|undefined;
++let sequence=0;
++function target(key:string,kind:'cover'|'page') {
++ const attribute=kind==='cover'?'data-reader-book-key':'data-reader-book-page';
++ return Array.from(document.querySelectorAll<HTMLElement>(`[${attribute}]`)).find(node=>node.getAttribute(attribute)===key) || null;
++}
++function mark(task:Flight,node:HTMLElement) {node.setAttribute('data-reader-book-flight',task.id);task.nodes.push(node);}
++function waitForTarget(task:Flight,key:string,direction:'open'|'close'):Promise<HTMLElement|null> {
++ return new Promise(resolve=>{
++  let timer:ReturnType<typeof setTimeout>;
++  const finish=(node:HTMLElement|null)=>{observer.disconnect();clearTimeout(timer);task.cancelWait=undefined;resolve(node);};
++  const check=()=>{const node=target(key,direction==='open'?'page':'cover');if(node && (direction==='close' || node.getAttribute('data-reader-book-ready')==='true'))finish(node);};
++  const observer=new MutationObserver(check);
++  observer.observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:['data-reader-book-ready']});
++  task.cancelWait=()=>finish(null);
++  timer=setTimeout(()=>finish(null),900);
++  check();
++ });
++}
++/** Native snapshots bridge the existing route; no copy of the reading engine is mounted. */
++export function transitionBook(key:string,direction:'open'|'close',navigate:()=>void):void {
++ const previous=flight;
++ previous?.cancelWait?.();previous?.native?.skipTransition();previous?.cleanup?.();
++ flight=undefined;
++ const doc=document as TransitionDocument;
++ const source=target(key,direction==='open'?'cover':'page');
++ const reduced=window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
++ if(!source || !doc.startViewTransition || reduced){navigate();return;}
++ const task:Flight={id:String(++sequence),nodes:[]};flight=task;
++ const root=document.documentElement;
++ root.setAttribute('data-reader-book-transition',direction);
++ mark(task,source);
++ let navigated=false;
++ const navigateOnce=()=>{if(flight===task&&!navigated){navigated=true;navigate();}};
++ const cleanup=()=>{
++  task.cancelWait?.();
++  task.nodes.forEach(node=>{if(node.getAttribute('data-reader-book-flight')===task.id)node.removeAttribute('data-reader-book-flight');});
++  if(flight===task){flight=undefined;root.removeAttribute('data-reader-book-transition');}
++ };
++ task.cleanup=cleanup;
++ try {
++  task.native=doc.startViewTransition(async()=>{
++   if(flight!==task)return;
++   navigateOnce();
++   const destination=await waitForTarget(task,key,direction);
++   if(!destination || flight!==task){task.native?.skipTransition();return;}
++   if(direction==='close')destination.scrollIntoView?.({block:'nearest',inline:'nearest',behavior:'auto'});
++   mark(task,destination);
++  });
++  void task.native.ready?.catch(()=>{});
++  void task.native.finished.catch(()=>navigateOnce()).finally(cleanup);
++ }catch{navigateOnce();cleanup();}
++}
+diff --git a/src/reader-ui/motion/useSurfaceMotion.ts b/src/reader-ui/motion/useSurfaceMotion.ts
+index cda43e1..2fe9176 100644
+--- a/src/reader-ui/motion/useSurfaceMotion.ts
++++ b/src/reader-ui/motion/useSurfaceMotion.ts
+@@ -5,7 +5,7 @@ export function useSurfaceMotion(key: string, fadeOnly = false) {
+  React.useLayoutEffect(()=>{
+   const node=ref.current,view=node?.ownerDocument.defaultView;
+   const media=view?.matchMedia?.('(prefers-reduced-motion: reduce)');
+-  if(!node?.animate || media?.matches)return;
++  if(!node?.animate || media?.matches || document.documentElement.hasAttribute('data-reader-book-transition'))return;
+   const animation=node.animate(fadeOnly ? [{opacity:.65},{opacity:1}] : [{opacity:.7,translate:'0 6px'},{opacity:1,translate:'0 0'}],{duration:220,easing:'cubic-bezier(.22,1,.36,1)'});
+   const stop=()=>animation.cancel();
+   media?.addEventListener?.('change',stop);
+diff --git a/src/utils/file/bookUtil.ts b/src/utils/file/bookUtil.ts
+index aaaf865..b1c9b76 100644
+--- a/src/utils/file/bookUtil.ts
++++ b/src/utils/file/bookUtil.ts
+@@ -1,3 +1,4 @@
++import {transitionBook} from '../../reader-ui/motion/bookTransition';
+ import {
+   ConfigService,
+   TokenService,
+@@ -297,6 +298,11 @@ class BookUtil {
+         });
+       }
+     } else {
++      if (process.env.REACT_APP_PRODUCT_VARIANT === "reader-center") {
++        const destination = `/${ref}/${book.key}?title=${encodeURIComponent(book.name)}&file=${book.key}`;
++        transitionBook(book.key, "open", () => { window.location.hash = destination; });
++        return;
++      }
+       window.open(
+         `${window.location.href.split("#")[0]}#/${ref}/${book.key}?title=${
+           book.name
+-- 
+2.50.1 (Apple Git-155)
+

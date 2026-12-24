@@ -1,0 +1,50 @@
+From 7b2fd9addefa785b89d844efff6ade0715546a8f Mon Sep 17 00:00:00 2001
+From: lucas275027 <lucas.yelei@icloud.com>
+Date: Sun, 18 Oct 2026 17:41:54 +0800
+Subject: [PATCH] fix(reader-ui): size cover slots from image dimensions
+
+---
+ src/reader-ui/library/BookInspector.tsx           | 2 +-
+ src/reader-ui/library/LibraryWorkspace.module.css | 2 ++
+ src/reader-ui/library/LibraryWorkspace.tsx        | 2 +-
+ 3 files changed, 4 insertions(+), 2 deletions(-)
+
+diff --git a/src/reader-ui/library/BookInspector.tsx b/src/reader-ui/library/BookInspector.tsx
+index b390f3f..40db26a 100644
+--- a/src/reader-ui/library/BookInspector.tsx
++++ b/src/reader-ui/library/BookInspector.tsx
+@@ -27,7 +27,7 @@ export function BookCover({
+       if (owned) URL.revokeObjectURL(owned);
+     };
+   }, [book]);
+-  return <Image.Root src={src} fill fit="contain" position="center" radius="sm"><Image.Content alt="" loading="lazy" draggable={false} /><Image.Fallback className={css.coverFallback}><ReaderIcon name="book" /><span>{book.format}</span><strong>{book.name}</strong></Image.Fallback></Image.Root>;
++  return <Image.Root src={src} fill fit="contain" position="center" radius="sm"><Image.Content alt="" loading="lazy" draggable={false} onLoad={event=>{const image=event.currentTarget;const frame=image.closest<HTMLElement>("[data-reader-book-cover]");if(frame&&image.naturalWidth>0&&image.naturalHeight>0)frame.style.setProperty("--reader-cover-ratio",`${image.naturalWidth} / ${image.naturalHeight}`);}} /><Image.Fallback className={css.coverFallback}><ReaderIcon name="book" /><span>{book.format}</span><strong>{book.name}</strong></Image.Fallback></Image.Root>;
+ }
+ export function BookProgress({
+   value,
+diff --git a/src/reader-ui/library/LibraryWorkspace.module.css b/src/reader-ui/library/LibraryWorkspace.module.css
+index ed8e382..56aa0eb 100644
+--- a/src/reader-ui/library/LibraryWorkspace.module.css
++++ b/src/reader-ui/library/LibraryWorkspace.module.css
+@@ -26,3 +26,5 @@
+ .viewSwitch{border:1px solid var(--ui-border);border-radius:9px;overflow:hidden;}
+ .bookCover{background:transparent;}
+ .bookCover [data-slot="image"]{background:transparent;border-radius:0;}
++
++.books .bookCover{aspect-ratio:var(--reader-cover-ratio,2 / 3);}
+diff --git a/src/reader-ui/library/LibraryWorkspace.tsx b/src/reader-ui/library/LibraryWorkspace.tsx
+index 8c3c83a..48fbfc0 100644
+--- a/src/reader-ui/library/LibraryWorkspace.tsx
++++ b/src/reader-ui/library/LibraryWorkspace.tsx
+@@ -133,7 +133,7 @@ export function LibraryWorkspace(p: LibraryWorkspaceProps) {
+                     }
+                   }} onDoubleClick={() => {
+                     if (!p.isSelectBook) read(book);
+-                  }}><div className={css.bookCover}><BookCover book={book} /></div><div className={css.bookCopy}><h2 title={book.name}>{book.name}</h2><p title={book.author || '未知作者'}>{book.author || '未知作者'}</p><BookProgress value={locations[book.key]?.percentage} label={`${book.name} 阅读进度`} /></div></button></Button>{!p.isSelectBook && <div className={css.bookActions}><ReaderBookActionMenu book={book}><Button size="sm" variant="ghost" aria-label={`更多操作：${book.name}`}><ReaderIcon name="more" /></Button></ReaderBookActionMenu></div>}</article>;
++                  }}><div className={css.bookCover} data-reader-book-cover=""><BookCover book={book} /></div><div className={css.bookCopy}><h2 title={book.name}>{book.name}</h2><p title={book.author || '未知作者'}>{book.author || '未知作者'}</p><BookProgress value={locations[book.key]?.percentage} label={`${book.name} 阅读进度`} /></div></button></Button>{!p.isSelectBook && <div className={css.bookActions}><ReaderBookActionMenu book={book}><Button size="sm" variant="ghost" aria-label={`更多操作：${book.name}`}><ReaderIcon name="more" /></Button></ReaderBookActionMenu></div>}</article>;
+             })}</div>{!items.length && <div className={css.empty}><h2>{query ? '没有找到图书' : filter === 'finished' ? '还没有已读图书' : filter === 'reading' ? '还没有在读图书' : p.section === 'favorite' ? '收藏喜欢的图书' : p.section === 'recent' ? '从一本书开始' : '你的书库，从这里开始'}</h2><p>{query ? '试试其他书名或作者。' : '导入图书后，选中封面即可查看详情并开始阅读。'}</p>{query || filter !== 'all' ? <Button onClick={() => {
+               setQuery('');
+               setFilter('all');
+-- 
+2.50.1 (Apple Git-155)
+

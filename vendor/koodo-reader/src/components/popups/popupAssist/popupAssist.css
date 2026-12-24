@@ -1,0 +1,550 @@
+.send-icon {
+  position: absolute;
+  bottom: 16px;
+  right: 35px;
+  font-size: 18px;
+  cursor: pointer;
+}
+.popup-assist-shortcut-container {
+  width: 100%;
+}
+.popup-assist-shortcut {
+  margin-right: 20px;
+  line-height: 1.25;
+  opacity: 0.8;
+  cursor: pointer;
+  margin-top: 10px;
+}
+.popup-assist-shortcut:hover {
+  color: #f16464;
+  opacity: 1;
+}
+.trans-add-content-box::placeholder {
+  opacity: 0.8;
+}
+.popup-message-user {
+  background-color: rgba(75, 75, 75, 0.05);
+  border-radius: 8px;
+  padding: 10px;
+  margin-bottom: 10px;
+  float: right;
+  border-bottom-right-radius: 0px;
+}
+.popup-message-assistant {
+  padding: 10px;
+  padding-left: 0px;
+  padding-right: 0px;
+  margin-bottom: 10px;
+  float: left;
+  width: 100%;
+}
+@keyframes spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* Apply the animation to the icon-loading class */
+.popup-assistant-loading {
+  display: inline-block;
+  animation: spin 1s linear infinite;
+}
+.popup-assist-export-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  cursor: pointer;
+  color: #f16464;
+  font-size: 14px;
+  opacity: 0.8;
+}
+.popup-assist-export-button:hover {
+  opacity: 1;
+}
+.popup-assistant-send-button {
+  border: 2px solid #f16464;
+  color: #f16464;
+  border-radius: 8px;
+  padding: 10px;
+  margin-top: 10px;
+  cursor: pointer;
+  text-align: center;
+  width: 60px;
+}
+
+/* Reader OS Phase D: the reading assistant lives inside the shared context panel. */
+.reader-center-ai-assist {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: 100%;
+  height: min(66vh, 620px);
+  min-height: min(420px, calc(100vh - 160px));
+  padding: 14px 16px 16px;
+  color: inherit;
+}
+.reader-center-ai-assist .dict-service-container {
+  position: static !important;
+  width: 100% !important;
+  min-height: 38px;
+  padding: 0 0 12px;
+  border-bottom: 1px solid rgba(127, 127, 127, 0.18);
+}
+.reader-center-ai-mode-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  font-size: 13px;
+  font-weight: 600;
+  opacity: 0.86;
+}
+.reader-center-ai-assist .dict-service-selector {
+  min-width: 112px;
+  border-radius: 9px;
+  color: inherit !important;
+  background: rgba(127, 127, 127, 0.08);
+}
+.reader-center-ai-assist .dict-text-box {
+  width: 100% !important;
+  padding-right: 0 !important;
+}
+.reader-center-ai-assist .popup-message-user {
+  max-width: 88%;
+}
+
+@media (max-width: 759px) {
+  .reader-center-ai-assist {
+    height: min(68vh, 560px);
+    min-height: min(380px, calc(100vh - 144px));
+    padding: 12px 14px 14px;
+  }
+}
+
+/* Reader OS Phase E: AI问书 is a reading surface, not plugin management. */
+.dict-container.reader-center-ai-assist {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  padding: 12px 14px 14px;
+  color: inherit;
+  background: transparent;
+}
+
+.reader-center-ai-toolbar {
+  flex: 0 0 auto;
+  min-height: 38px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid rgba(127, 127, 127, 0.14);
+}
+
+.reader-center-ai-assist .reader-center-ai-service-control {
+  min-width: 0;
+  max-width: 210px;
+  height: 34px;
+  padding: 0 30px 0 10px;
+  border: 1px solid rgba(127, 127, 127, 0.14);
+  border-radius: 9px;
+  color: inherit !important;
+  background: rgba(127, 127, 127, 0.07) !important;
+  font: 500 12px/1.2 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+
+.reader-center-ai-assist .popup-assist-export-button {
+  appearance: none;
+  flex: 0 0 auto;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: inherit;
+  opacity: 0.62;
+}
+
+.reader-center-ai-assist .popup-assist-export-button:hover,
+.reader-center-ai-assist .popup-assist-export-button:focus-visible {
+  opacity: 1;
+  background: rgba(127, 127, 127, 0.1);
+  outline: none;
+}
+
+.reader-center-ai-assist .reader-center-ai-conversation {
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100% !important;
+  padding: 14px 2px 12px !important;
+  overflow-y: auto;
+  box-sizing: border-box;
+}
+
+.reader-center-ai-welcome {
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 7px;
+  padding: 28px 18px;
+  box-sizing: border-box;
+  color: inherit;
+  text-align: left;
+}
+
+.reader-center-ai-welcome strong {
+  font: 600 15px/1.35 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+
+.reader-center-ai-welcome span {
+  font-size: 13px;
+  line-height: 1.55;
+  opacity: 0.62;
+}
+
+.reader-center-ai-composer {
+  flex: 0 0 auto;
+  padding-top: 10px;
+  border-top: 1px solid rgba(127, 127, 127, 0.14);
+}
+
+.reader-center-ai-composer .popup-assist-shortcut-container {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding-bottom: 8px;
+  scrollbar-width: none;
+}
+
+.reader-center-ai-composer .popup-assist-shortcut-container::-webkit-scrollbar {
+  display: none;
+}
+
+.reader-center-ai-composer .popup-assist-shortcut {
+  appearance: none;
+  flex: 0 0 auto;
+  margin: 0;
+  min-height: 30px;
+  padding: 5px 9px;
+  border: 1px solid rgba(127, 127, 127, 0.12);
+  border-radius: 999px;
+  background: rgba(127, 127, 127, 0.06);
+  color: inherit;
+  font: 500 12px/1.2 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  opacity: 0.72;
+}
+
+.reader-center-ai-composer .popup-assist-shortcut:hover,
+.reader-center-ai-composer .popup-assist-shortcut:focus-visible {
+  opacity: 1;
+  background: rgba(127, 127, 127, 0.11);
+  outline: none;
+}
+
+.reader-center-ai-input-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 8px;
+}
+
+.reader-center-ai-input-row .trans-add-content-box {
+  width: 100%;
+  min-height: 40px;
+  max-height: 116px;
+  margin: 0;
+  padding: 10px 12px;
+  resize: none;
+  overflow-y: hidden;
+  border: 1px solid rgba(127, 127, 127, 0.15);
+  border-radius: 11px;
+  color: inherit;
+  background: rgba(127, 127, 127, 0.06);
+  box-sizing: border-box;
+}
+
+.reader-center-ai-input-row .popup-assistant-send-button {
+  appearance: none;
+  min-width: 52px;
+  height: 40px;
+  margin: 0;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 10px;
+  color: inherit;
+  background: rgba(127, 127, 127, 0.08);
+  cursor: pointer;
+}
+
+.reader-center-ai-input-row .popup-assistant-send-button:not(:disabled) {
+  background: rgba(80, 138, 203, 0.16);
+}
+
+.reader-center-ai-input-row .popup-assistant-send-button:disabled {
+  opacity: 0.38;
+  cursor: default;
+}
+
+.reader-center-ai-assist .popup-message-user {
+  max-width: 88%;
+}
+
+.reader-center-ai-empty-state {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 32px 24px;
+  text-align: center;
+  color: inherit;
+}
+
+.reader-center-ai-empty-icon {
+  width: 44px;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 14px;
+  background: rgba(127, 127, 127, 0.08);
+  font-size: 20px;
+  opacity: 0.72;
+}
+
+.reader-center-ai-empty-state h3 {
+  margin: 4px 0 0;
+  font: 600 15px/1.35 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+
+.reader-center-ai-empty-state p {
+  max-width: 260px;
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.6;
+  opacity: 0.62;
+}
+
+.reader-center-ai-empty-state button {
+  appearance: none;
+  min-height: 36px;
+  margin-top: 4px;
+  padding: 0 14px;
+  border: 1px solid rgba(127, 127, 127, 0.14);
+  border-radius: 10px;
+  background: rgba(127, 127, 127, 0.08);
+  color: inherit;
+  font: 600 13px/1 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  cursor: pointer;
+}
+
+.reader-center-ai-empty-state button:hover,
+.reader-center-ai-empty-state button:focus-visible {
+  background: rgba(127, 127, 127, 0.13);
+  outline: none;
+}
+
+@media (max-width: 759px) {
+  .dict-container.reader-center-ai-assist {
+    padding: 10px 12px 12px;
+  }
+}
+
+
+/* Reader OS Phase G: host-backed AI reading assistant. */
+.reader-center-ai-context-summary {
+  flex: 0 0 auto; display: flex; align-items: flex-start; justify-content: space-between; gap: 12px;
+  padding: 2px 2px 12px; border-bottom: 1px solid rgba(127,127,127,.14);
+}
+.reader-center-ai-context-summary > div { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.reader-center-ai-context-kicker { font-size: 11px; line-height: 1.2; opacity: .52; }
+.reader-center-ai-context-summary strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; line-height: 1.35; }
+.reader-center-ai-context-chapter { flex: 0 1 46%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-top: 15px; font-size: 11px; opacity: .58; text-align: right; }
+.reader-center-ai-selection-card { position: relative; flex: 0 0 auto; margin-top: 10px; padding: 10px 36px 10px 11px; border: 1px solid rgba(127,127,127,.14); border-radius: 10px; background: rgba(127,127,127,.055); }
+.reader-center-ai-selection-label { margin-bottom: 4px; font-size: 11px; font-weight: 600; opacity: .52; }
+.reader-center-ai-selection-text { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; font-size: 12px; line-height: 1.55; opacity: .82; }
+.reader-center-ai-selection-card > button { appearance: none; position: absolute; top: 7px; right: 7px; width: 28px; height: 28px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 8px; color: inherit; background: transparent; opacity: .5; }
+.reader-center-ai-selection-card > button:hover, .reader-center-ai-selection-card > button:focus-visible { opacity: 1; background: rgba(127,127,127,.1); outline: none; }
+.reader-center-ai-thinking { display: flex; align-items: center; gap: 8px; opacity: .68; }
+.reader-center-ai-error { margin: 8px 0; padding: 8px 10px; border-radius: 8px; background: rgba(184,63,63,.1); font-size: 12px; line-height: 1.45; }
+.reader-center-ai-composer .popup-assist-shortcut:disabled { cursor: default; opacity: .35; }
+
+
+/* Phase H: answer-to-poster workflow. */
+.reader-center-ai-poster-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 12px;
+  box-sizing: border-box;
+  background: rgba(15, 23, 42, 0.28);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+
+.reader-center-ai-poster-shell {
+  width: min(420px, calc(100% - 24px));
+  height: calc(100% - 24px);
+  max-height: none;
+  min-height: 0;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  border: 1px solid rgba(127, 127, 127, 0.16);
+  border-radius: 20px;
+  overflow: hidden;
+  background: #eef8ff;
+  color: #111827;
+  box-shadow: 0 26px 80px rgba(15, 23, 42, 0.24);
+}
+
+.reader-center-ai-poster-toolbar,
+.reader-center-ai-poster-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+}
+
+.reader-center-ai-poster-toolbar {
+  justify-content: space-between;
+}
+
+.reader-center-ai-poster-toolbar button,
+.reader-center-ai-poster-actions button {
+  appearance: none;
+  min-height: 38px;
+  border: 1px solid rgba(127, 127, 127, 0.16);
+  border-radius: 11px;
+  background: rgba(255, 255, 255, 0.86);
+  color: inherit;
+  cursor: pointer;
+}
+
+.reader-center-ai-poster-toolbar button {
+  width: 38px;
+  padding: 0;
+}
+
+.reader-center-ai-poster-stage {
+  min-height: 0;
+  overflow: auto;
+  padding: 8px 18px 16px;
+}
+
+.reader-center-ai-poster-preview {
+  min-height: 510px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 30px 28px 24px;
+  box-sizing: border-box;
+  border-radius: 18px;
+  background: #ffffff;
+  box-shadow: 0 10px 36px rgba(55, 87, 120, 0.12);
+}
+
+.reader-center-ai-poster-preview h3 {
+  margin: 0;
+  font-size: 25px;
+  line-height: 1.35;
+  letter-spacing: -0.4px;
+}
+
+.reader-center-ai-poster-meta {
+  color: #98a2b1;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.reader-center-ai-poster-preview ol {
+  display: grid;
+  gap: 13px;
+  margin: 4px 0 0;
+  padding-left: 22px;
+}
+
+.reader-center-ai-poster-preview li,
+.reader-center-ai-poster-summary {
+  font-size: 14px;
+  line-height: 1.7;
+}
+
+.reader-center-ai-poster-summary {
+  margin: 4px 0 0;
+  padding-top: 14px;
+  border-top: 1px solid #e8edf3;
+  color: #4b5563;
+}
+
+.reader-center-ai-poster-preview footer {
+  margin-top: auto;
+  color: #8a96a6;
+  font-size: 12px;
+}
+
+.reader-center-ai-poster-actions button {
+  flex: 1 1 0;
+  padding: 0 14px;
+  font-weight: 600;
+}
+
+.reader-center-ai-poster-trigger {
+  border-color: rgba(80, 138, 203, 0.28) !important;
+  color: #3f79b7 !important;
+}
+
+.reader-center-ai-answer-actions {
+  flex: 0 0 auto;
+  display: flex;
+  gap: 8px;
+  padding: 8px 0 2px;
+  border-top: 1px solid rgba(127, 127, 127, 0.12);
+}
+
+.reader-center-ai-answer-actions button {
+  appearance: none;
+  min-height: 32px;
+  padding: 0 11px;
+  border: 1px solid rgba(127, 127, 127, 0.14);
+  border-radius: 9px;
+  background: rgba(127, 127, 127, 0.065);
+  color: inherit;
+  font-size: 12px;
+  font-weight: 550;
+  cursor: pointer;
+}
+
+.reader-center-ai-answer-actions button:hover,
+.reader-center-ai-answer-actions button:focus-visible {
+  border-color: rgba(80, 138, 203, 0.3);
+  background: rgba(80, 138, 203, 0.09);
+  outline: none;
+}
+
+.reader-center-ai-poster-quote {
+  margin: 0;
+  padding: 12px 14px;
+  border: 0;
+  border-radius: 12px;
+  background: #f4f7fa;
+  color: #64748b;
+  font-size: 13px;
+  line-height: 1.65;
+}

@@ -1,0 +1,24 @@
+import React,{act} from 'react';
+import {createRoot} from 'react-dom/client';
+import AppearanceSetting from './component';
+declare const jest:any,it:any,expect:any;
+jest.mock('../../../assets/lib/kookit-extra-browser.min',()=>({ConfigService:{getReaderConfig:()=>'',setReaderConfig:require('@jest/globals').jest.fn()},HighlightUtil:class{getTtsHighlightValue=()=>({styleType:'background',color:'#fff'});getSearchHighlightValue=()=>({styleType:'background',color:'#fff'});buildTtsHighlightPreviewStyle=()=>({});buildSearchHighlightPreviewStyle=()=>({});},KookitConfig:{HighlightPresetColors:{background:['#fff']},HighlightStyleTypes:[{value:'background',label:'背景'}]}}));
+jest.mock('../../../reader-ui/settings/AppAppearanceControl',()=>({AppAppearanceControl:()=> <div>明暗主题</div>}));
+jest.mock('../../../reader-ui/settings/HighlightPreference',()=>({HighlightPreference:({title}:any)=><div>{title}</div>}));
+jest.mock('../../../reader-ui/settings/SettingsFields',()=>({SettingsSection:({title,children}:any)=><section><h3>{title}</h3>{children}</section>,SettingsToggle:({label}:any)=><button>{label}</button>}));
+jest.mock('../../../reader-ui/primitives/Controls',()=>({Select:({label}:any)=><select aria-label={label}/>,Button:({children,...p}:any)=><button {...p}>{children}</button>,Field:({children}:any)=><div>{children}</div>,Input:()=>null,Textarea:()=>null}));
+jest.mock('../../../utils/common',()=>({reloadManager:require('@jest/globals').jest.fn(),parseColorInput:(v:string)=>v}));
+jest.mock('../../../utils/reader/launchUtil',()=>({applyCustomSystemCSS:require('@jest/globals').jest.fn(),applyCustomSystemFont:require('@jest/globals').jest.fn()}));
+jest.mock('../../../utils/file/fontUtil',()=>({__esModule:true,default:{getMergedFontOptions:async()=>[]}}));
+jest.mock('react-hot-toast',()=>({__esModule:true,default:{success:require('@jest/globals').jest.fn(),error:require('@jest/globals').jest.fn()}}));
+it('shows essential appearance controls without inactive legacy shelf and color settings',async()=>{
+ (globalThis as any).IS_REACT_ACT_ENVIRONMENT=true;
+ const host=document.createElement('div'),root=createRoot(host);
+ await act(async()=>root.render(<AppearanceSetting {...({t:(s:string)=>s} as any)}/>));
+ expect(host.textContent).toContain('明暗主题');
+ expect(host.querySelector('select[aria-label="System font"]')).not.toBeNull();
+ for(const label of ['Theme color','自定义颜色','Custom app style',"Don't crop book cover","Don't use first page as PDF cover",'Show number of books in each shelf'])expect(host.textContent).not.toContain(label);
+ const details=host.querySelector('details');expect(details).not.toBeNull();expect(details!.open).toBe(false);
+ expect(details!.textContent).toContain('TTS highlight style');expect(details!.textContent).toContain('Search highlight style');
+ act(()=>root.unmount());
+});

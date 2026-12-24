@@ -1,0 +1,25 @@
+From fff1ac638e326b89d9893ac020764dc4519c2683 Mon Sep 17 00:00:00 2001
+From: lucas275027 <lucas.yelei@icloud.com>
+Date: Sun, 18 Oct 2026 11:25:00 +0800
+Subject: [PATCH] Scale reader side panels with the reading viewport
+
+---
+ src/reader-ui/reader/ReaderPanel.module.css | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/src/reader-ui/reader/ReaderPanel.module.css b/src/reader-ui/reader/ReaderPanel.module.css
+index a8e6b00..36ea3f3 100644
+--- a/src/reader-ui/reader/ReaderPanel.module.css
++++ b/src/reader-ui/reader/ReaderPanel.module.css
+@@ -1,6 +1,6 @@
+ /* Application-owned geometry aligns the public Drawer surface to the reading page. */
+-.panel.panel { inset-block:var(--reader-center-shell-top,64px) var(--reader-center-shell-bottom,40px); inset-inline:auto var(--reader-center-shell-margin,72px); block-size:auto; inline-size:min(440px,calc(100vw - 2 * var(--reader-center-shell-margin,72px))); border:0; border-radius:18px; background:var(--ui-base); box-shadow:-12px 0 48px rgba(0,0,0,.08); }
+-.panel[data-reader-panel=wide] { inline-size:min(560px,calc(100vw - 2 * var(--reader-center-shell-margin,72px))); }
++.panel.panel { inset-block:var(--reader-center-shell-top,64px) var(--reader-center-shell-bottom,40px); inset-inline:auto var(--reader-center-shell-margin,72px); block-size:auto; inline-size:min(clamp(380px,30vw,580px),calc(100vw - 2 * var(--reader-center-shell-margin,72px))); border:0; border-radius:18px; background:var(--ui-base); box-shadow:-12px 0 48px rgba(0,0,0,.08); }
++.panel[data-reader-panel=wide] { inline-size:min(clamp(440px,38vw,740px),calc(100vw - 2 * var(--reader-center-shell-margin,72px))); }
+ .header.header { display:flex; align-items:center; justify-content:space-between; gap:16px; padding:20px 24px 16px; }
+ .header h2 { font-size:18px; margin:0; }
+ .body.body { min-height:0; padding:0 24px 24px; overscroll-behavior:contain; }
+-- 
+2.50.1 (Apple Git-155)
+

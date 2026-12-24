@@ -1,0 +1,148 @@
+diff --git a/src/reader-ui/knowledge/KnowledgeWorkspace.tsx b/src/reader-ui/knowledge/KnowledgeWorkspace.tsx
+--- a/src/reader-ui/knowledge/KnowledgeWorkspace.tsx
++++ b/src/reader-ui/knowledge/KnowledgeWorkspace.tsx
+@@ -1,8 +1,9 @@
+ import React from 'react';
+-import { Tabs } from '@flowstack-ui/brick';
++import { Tabs, ToggleGroup } from '@flowstack-ui/brick';
+ import { KnowledgeSearchContext } from '../../components/readerKnowledgeCenter/KnowledgeSearchContext';
+ import type { ReaderKnowledgeLayout, ReaderKnowledgeSubview } from '../../components/readerKnowledgeCenter/types';
+-import { Button, Input, Select } from '../primitives/Controls';
++import { Button, Input } from '../primitives/Controls';
++import { Popover } from '../overlays/Popover';
+ import { ReaderIcon } from '../primitives/ReaderIcon';
+ import css from './KnowledgeWorkspace.module.css';
+ export const AnnotationToolbarTarget = React.createContext<HTMLDivElement | null>(null);
+@@ -43,8 +44,16 @@
+   label: '主题'
+ }];
+ export function KnowledgeWorkspace(p: Props) {
+-  const [filterOpen, setFilterOpen] = React.useState(false);
+   const [annotationTools, setAnnotationTools] = React.useState<HTMLDivElement | null>(null);
++  const filterFields = [
++    { key: 'type', label: '知识类型', any: '全部类型', options: ['观点', '概念', '方法', '模型', '案例', '数据', '金句', '问题'].map(value => ({ value, label: value })) },
++    { key: 'source', label: '知识来源', any: '全部来源', options: p.sourceOptions },
++    { key: 'tag', label: '知识标签', any: '全部标签', options: p.tagOptions.map(value => ({ value, label: '#' + value })) },
++    { key: 'link', label: '关联状态', any: '全部关联状态', options: [
++      { value: 'linked', label: '已关联' }, { value: 'unlinked', label: '未关联' }
++    ] },
++  ] as const;
++  const activeFilters = filterFields.filter(field => p.filters[field.key]);
+   return <section className={css.workspace} aria-label="知识中心">
+     <Tabs.Root variant="line" value={p.activeSubview} onValueChange={v => p.onSubviewChange(v as ReaderKnowledgeSubview)} className={css.tabs}>
+       <header className={css.heading}>
+@@ -55,36 +64,40 @@
+             aria-label="搜索知识中心" placeholder={`搜索${views.find(view => view.value === p.activeSubview)?.label || '知识中心'}`}
+             value={p.searchQuery} onChange={e => p.onSearchChange(e.currentTarget.value)}/>
+           <div ref={setAnnotationTools} className={css.annotationToolsSlot}/>
++          {p.activeSubview === 'card' && <div className={css.cardTools} role="group" aria-label="知识卡工具">
++            <Popover label="知识卡筛选" trigger={
++              <Button className={css.annotationFilter} size="sm" variant="ghost" tone="neutral" data-filtered={activeFilters.length > 0}>
++                <ReaderIcon name="filter"/>筛选
++                {activeFilters.length > 0 && <span className={css.filterCount}>{activeFilters.length}</span>}
++              </Button>
++            }>
++              <div className={css.annotationFilterPanel}>
++                {filterFields.map(field => <label key={field.key} className={css.annotationBookField}>
++                  {field.label}
++                  <select value={p.filters[field.key]} onChange={event => p.onFilterChange(field.key, event.currentTarget.value)}>
++                    <option value="">{field.any}</option>
++                    {field.options.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
++                  </select>
++                </label>)}
++                {activeFilters.length > 0 && <Button size="sm" variant="ghost" tone="neutral"
++                  onClick={() => activeFilters.forEach(field => p.onFilterChange(field.key, ''))}>清除筛选</Button>}
++              </div>
++            </Popover>
++            <Popover label="知识卡视图" trigger={
++              <Button className={css.cardViewTrigger} size="sm" variant="ghost" tone="neutral">
++                <ReaderIcon name={p.layout === 'grid' ? 'grid' : 'list'}/>视图
++              </Button>
++            }>
++              <ToggleGroup.Root type="single" value={p.layout}
++                onValueChange={value => { if (value === 'grid' || value === 'list') p.onLayoutChange(value); }}
++                aria-label="知识卡布局" className={css.cardViewChoices} shape="rounded" size="sm" variant="ghost" tone="accent">
++                <ToggleGroup.Item value="grid"><ReaderIcon name="grid"/>画廊</ToggleGroup.Item>
++                <ToggleGroup.Item value="list"><ReaderIcon name="list"/>列表</ToggleGroup.Item>
++              </ToggleGroup.Root>
++            </Popover>
++          </div>}
+         </div>
+       </header>
+-      {p.activeSubview === 'card'&&<div className={css.cardTools}>
+-        <Button size="sm" variant="ghost" tone="neutral" aria-expanded={filterOpen} onClick={() => setFilterOpen(old => !old)}>筛选</Button>
+-        <div role="group" aria-label="知识卡布局" className={css.tags}>
+-          <Button size="sm" variant="ghost" tone="neutral" aria-pressed={p.layout==='grid'} onClick={() => p.onLayoutChange('grid')}>画廊</Button>
+-          <Button size="sm" variant="ghost" tone="neutral" aria-pressed={p.layout==='list'} onClick={() => p.onLayoutChange('list')}>列表</Button>
+-        </div>
+-      </div>}
+       <div id="reader-center-knowledge-context-actions" className={css.contextActions} aria-label="当前知识视图工具"/>
+-      {p.activeSubview === 'card' && filterOpen && <div className={css.filters}><Select label="知识类型" value={p.filters.type || 'all'} onChange={v => p.onFilterChange('type', v === 'all' ? '' : v)} options={['', '观点', '概念', '方法', '模型', '案例', '数据', '金句', '问题'].map(v => ({
+-          value: v || 'all',
+-          label: v || '全部类型'
+-        }))} /><Select label="知识来源" value={p.filters.source || 'all'} onChange={v => p.onFilterChange('source', v === 'all' ? '' : v)} options={[{
+-          value: 'all',
+-          label: '全部来源'
+-        }, ...p.sourceOptions]} /><Select label="知识标签" value={p.filters.tag || 'all'} onChange={v => p.onFilterChange('tag', v === 'all' ? '' : v)} options={[{
+-          value: 'all',
+-          label: '全部标签'
+-        }, ...p.tagOptions.map(v => ({
+-          value: v,
+-          label: '#' + v
+-        }))]} /><Select label="关联状态" value={p.filters.link || 'all'} onChange={v => p.onFilterChange('link', v === 'all' ? '' : v)} options={[{
+-          value: 'all',
+-          label: '全部关联状态'
+-        }, {
+-          value: 'linked',
+-          label: '已关联'
+-        }, {
+-          value: 'unlinked',
+-          label: '未关联'
+-        }]} /></div>}{views.map(view => <Tabs.Content inset="none" key={view.value} value={view.value} className={css.scroll} data-reader-scroll-owner="knowledge-center">{view.value === p.activeSubview && <KnowledgeSearchContext.Provider value={p.searchQuery}><AnnotationToolbarTarget.Provider value={annotationTools}>{p.children}</AnnotationToolbarTarget.Provider></KnowledgeSearchContext.Provider>}</Tabs.Content>)}</Tabs.Root></section>;
++      {views.map(view => <Tabs.Content inset="none" key={view.value} value={view.value} className={css.scroll} data-reader-scroll-owner="knowledge-center">{view.value === p.activeSubview && <KnowledgeSearchContext.Provider value={p.searchQuery}><AnnotationToolbarTarget.Provider value={annotationTools}>{p.children}</AnnotationToolbarTarget.Provider></KnowledgeSearchContext.Provider>}</Tabs.Content>)}</Tabs.Root></section>;
+ }
+diff --git a/src/reader-ui/knowledge/KnowledgeWorkspace.module.css b/src/reader-ui/knowledge/KnowledgeWorkspace.module.css
+--- a/src/reader-ui/knowledge/KnowledgeWorkspace.module.css
++++ b/src/reader-ui/knowledge/KnowledgeWorkspace.module.css
+@@ -1,8 +1,8 @@
+-.form,.section,.content{display:grid;gap:16px;min-inline-size:0}.section>h3,.source>h3{font-size:15px;margin:0;font-weight:650}.section>p,.source>p,.content p{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.75}.form textarea{min-block-size:120px}.source{display:grid;gap:12px;padding:16px;border:1px solid var(--ui-border);border-radius:12px;background:var(--ui-subtle);min-inline-size:0}.source blockquote{padding-inline-start:14px;margin:0;border-inline-start:3px solid var(--ui-accent);white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.8;max-block-size:220px;overflow:auto}.source>p,.metadata{font-size:13px;color:var(--ui-secondary)}.tags,.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.tag{font-size:12px;padding:4px 8px;background:var(--ui-subtle);border-radius:6px;color:var(--ui-secondary)}.row{justify-content:space-between}.statement{font-size:18px;line-height:1.8;white-space:pre-wrap;overflow-wrap:anywhere}.workspace{display:flex;flex-direction:column;height:100%;min-height:0;padding:32px;gap:24px;background:var(--ui-canvas);color:var(--ui-text)}.heading{display:flex;justify-content:space-between;gap:20px;align-items:flex-start;flex-wrap:wrap}.heading h1{font-size:30px;font-weight:650;letter-spacing:-.03em;margin:0 0 8px}.heading p{font-size:14px;color:var(--ui-secondary);margin:0}.toolbar{display:flex;gap:12px;justify-content:space-between;align-items:center;flex-wrap:wrap}.search{max-inline-size:360px;flex:1;min-inline-size:180px}.filters{display:flex;gap:12px;flex-wrap:wrap}.scroll{flex:1;min-block-size:0;overflow:auto;padding:2px 2px 20px}.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,280px),1fr));gap:18px}.list{display:grid;gap:12px}.card{display:grid;gap:14px;padding:20px;border:1px solid var(--ui-border);border-radius:14px;background:var(--ui-base);min-inline-size:0}.card h2{font-size:17px;line-height:1.5;margin:0}.card blockquote{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.8}.card p{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.75;margin:0}.empty{padding:48px 20px;text-align:center;color:var(--ui-secondary)}@media(max-width:700px){.workspace{padding:20px;gap:20px}.heading h1{font-size:26px}.toolbar{align-items:stretch}.search{max-inline-size:none;flex-basis:100%}.grid{grid-template-columns:1fr}.card{padding:16px}}
++.form,.section,.content{display:grid;gap:16px;min-inline-size:0}.section>h3,.source>h3{font-size:15px;margin:0;font-weight:650}.section>p,.source>p,.content p{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.75}.form textarea{min-block-size:120px}.source{display:grid;gap:12px;padding:16px;border:1px solid var(--ui-border);border-radius:12px;background:var(--ui-subtle);min-inline-size:0}.source blockquote{padding-inline-start:14px;margin:0;border-inline-start:3px solid var(--ui-accent);white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.8;max-block-size:220px;overflow:auto}.source>p,.metadata{font-size:13px;color:var(--ui-secondary)}.tags,.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.tag{font-size:12px;padding:4px 8px;background:var(--ui-subtle);border-radius:6px;color:var(--ui-secondary)}.row{justify-content:space-between}.statement{font-size:18px;line-height:1.8;white-space:pre-wrap;overflow-wrap:anywhere}.workspace{display:flex;flex-direction:column;height:100%;min-height:0;padding:32px;gap:24px;background:var(--ui-canvas);color:var(--ui-text)}.heading{display:flex;justify-content:space-between;gap:20px;align-items:flex-start;flex-wrap:wrap}.heading h1{font-size:30px;font-weight:650;letter-spacing:-.03em;margin:0 0 8px}.heading p{font-size:14px;color:var(--ui-secondary);margin:0}.toolbar{display:flex;gap:12px;justify-content:space-between;align-items:center;flex-wrap:wrap}.search{max-inline-size:360px;flex:1;min-inline-size:180px}.scroll{flex:1;min-block-size:0;overflow:auto;padding:2px 2px 20px}.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,280px),1fr));gap:18px}.list{display:grid;gap:12px}.card{display:grid;gap:14px;padding:20px;border:1px solid var(--ui-border);border-radius:14px;background:var(--ui-base);min-inline-size:0}.card h2{font-size:17px;line-height:1.5;margin:0}.card blockquote{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.8}.card p{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.75;margin:0}.empty{padding:48px 20px;text-align:center;color:var(--ui-secondary)}@media(max-width:700px){.workspace{padding:20px;gap:20px}.heading h1{font-size:26px}.toolbar{align-items:stretch}.search{max-inline-size:none;flex-basis:100%}.grid{grid-template-columns:1fr}.card{padding:16px}}
+ .workspace{grid-column:1/-1;grid-row:1/-1;overflow:hidden}.tabs{display:flex;flex-direction:column;min-height:0;flex:1;gap:20px}.toolbar>[role=tablist]{max-inline-size:100%;overflow-x:auto;flex-shrink:0}.card:focus-within{outline:2px solid var(--ui-accent);outline-offset:2px}
+ .tagFilter{display:flex;gap:8px;flex-wrap:wrap;max-block-size:200px;overflow:auto;padding:4px}.content>h2{font-size:24px;line-height:1.4;overflow-wrap:anywhere;margin:0}
+ 
+-.filterControl{inline-size:min(100%,260px)}.filters{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));max-inline-size:960px}
++.filterControl{inline-size:min(100%,260px)}
+ 
+ .cardSummary{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:5;overflow:hidden}
+ 
+@@ -67,8 +67,8 @@
+ }
+ .annotationToolsSlot:empty { display:none; }
+ .contextActions:empty { display:none; }
+-.cardTools { display:flex; align-items:center; gap:8px; justify-content:flex-end; }
+-.cardTools button[aria-pressed="true"],
++.cardTools { display:flex; align-items:center; gap:4px; }
++.cardViewTrigger[aria-expanded="true"],
+ .annotationFilter:is([data-filtered="true"],[aria-expanded="true"]),
+ .annotationFilterPanel button[aria-pressed="true"] {
+  background:var(--ui-accent-soft);
+@@ -77,8 +77,9 @@
+ .scroll:has(> .annotationContent) { overflow:hidden; padding-block-end:0; }
+ .annotationContent { container-type:inline-size; display:flex; flex-direction:column; height:100%; gap:8px; }
+ .annotationToolbar { display:flex; align-items:center; flex-wrap:wrap; gap:2px; }
+-.annotationToolbar > button { min-block-size:34px; font-size:.8125rem; padding-inline:7px; }
+-.annotationFilter svg { inline-size:15px; block-size:15px; }
++.annotationToolbar > button, .cardTools > button { min-block-size:34px; font-size:.8125rem; padding-inline:7px; }
++.annotationFilter svg, .cardViewTrigger svg, .cardViewChoices svg { inline-size:15px; block-size:15px; }
++.cardViewChoices button { min-block-size:36px; }
+ .filterCount { font-variant-numeric:tabular-nums; }
+ .annotationCount {
+  position:sticky;
+@@ -241,5 +242,5 @@
+  .heading { column-gap:8px; }
+  .heading > [role="tablist"] button { padding-inline:7px; }
+  .heading .search { max-inline-size:none; --brick-input-min-block-size:40px; }
+- .annotationToolbar > button, .annotationBookField select { min-block-size:44px; }
+-}
++ .annotationToolbar > button, .annotationBookField select, .cardTools > button, .cardViewChoices button { min-block-size:44px; }
++}

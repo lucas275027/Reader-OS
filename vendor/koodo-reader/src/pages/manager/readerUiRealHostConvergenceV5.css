@@ -1,0 +1,94 @@
+/* Reader OS 0114 · Real-host layout convergence.
+ * One stable app plane for the Bookshelf header; utility slots no longer drift.
+ */
+
+.reader-os-app.ros-library-shell:not(.is-knowledge-center) {
+  --ros-library-header-more-gap: 10px;
+  --ros-library-header-more-width: var(--ros-control-icon-size);
+}
+
+/* The header is one visual plane. Containers remain transparent; only controls
+ * paint their own interaction surfaces. This removes the real-host seam behind
+ * the heading/search lanes without changing library behavior.
+ */
+.reader-os-app.ros-library-shell:not(.is-knowledge-center)
+  .reader-library-v3-heading,
+.reader-os-app.ros-library-shell:not(.is-knowledge-center)
+  > .header,
+.reader-os-app.ros-library-shell:not(.is-knowledge-center)
+  > .reader-center-library-topbar,
+.reader-os-app.ros-library-shell:not(.is-knowledge-center)
+  .book-list-header:not(:has(.book-manage-title)) {
+  border: 0 !important;
+  background: transparent !important;
+  background-image: none !important;
+  box-shadow: none !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+/* Wide/standard panes use an explicit coordinate canvas:
+ * row 1: heading + search/sort/import + More
+ * row 2: shelf + filters/view controls
+ * More therefore sits directly after Import and never participates in row-2 flex.
+ */
+@media (min-width: 1081px) {
+  .reader-os-app.ros-library-shell:not(.is-knowledge-center)
+    > .reader-center-library-topbar {
+    position: absolute !important;
+    top: 0 !important;
+    left: var(--ros-library-header-left) !important;
+    right: var(--ros-library-header-right) !important;
+    width: auto !important;
+    height: calc(
+      var(--ros-library-header-row-2) + var(--ros-control-height)
+    ) !important;
+    min-height: 0 !important;
+    display: block !important;
+    overflow: visible !important;
+    pointer-events: none;
+  }
+
+  .reader-os-app.ros-library-shell:not(.is-knowledge-center)
+    > .reader-center-library-topbar > * {
+    pointer-events: auto;
+  }
+
+  .reader-os-app.ros-library-shell:not(.is-knowledge-center)
+    .reader-center-library-shelf-trigger {
+    position: absolute !important;
+    top: var(--ros-library-header-row-2) !important;
+    left: 0 !important;
+    right: auto !important;
+    margin: 0 !important;
+  }
+
+  .reader-os-app.ros-library-shell:not(.is-knowledge-center)
+    .reader-center-library-more-trigger {
+    position: absolute !important;
+    top: var(--ros-library-header-row-1) !important;
+    right: 0 !important;
+    left: auto !important;
+    z-index: 45;
+    margin-left: 0 !important;
+    margin-right: 0 !important;
+    flex: 0 0 var(--ros-library-header-more-width) !important;
+    width: var(--ros-library-header-more-width) !important;
+    min-width: var(--ros-library-header-more-width) !important;
+    max-width: var(--ros-library-header-more-width) !important;
+  }
+
+  .reader-os-app.ros-library-shell:not(.is-knowledge-center)
+    > .header {
+    right: calc(
+      var(--ros-library-header-right) +
+      var(--ros-library-header-more-width) +
+      var(--ros-library-header-more-gap)
+    ) !important;
+  }
+
+  .reader-os-app.ros-library-shell:not(.is-knowledge-center)
+    .book-list-header:not(:has(.book-manage-title)) {
+    right: var(--ros-library-header-right) !important;
+  }
+}

@@ -1,0 +1,28 @@
+{
+  "schema": "reader-os.primitive-foundation.v4.1",
+  "button": {
+    "variants": ["neutral", "primary", "danger"],
+    "sizes": ["sm", "md"],
+    "heights": { "sm": 28, "md": 32 },
+    "radius": 8
+  },
+  "iconButton": {
+    "labelRequired": true,
+    "sizes": ["sm", "md"],
+    "heights": { "sm": 28, "md": 32 },
+    "radius": 8
+  },
+  "menu": {
+    "role": "menu",
+    "itemRole": "menuitem",
+    "layer": "dropdown",
+    "minWidth": 176,
+    "maxWidth": 320,
+    "itemHeight": 32,
+    "radius": 10
+  },
+  "popover": {
+    "layer": "popover",
+    "radius": 12
+  }
+}

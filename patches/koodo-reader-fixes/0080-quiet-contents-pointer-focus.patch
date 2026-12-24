@@ -1,0 +1,22 @@
+From f720fa8f1da47a6eec963e06ab0b8ea8925c3baf Mon Sep 17 00:00:00 2001
+From: lucas275027 <lucas.yelei@icloud.com>
+Date: Tue, 20 Oct 2026 23:24:20 +0800
+Subject: [PATCH] Remove pointer focus frame from contents rows
+
+---
+ src/reader-ui/reader/ContentsPanel.module.css | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/src/reader-ui/reader/ContentsPanel.module.css b/src/reader-ui/reader/ContentsPanel.module.css
+index e224bc8..04e8cdc 100644
+--- a/src/reader-ui/reader/ContentsPanel.module.css
++++ b/src/reader-ui/reader/ContentsPanel.module.css
+@@ -10,3 +10,5 @@
+ .contents [data-slot="tree-item-text"]{flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:13px;line-height:1.7;font-weight:400;}
+ .contents [aria-current="location"]>[data-slot="tree-item-content"]{color:var(--ui-accent-text);}
+ .contents [aria-current="location"]>[data-slot="tree-item-content"] [data-slot="tree-item-text"]{font-weight:600;}
++/* Pointer selection stays quiet; keyboard users retain the Tree focus cue. */
++.contents :global(.brick-tree):not(:focus-visible){--brick-tree-focus-ring-width:0px;}
+-- 
+2.50.1 (Apple Git-155)
+

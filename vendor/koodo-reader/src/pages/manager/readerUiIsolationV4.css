@@ -1,0 +1,862 @@
+@import "./readerUiRealHostToolbarV4.css";
+@import "./readerUiBookshelfHeaderFrameV4.css";
+@import "./readerUiStandardBookshelfCoordinateFixV4.css";
+@import "./readerUiRealHostConvergenceV5.css";
+@import "./readerUiBookshelfTopActionsV6.css";
+@import "./readerUiRealHostRefinementV8.css";
+@import "./readerUiBookshelfContainmentV9.css";
+@import "./readerUiFlowstackLibraryControlsV11.css";
+@import "./readerUiBookshelfFilterListV12.css";
+@import "./readerUiRealHostSettingsPolishV13.css";
+/* Reader OS UI Isolation V4
+ * Reader-owned presentation boundary for Bookshelf + Knowledge Center.
+ * The rendered book/rendition is intentionally outside this file.
+ */
+
+.reader-os-app {
+  --ros-control-height: 36px;
+  --ros-control-radius: 10px;
+  --ros-control-gap: 8px;
+  --ros-isolation-content-gap: 36px;
+  --ros-isolation-toolbar-top: 92px;
+  --ros-isolation-content-top: 148px;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  color: var(--ros-v3-text-primary);
+  background: var(--ros-v3-bg-app);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  font-size: 14px;
+  line-height: 1.5;
+  color-scheme: light;
+}
+
+.reader-os-app[data-reader-ui-theme="dark"] { color-scheme: dark; }
+
+.reader-os-app,
+.reader-os-app *,
+.reader-os-app *::before,
+.reader-os-app *::after { box-sizing: border-box; }
+
+.reader-os-app :where(button, input, select, textarea) {
+  font: inherit;
+  color: inherit;
+}
+
+.reader-os-app :where(button) { cursor: pointer; }
+.reader-os-app :where(input, select, textarea) { min-width: 0; }
+
+/* Semantic Reader OS control primitives. */
+.reader-os-app .ros-control,
+.reader-os-app .ros-button,
+.reader-os-app .ros-icon-button,
+.reader-os-app .ros-search,
+.reader-os-app .ros-select,
+.reader-os-app .ros-segmented {
+  border: 1px solid var(--ros-v3-line-soft);
+  background: var(--ros-v3-surface);
+  color: var(--ros-v3-text-secondary);
+  box-shadow: none;
+}
+
+.reader-os-app .ros-button {
+  min-height: var(--ros-control-height);
+  padding: 0 12px;
+  border-radius: var(--ros-control-radius);
+}
+
+.reader-os-app .ros-icon-button {
+  width: var(--ros-control-height);
+  min-width: var(--ros-control-height);
+  height: var(--ros-control-height);
+  padding: 0;
+  display: inline-grid;
+  place-items: center;
+  border-radius: var(--ros-control-radius);
+}
+
+.reader-os-app .ros-search {
+  min-height: var(--ros-control-height);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 11px;
+  border-radius: var(--ros-control-radius);
+}
+
+.reader-os-app .ros-search input {
+  flex: 1 1 auto;
+  border: 0 !important;
+  outline: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+.reader-os-app .ros-select {
+  height: var(--ros-control-height);
+  border-radius: var(--ros-control-radius);
+  padding: 0 30px 0 10px;
+}
+
+.reader-os-app .ros-slider { accent-color: var(--ros-v3-brand); }
+
+.reader-os-app .ros-segmented {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px;
+  border-radius: 12px;
+}
+
+.reader-os-app .ros-popover,
+.reader-os-app .ros-modal,
+.reader-os-app .ros-focus-plane {
+  border: 1px solid var(--ros-v3-line-soft);
+  background: var(--ros-v3-surface);
+  color: var(--ros-v3-text-primary);
+  box-shadow: var(--ros-v3-shadow-float);
+}
+
+.reader-os-app :where(.ros-button, .ros-icon-button):hover {
+  border-color: color-mix(in srgb, var(--ros-v3-brand) 20%, var(--ros-v3-line-soft));
+  background: var(--ros-v3-surface-secondary);
+  color: var(--ros-v3-text-primary);
+}
+
+.reader-os-app :where(.ros-control, .ros-button, .ros-icon-button, .ros-search, .ros-select, .ros-segmented, .ros-focus-plane):focus-visible,
+.reader-os-app .ros-search:focus-within {
+  outline: none !important;
+  border-color: color-mix(in srgb, var(--ros-v3-brand) 38%, var(--ros-v3-line-soft)) !important;
+  box-shadow: 0 0 0 3px var(--ros-v3-focus-ring) !important;
+}
+
+/* .ros-library-primary-toolbar is the semantic owner alias for the existing direct child .header. */
+.ros-library-primary-toolbar { min-width: 0; max-width: 100%; }
+
+/* -------------------------------------------------------------------------- */
+/* Bookshelf ownership                                                        */
+/* -------------------------------------------------------------------------- */
+
+.reader-os-app.ros-library-shell:not(.is-knowledge-center) {
+  --ros-library-left: calc(var(--ros-sidebar-width) + var(--ros-isolation-content-gap));
+  --ros-library-right: var(--ros-isolation-content-gap);
+  overflow-x: clip;
+}
+
+.reader-os-app.ros-library-shell:not(.is-knowledge-center) .reader-os-sidebar {
+  z-index: 50;
+  background: var(--ros-v3-bg-sidebar);
+  color: var(--ros-v3-text-primary);
+  border-right: 1px solid var(--ros-v3-line-soft);
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+.reader-os-app.ros-library-shell:not(.is-knowledge-center) .reader-library-v3-heading {
+  top: 28px !important;
+  left: var(--ros-library-left) !important;
+  right: 590px !important;
+  height: 54px;
+  max-width: 560px;
+  overflow: hidden;
+}
+
+.reader-os-app.ros-library-shell:not(.is-knowledge-center) > .header {
+  top: 28px !important;
+  right: var(--ros-library-right) !important;
+  left: auto !important;
+  width: min(500px, calc(100% - var(--ros-sidebar-width) - 520px)) !important;
+  min-width: 380px;
+  height: var(--ros-control-height) !important;
+  display: flex !important;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--ros-control-gap);
+  overflow: visible !important;
+  color: var(--ros-v3-text-primary);
+  background: transparent !important;
+}
+
+.reader-os-app.ros-library-shell:not(.is-knowledge-center) > .header .header-search-container {
+  position: relative !important;
+  inset: auto !important;
+  flex: 1 1 230px;
+  width: auto !important;
+  min-width: 180px;
+  max-width: 280px;
+  height: var(--ros-control-height) !important;
+  margin: 0 !important;
+  border: 1px solid var(--ros-v3-line-soft) !important;
+  border-radius: var(--ros-control-radius) !important;
+  background: var(--ros-v3-surface) !important;
+  color: var(--ros-v3-text-primary) !important;
+  box-shadow: none !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+.reader-os-app.ros-library-shell:not(.is-knowledge-center) > .header .header-search-container:focus-within {
+  border-color: color-mix(in srgb, var(--ros-v3-brand) 38%, var(--ros-v3-line-soft)) !important;
+  outline: none !important;
+  box-shadow: 0 0 0 3px var(--ros-v3-focus-ring) !important;
+}
+
+.reader-os-app.ros-library-shell:not(.is-knowledge-center) > .header .header-search-container input {
+  border: 0 !important;
+  outline: 0 !important;
+  background: transparent !important;
+  color: var(--ros-v3-text-primary) !important;
+  box-shadow: none !important;
+}
+
+.reader-os-app.ros-library-shell:not(.is-knowledge-center) > .header .setting-icon-parrent {
+  position: relative !important;
+  inset: auto !important;
+  width: auto !important;
+  height: var(--ros-control-height) !important;
+  margin: 0 !important;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.reader-os-app.ros-library-shell:not(.is-knowledge-center) > .header .setting-icon-container {
+  position: relative !important;
+  inset: auto !important;
+  width: var(--ros-control-height) !important;
+  min-width: var(--ros-control-height) !important;
+  height: var(--ros-control-height) !important;
+  margin: 0 !important;
+  display: grid !important;
+  place-items: center;
+  border: 1px solid var(--ros-v3-line-soft) !important;
+  border-radius: var(--ros-control-radius) !important;
+  background: var(--ros-v3-surface) !important;
+  color: var(--ros-v3-text-secondary) !important;
+  box-shadow: none !important;
+}
+
+.reader-os-app.ros-library-shell:not(.is-knowledge-center) > .header .import-from-local {
+  position: relative !important;
+  inset: auto !important;
+  flex: 0 0 116px;
+  width: 116px !important;
+  height: var(--ros-control-height) !important;
+  margin: 0 !important;
+  border: 1px solid transparent !important;
+  border-radius: var(--ros-control-radius) !important;
+  background: var(--ros-v3-brand) !important;
+  color: #fffdf9 !important;
+  box-shadow: none !important;
+}
+
+.reader-os-app.ros-library-shell:not(.is-knowledge-center) > .reader-center-library-topbar.ros-library-utility-toolbar {
+  top: var(--ros-isolation-toolbar-top) !important;
+  left: var(--ros-library-left) !important;
+  right: var(--ros-library-right) !important;
+  width: auto !important;
+  height: var(--ros-control-height) !important;
+  min-height: var(--ros-control-height) !important;
+  padding: 0 !important;
+  border: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+.reader-os-app.ros-library-shell:not(.is-knowledge-center) .reader-center-library-brand,
+.reader-os-app.ros-library-shell:not(.is-knowledge-center) .reader-center-library-nav { display: none !important; }
+
+.reader-os-app.ros-library-shell:not(.is-knowledge-center) .reader-center-library-shelf-trigger,
+.reader-os-app.ros-library-shell:not(.is-knowledge-center) .reader-center-library-more-trigger {
+  height: var(--ros-control-height) !important;
+  border: 1px solid var(--ros-v3-line-soft) !important;
+  border-radius: var(--ros-control-radius) !important;
+  background: var(--ros-v3-surface) !important;
+  color: var(--ros-v3-text-secondary) !important;
+  box-shadow: none !important;
+}
+
+.reader-os-app.ros-library-shell:not(.is-knowledge-center) .reader-center-library-more-trigger {
+  top: 0 !important;
+  right: 0 !important;
+  left: auto !important;
+}
+
+.reader-os-app.ros-library-shell:not(.is-knowledge-center) .book-list-header {
+  top: var(--ros-isolation-toolbar-top) !important;
+  bottom: auto !important;
+  left: calc(var(--ros-library-left) + 116px) !important;
+  right: calc(var(--ros-library-right) + 48px) !important;
+  width: auto !important;
+  height: var(--ros-control-height) !important;
+  min-height: var(--ros-control-height) !important;
+  padding: 0 !important;
+  border: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  color: var(--ros-v3-text-secondary) !important;
+}
+
+.reader-os-app.ros-library-shell:not(.is-knowledge-center) .book-list-header-right {
+  width: 100%;
+  height: var(--ros-control-height);
+  display: flex !important;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  min-width: 0;
+}
+
+.reader-os-app.ros-library-shell:not(.is-knowledge-center) .book-card-scale-slider {
+  -webkit-appearance: none !important;
+  appearance: none !important;
+  width: 108px !important;
+  height: 24px !important;
+  margin: 0 4px 0 0 !important;
+  padding: 0 !important;
+  background: transparent !important;
+  accent-color: var(--ros-v3-brand);
+}
+
+.reader-os-app.ros-library-shell:not(.is-knowledge-center) .book-card-scale-slider::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ros-v3-text-tertiary) 30%, transparent);
+}
+
+.reader-os-app.ros-library-shell:not(.is-knowledge-center) .book-card-scale-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 15px;
+  height: 15px;
+  margin-top: -5.5px;
+  border: 2px solid var(--ros-v3-surface);
+  border-radius: 50%;
+  background: var(--ros-v3-brand);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--ros-v3-brand) 34%, transparent), 0 2px 6px rgba(0,0,0,.14);
+}
+
+.reader-os-app.ros-library-shell:not(.is-knowledge-center) .book-list-container-parent,
+.reader-os-app.ros-library-shell:not(.is-knowledge-center) .ros-library-content-frame {
+  top: var(--ros-isolation-content-top) !important;
+  left: var(--ros-library-left) !important;
+  width: calc(100% - var(--ros-sidebar-width) - (var(--ros-isolation-content-gap) * 2)) !important;
+  max-width: 100%;
+  height: calc(100% - var(--ros-isolation-content-top) - 16px) !important;
+  min-width: 0;
+  overflow-x: clip !important;
+  overflow-y: auto !important;
+  color: var(--ros-v3-text-primary);
+}
+
+.reader-os-app.ros-library-shell:not(.is-knowledge-center) .book-list-container {
+  width: 100% !important;
+  min-width: 0 !important;
+  max-width: 100% !important;
+  padding: 0 0 36px !important;
+  overflow-x: clip !important;
+}
+
+.reader-os-app.ros-library-shell:not(.is-knowledge-center) .book-list-item-box {
+  width: 100% !important;
+  min-width: 0 !important;
+  max-width: 100% !important;
+  margin: 0 !important;
+  padding: 0 0 30px !important;
+  float: none !important;
+  overflow: visible !important;
+}
+
+/* Default card grid. */
+.reader-os-app.ros-library-shell:not(.is-knowledge-center) .book-list-item-box:not(:has(.book-list-cover-item)):not(:has(.book-list-item-container)) {
+  display: grid !important;
+  grid-template-columns: repeat(auto-fill, minmax(0, calc(160px * var(--card-scale, 1)))) !important;
+  justify-content: start;
+  align-content: start;
+  column-gap: clamp(22px, 2vw, 34px);
+  row-gap: 34px;
+}
+
+/* Legacy cover mode becomes a contained Reader-owned responsive grid. */
+.reader-os-app.ros-library-shell:not(.is-knowledge-center) .book-list-item-box:has(.book-list-cover-item) {
+  display: grid !important;
+  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)) !important;
+  gap: 16px !important;
+  align-content: start;
+}
+
+.reader-os-app.ros-library-shell:not(.is-knowledge-center) .book-list-cover-item {
+  width: auto !important;
+  min-width: 0 !important;
+  max-width: 100% !important;
+  height: auto !important;
+  min-height: 148px;
+  margin: 0 !important;
+  padding: 14px !important;
+  float: none !important;
+  overflow: hidden !important;
+  border: 1px solid var(--ros-v3-line-soft) !important;
+  border-radius: 14px !important;
+  background: var(--ros-v3-surface) !important;
+  color: var(--ros-v3-text-primary) !important;
+  box-shadow: var(--ros-v3-shadow-card) !important;
+}
+
+/* Legacy list mode becomes a single contained column. */
+.reader-os-app.ros-library-shell:not(.is-knowledge-center) .book-list-item-box:has(.book-list-item-container) {
+  display: flex !important;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.reader-os-app.ros-library-shell:not(.is-knowledge-center) .book-list-item-container {
+  width: 100% !important;
+  min-width: 0 !important;
+  max-width: 100% !important;
+  margin: 0 !important;
+  float: none !important;
+  border: 1px solid var(--ros-v3-line-soft) !important;
+  border-radius: 12px !important;
+  background: var(--ros-v3-surface) !important;
+  color: var(--ros-v3-text-primary) !important;
+}
+
+.reader-os-app.ros-library-shell:not(.is-knowledge-center) .reader-center-library-shelf-surface.ros-popover,
+.reader-os-app.ros-library-shell:not(.is-knowledge-center) .reader-center-library-more-surface.ros-popover {
+  top: calc(var(--ros-isolation-toolbar-top) + 44px) !important;
+  max-height: calc(100vh - var(--ros-isolation-toolbar-top) - 68px) !important;
+  overflow: auto !important;
+  border-radius: 14px !important;
+  background: var(--ros-v3-surface) !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Knowledge Center ownership                                                  */
+/* -------------------------------------------------------------------------- */
+
+.reader-os-app.ros-knowledge-shell.is-knowledge-center {
+  overflow: hidden;
+  background: var(--ros-v3-bg-app) !important;
+  color: var(--ros-v3-text-primary) !important;
+}
+
+.reader-os-app.ros-knowledge-shell.is-knowledge-center .reader-knowledge-header {
+  color: var(--ros-v3-text-primary);
+}
+
+.reader-os-app.is-knowledge-center .reader-center-knowledge-tabs.ros-segmented,
+.reader-os-app.is-knowledge-center .reader-center-knowledge-layout-toggle.ros-segmented {
+  background: var(--ros-v3-surface) !important;
+  border-color: var(--ros-v3-line-soft) !important;
+  box-shadow: none !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+.reader-os-app.is-knowledge-center .reader-center-knowledge-search.ros-search,
+.reader-os-app.is-knowledge-center .reader-center-knowledge-filter.ros-button,
+.reader-os-app.is-knowledge-center .reader-center-knowledge-layout-toggle .ros-icon-button {
+  min-height: var(--ros-control-height) !important;
+  border-color: var(--ros-v3-line-soft) !important;
+  background: var(--ros-v3-surface) !important;
+  color: var(--ros-v3-text-secondary) !important;
+  box-shadow: none !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+.reader-os-app.is-knowledge-center .reader-center-knowledge-filter-surface.ros-popover {
+  z-index: 60;
+  border-color: var(--ros-v3-line-soft) !important;
+  background: var(--ros-v3-surface) !important;
+  color: var(--ros-v3-text-primary) !important;
+  box-shadow: var(--ros-v3-shadow-float) !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+.reader-os-app.is-knowledge-center .reader-center-knowledge-filter-surface .ros-select {
+  width: 100%;
+  border-color: var(--ros-v3-line-soft) !important;
+  background: var(--ros-v3-surface-secondary) !important;
+  color: var(--ros-v3-text-primary) !important;
+}
+
+.reader-os-app.is-knowledge-center .reader-center-knowledge-card-modal.ros-modal {
+  background: color-mix(in srgb, var(--ros-v3-bg-app) 54%, transparent) !important;
+  border: 0 !important;
+  box-shadow: none !important;
+}
+
+.reader-os-app.is-knowledge-center .reader-center-knowledge-card-modal .reader-center-knowledge-card-inspector.ros-focus-plane {
+  width: min(820px, calc(100vw - var(--ros-sidebar-width) - 88px)) !important;
+  max-width: 820px !important;
+  max-height: calc(100vh - 80px) !important;
+  overflow: auto !important;
+  border: 1px solid var(--ros-v3-line-soft) !important;
+  background: var(--ros-v3-surface) !important;
+  color: var(--ros-v3-text-primary) !important;
+  box-shadow: var(--ros-v3-shadow-float) !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+/* Editorial Date Card: gallery = collectible reading surface, list stays dense. */
+.reader-os-app.is-knowledge-center .reader-center-knowledge-card-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+  gap: 20px !important;
+  align-items: start;
+}
+
+.reader-os-app.is-knowledge-center .reader-center-knowledge-card-editorial {
+  min-height: 430px !important;
+  aspect-ratio: 4 / 5;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  padding: 26px 26px 24px !important;
+  overflow: hidden;
+  border: 1px solid var(--ros-v3-line-soft) !important;
+  border-radius: 4px !important;
+  background: var(--ros-v3-surface) !important;
+  color: var(--ros-v3-text-primary) !important;
+  box-shadow: 0 14px 36px color-mix(in srgb, var(--ros-v3-text-primary) 8%, transparent) !important;
+}
+
+.reader-os-app.is-knowledge-center .reader-center-knowledge-card-editorial:hover,
+.reader-os-app.is-knowledge-center .reader-center-knowledge-card-editorial:focus-visible {
+  transform: translateY(-2px);
+  border-color: color-mix(in srgb, var(--ros-v3-brand) 24%, var(--ros-v3-line-soft)) !important;
+  box-shadow: var(--ros-v3-shadow-hover) !important;
+}
+
+.reader-os-app.is-knowledge-center .reader-center-knowledge-card-editorial.is-selected {
+  border-color: color-mix(in srgb, var(--ros-v3-brand) 54%, var(--ros-v3-line-soft)) !important;
+  box-shadow: 0 0 0 2px var(--ros-v3-brand-soft), var(--ros-v3-shadow-hover) !important;
+}
+
+.reader-os-app.is-knowledge-center .reader-center-knowledge-card-editorial-date {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  color: var(--ros-v3-text-primary);
+  text-align: center;
+}
+
+.reader-os-app.is-knowledge-center .reader-center-knowledge-card-date-day {
+  font-family: "Iowan Old Style", "Baskerville", "Times New Roman", "Songti SC", serif;
+  font-size: clamp(68px, 6vw, 92px);
+  line-height: .88;
+  font-weight: 700;
+  letter-spacing: -.055em;
+}
+
+.reader-os-app.is-knowledge-center .reader-center-knowledge-card-date-month {
+  margin-top: 14px;
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 720;
+  letter-spacing: .035em;
+}
+
+.reader-os-app.is-knowledge-center .reader-center-knowledge-card-date-weekday {
+  margin-top: 5px;
+  color: var(--ros-v3-text-secondary);
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.reader-os-app.is-knowledge-center .reader-center-knowledge-card-editorial-rule {
+  width: 42px;
+  height: 1px;
+  margin: 24px auto 26px;
+  flex: 0 0 auto;
+  background: var(--ros-v3-line-soft);
+}
+
+.reader-os-app.is-knowledge-center .reader-center-knowledge-card-editorial-statement {
+  margin: 0 !important;
+  display: -webkit-box !important;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 8 !important;
+  overflow: hidden;
+  color: var(--ros-v3-text-primary) !important;
+  font-family: "Iowan Old Style", "Songti SC", "STSong", "Noto Serif CJK SC", serif;
+  font-size: 15px !important;
+  line-height: 1.82 !important;
+  letter-spacing: .01em;
+  opacity: 1 !important;
+}
+
+.reader-os-app.is-knowledge-center .reader-center-knowledge-card-editorial-source {
+  margin-top: auto !important;
+  padding-top: 22px !important;
+  display: flex !important;
+  flex-direction: column;
+  align-items: center !important;
+  justify-content: flex-end !important;
+  gap: 4px !important;
+  border-top: 0 !important;
+  color: var(--ros-v3-text-secondary) !important;
+  text-align: center;
+  opacity: 1 !important;
+}
+
+.reader-os-app.is-knowledge-center .reader-center-knowledge-card-editorial-source > span {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: "Iowan Old Style", "Songti SC", "STSong", serif;
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.reader-os-app.is-knowledge-center .reader-center-knowledge-card-editorial-source > small {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ros-v3-text-tertiary);
+  font-size: 10px;
+  line-height: 14px;
+}
+
+.reader-os-app.is-knowledge-center .reader-center-knowledge-card-editorial .reader-center-knowledge-card-hover-action {
+  top: 14px;
+  right: 14px;
+  border: 1px solid var(--ros-v3-line-soft);
+  background: var(--ros-v3-surface-secondary);
+  color: var(--ros-v3-text-secondary);
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+@media (max-width: 1180px) {
+  .reader-os-app.ros-library-shell:not(.is-knowledge-center) {
+    --ros-isolation-content-gap: 28px;
+  }
+  .reader-os-app.ros-library-shell:not(.is-knowledge-center) .reader-library-v3-heading {
+    right: 480px !important;
+  }
+  .reader-os-app.ros-library-shell:not(.is-knowledge-center) > .header {
+    width: min(450px, calc(100% - var(--ros-sidebar-width) - 350px)) !important;
+    min-width: 350px;
+  }
+  .reader-os-app.is-knowledge-center .reader-center-knowledge-card-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+}
+
+@media (max-width: 760px) {
+  .reader-os-app {
+    --ros-isolation-content-gap: 20px;
+    --ros-isolation-toolbar-top: 132px;
+    --ros-isolation-content-top: 222px;
+  }
+  .reader-os-app.ros-library-shell:not(.is-knowledge-center) .reader-library-v3-heading {
+    top: 22px !important;
+    left: calc(var(--ros-sidebar-width) + 20px) !important;
+    right: 20px !important;
+    max-width: none;
+  }
+  .reader-os-app.ros-library-shell:not(.is-knowledge-center) > .header {
+    top: 76px !important;
+    left: calc(var(--ros-sidebar-width) + 20px) !important;
+    right: 20px !important;
+    width: auto !important;
+    min-width: 0 !important;
+  }
+  .reader-os-app.ros-library-shell:not(.is-knowledge-center) > .header .header-search-container {
+    min-width: 0;
+    max-width: none;
+  }
+  .reader-os-app.ros-library-shell:not(.is-knowledge-center) > .header .import-from-local {
+    flex-basis: 104px;
+    width: 104px !important;
+  }
+  .reader-os-app.ros-library-shell:not(.is-knowledge-center) .book-list-header {
+    top: 176px !important;
+    left: var(--ros-library-left) !important;
+    right: var(--ros-library-right) !important;
+    height: 36px !important;
+  }
+  .reader-os-app.ros-library-shell:not(.is-knowledge-center) .book-list-header-right {
+    justify-content: flex-start;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .reader-os-app.ros-library-shell:not(.is-knowledge-center) .book-list-header-right::-webkit-scrollbar { display: none; }
+  .reader-os-app.ros-library-shell:not(.is-knowledge-center) .book-list-item-box:not(:has(.book-list-cover-item)):not(:has(.book-list-item-container)) {
+    grid-template-columns: 1fr !important;
+    gap: 14px !important;
+  }
+  .reader-os-app.ros-library-shell:not(.is-knowledge-center) .book-list-item-box:has(.book-list-cover-item) {
+    grid-template-columns: 1fr !important;
+  }
+  .reader-os-app.is-knowledge-center .reader-center-knowledge-card-grid {
+    grid-template-columns: 1fr !important;
+  }
+  .reader-os-app.is-knowledge-center .reader-center-knowledge-card-editorial {
+    min-height: 390px !important;
+    aspect-ratio: auto;
+  }
+  .reader-os-app.is-knowledge-center .reader-center-knowledge-card-modal .reader-center-knowledge-card-inspector.ros-focus-plane {
+    width: calc(100vw - var(--ros-sidebar-width) - 36px) !important;
+    max-width: none !important;
+    max-height: calc(100vh - 32px) !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .reader-os-app .reader-center-knowledge-card-editorial { transition: none !important; }
+  .reader-os-app .reader-center-knowledge-card-editorial:hover,
+  .reader-os-app .reader-center-knowledge-card-editorial:focus-visible { transform: none !important; }
+}
+
+/* Reader OS 0110 · Real-host acceptance corrections.
+ * Presentation-only: no Reader rendition or business geometry lives here.
+ */
+
+/* Bookshelf utility controls need a visible gap before the independent More trigger. */
+.reader-os-app.ros-library-shell:not(.is-knowledge-center) .book-list-header {
+  right: calc(var(--ros-library-right) + 76px) !important;
+}
+
+.reader-os-app.ros-library-shell:not(.is-knowledge-center) .book-list-header-right {
+  gap: 10px !important;
+  padding-right: 2px;
+}
+
+.reader-os-app.ros-library-shell:not(.is-knowledge-center) .book-list-view {
+  gap: 6px !important;
+  padding: 2px !important;
+}
+
+.reader-os-app.ros-library-shell:not(.is-knowledge-center) .reader-center-library-more-trigger {
+  width: var(--ros-control-height) !important;
+  min-width: var(--ros-control-height) !important;
+}
+
+/* Legacy list mode: title, author and progress own stable columns. */
+.reader-os-app.ros-library-shell:not(.is-knowledge-center) .book-list-item-container {
+  padding-right: 8px !important;
+  box-sizing: border-box;
+}
+
+.reader-os-app.ros-library-shell:not(.is-knowledge-center) .book-item-list-title {
+  display: grid !important;
+  grid-template-columns: minmax(0, 1fr) minmax(150px, 220px) 76px;
+  align-items: center;
+  column-gap: 16px;
+  width: calc(100% - 72px) !important;
+  height: 100% !important;
+  left: 64px !important;
+  top: 0 !important;
+  margin: 0 !important;
+  padding-right: 14px !important;
+  box-sizing: border-box;
+}
+
+.reader-os-app.ros-library-shell:not(.is-knowledge-center) .book-item-list-subtitle {
+  grid-column: 1;
+  width: auto !important;
+  min-width: 0;
+  float: none !important;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.reader-os-app.ros-library-shell:not(.is-knowledge-center) .book-item-list-author {
+  grid-column: 2;
+  width: auto !important;
+  min-width: 0;
+  float: none !important;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: right;
+}
+
+.reader-os-app.ros-library-shell:not(.is-knowledge-center) .book-item-list-percentage {
+  grid-column: 3;
+  width: auto !important;
+  min-width: 64px;
+  float: none !important;
+  margin: 0 !important;
+  padding-right: 8px !important;
+  justify-self: end;
+  text-align: right;
+  white-space: nowrap;
+}
+
+/* Legacy cover mode: long titles never collide with metadata. */
+.reader-os-app.ros-library-shell:not(.is-knowledge-center) .book-cover-item-title {
+  width: 100% !important;
+  max-width: 100% !important;
+  height: 40px !important;
+  min-height: 40px;
+  margin: 10px 0 4px !important;
+  float: none !important;
+  display: -webkit-box !important;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden !important;
+  text-overflow: ellipsis;
+  white-space: normal !important;
+  overflow-wrap: anywhere;
+  line-height: 20px !important;
+  box-sizing: border-box;
+}
+
+/* Adversarial visual fixture: Reader OS owns its own controls and cards. */
+.reader-os-app.is-hostile-legacy-style-fixture :where(button, input, select) {
+  font-family: inherit !important;
+  color: var(--ros-v3-text-primary) !important;
+  background: var(--ros-v3-surface) !important;
+  outline: none !important;
+  box-shadow: none !important;
+  border-radius: var(--ros-control-radius) !important;
+}
+
+.reader-os-app.is-hostile-legacy-style-fixture > .header .header-search-container input {
+  background: transparent !important;
+}
+
+.reader-os-app.is-hostile-legacy-style-fixture > .header .import-from-local {
+  color: #fffdf9 !important;
+  background: var(--ros-v3-brand) !important;
+}
+
+.reader-os-app.is-hostile-legacy-style-fixture .reader-book-card-v3 {
+  background: transparent !important;
+  outline: none !important;
+  box-shadow: none !important;
+}
+
+@media (max-width: 760px) {
+  .reader-os-app.ros-library-shell:not(.is-knowledge-center) .book-list-header {
+    right: var(--ros-library-right) !important;
+  }
+
+  .reader-os-app.ros-library-shell:not(.is-knowledge-center) .book-item-list-title {
+    grid-template-columns: minmax(0, 1fr) 64px;
+    column-gap: 10px;
+    padding-right: 8px !important;
+  }
+
+  .reader-os-app.ros-library-shell:not(.is-knowledge-center) .book-item-list-author {
+    display: none !important;
+  }
+
+  .reader-os-app.ros-library-shell:not(.is-knowledge-center) .book-item-list-percentage {
+    grid-column: 2;
+  }
+}

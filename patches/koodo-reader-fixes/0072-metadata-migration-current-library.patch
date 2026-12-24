@@ -1,0 +1,179 @@
+From 376f940f3667b396b7f57eba8926ed481b68f49f Mon Sep 17 00:00:00 2001
+From: lucas275027 <lucas.yelei@icloud.com>
+Date: Mon, 19 Oct 2026 22:04:23 +0800
+Subject: [PATCH] Expose metadata migration in the current library and
+ serialize local metadata writes
+
+---
+ src/components/dialogs/editDialog/component.tsx  | 5 +++--
+ src/components/importLocal/component.tsx         | 4 +++-
+ src/components/vaultShelfControls/index.tsx      | 5 +++--
+ src/reader-ui/library/LibraryWorkspace.tsx       | 4 +++-
+ src/utils/reader/bookMetadataSync.ts             | 5 +++++
+ src/utils/reader/bookMetadataVaultBridge.test.ts | 3 ++-
+ src/utils/reader/bookMetadataVaultBridge.ts      | 5 ++---
+ 7 files changed, 21 insertions(+), 10 deletions(-)
+
+diff --git a/src/components/dialogs/editDialog/component.tsx b/src/components/dialogs/editDialog/component.tsx
+index bb196a9..c9d8f95 100644
+--- a/src/components/dialogs/editDialog/component.tsx
++++ b/src/components/dialogs/editDialog/component.tsx
+@@ -1,4 +1,5 @@
+ import React from 'react';
++import {withMetadataLock} from '../../../utils/reader/bookMetadataSync';
+ import {publishBookMetadata} from '../../../utils/reader/bookMetadataVaultBridge';
+ import type { EditDialogProps } from './interface';
+ import { BookMetadataPanel } from '../../../reader-ui/library/BookMetadataPanel';
+@@ -42,7 +43,7 @@ export default function EditDialog(p: EditDialogProps) {
+   const close = () => p.handleEditDialog(false);
+   if (!loaded) return <Dialog open label="编辑图书信息" onClose={close}><Message error={!!error}>{error || '正在读取图书信息…'}</Message></Dialog>;
+   return <BookMetadataPanel book={loaded.book} initialCover={loaded.cover} onClose={close} onSave={async draft => {
+-    await saveBookMetadata(loaded.book, draft, {
++    await withMetadataLock(()=>saveBookMetadata(loaded.book, draft, {
+       publish: publishBookMetadata,
+       save: async book => {
+         await DatabaseService.updateRecord(book, 'books');
+@@ -53,7 +54,7 @@ export default function EditDialog(p: EditDialogProps) {
+         if (!response.ok) throw new Error('封面下载失败');
+         return CoverUtil.blobToBase64(await response.blob());
+       }
+-    });
++    }));
+     p.handleRefreshBookCover(loaded.book.key);
+     p.handleFetchBooks();
+     p.handleActionDialog(false);
+diff --git a/src/components/importLocal/component.tsx b/src/components/importLocal/component.tsx
+index 2b4dd29..647c904 100644
+--- a/src/components/importLocal/component.tsx
++++ b/src/components/importLocal/component.tsx
+@@ -1,4 +1,4 @@
+-import {applyMetadataSnapshot} from '../../utils/reader/bookMetadataSync';
++import {applyMetadataSnapshot,withMetadataLock} from '../../utils/reader/bookMetadataSync';
+ import React from "react";
+ import {selectNativeImportFiles,materializeNativeImportFile} from "../../reader-ui/adapters/nativeImportFiles";
+ import {importUiFile} from "../../reader-ui/adapters/importCommands";
+@@ -57,6 +57,7 @@ export class ImportLocal extends React.Component<ImportLocalProps, ImportLocalSt
+           throw new Error("Bookshelf closed; refresh deferred");
+         let result: any = {};
+         if(data.action === "metadata") {
++          await withMetadataLock(async()=>{
+           const books=await DatabaseService.getAllRecords("books");
+           const updated=applyMetadataSnapshot(books,data.metadata);
+           for(let i=0;i<books.length;i++)if(updated[i]!==books[i]){
+@@ -65,6 +66,7 @@ export class ImportLocal extends React.Component<ImportLocalProps, ImportLocalSt
+           }
+           this.props.handleFetchBooks();
+           window.dispatchEvent(new CustomEvent("reader-center:inventory-updated",{detail:{conflicts:updated.filter(b=>b.readerMetadataConflicts?.length>1).length}}));
++          });
+         } else if (data.action === "plan") {
+           this.vaultPlan = null;
+           result = {
+diff --git a/src/components/vaultShelfControls/index.tsx b/src/components/vaultShelfControls/index.tsx
+index 8d184d0..1e0e942 100644
+--- a/src/components/vaultShelfControls/index.tsx
++++ b/src/components/vaultShelfControls/index.tsx
+@@ -8,8 +8,9 @@ import "./style.css";
+ import {Dialog} from "../../reader-ui/overlays/Dialog";
+ import {Button} from "../../reader-ui/primitives/Controls";
+ export default function VaultShelfControls({
+-  onChange,
++  onChange, embedded=false,
+ }: {
++  embedded?:boolean;
+   onChange: () => void;
+ }) {
+   const [confirmPublish,setConfirmPublish]=useState(false),[publishing,setPublishing]=useState(false),[publishStatus,setPublishStatus]=useState("");
+@@ -41,7 +42,7 @@ export default function VaultShelfControls({
+     };
+   }, []);
+   return (
+-    <div className="reader-center-vault-controls">
++    <div className="reader-center-vault-controls" style={embedded?{position:"relative",top:"auto",right:"auto"}:undefined}>
+       <button
+         type="button"
+         aria-label="刷新书架"
+diff --git a/src/reader-ui/library/LibraryWorkspace.tsx b/src/reader-ui/library/LibraryWorkspace.tsx
+index 278831f..885f461 100644
+--- a/src/reader-ui/library/LibraryWorkspace.tsx
++++ b/src/reader-ui/library/LibraryWorkspace.tsx
+@@ -1,4 +1,5 @@
+ import React from 'react';
++import VaultShelfControls from '../../components/vaultShelfControls';
+ import { ToggleGroup } from '@flowstack-ui/brick';
+ import type Book from '../../models/Book';
+ import type Note from '../../models/Note';
+@@ -46,6 +47,7 @@ export function LibraryWorkspace(p: LibraryWorkspaceProps) {
+     [loading, setLoading] = React.useState(true),
+     [error, setError] = React.useState(''),
+     [revision, reload] = React.useState(0);
++  React.useEffect(()=>{const changed=()=>reload(old=>old+1);window.addEventListener('reader-center:inventory-updated',changed);return()=>window.removeEventListener('reader-center:inventory-updated',changed);},[]);
+   const detailTrigger = React.useRef<HTMLElement | null>(null);
+   React.useEffect(() => {
+     p.handleSelectBook(false);
+@@ -121,7 +123,7 @@ export function LibraryWorkspace(p: LibraryWorkspaceProps) {
+           onSelect: p.onManage
+         }]} /></header><div className={css.toolbar}>{p.isSelectBook ? <BatchActions books={records} visibleBooks={items} selectedBooks={p.selectedBooks} searchResults={items} isSearch={!!query} handleSelectBook={p.handleSelectBook} handleSelectedBooks={p.handleSelectedBooks} handleAddDialog={p.handleAddDialog} handleDeleteDialog={p.handleDeleteDialog} t={text => text} /> : <><ToggleGroup.Root type="single" value={filter} onValueChange={v => {
+             if (v) setFilter((v as ReadingFilter));
+-          }} aria-label="阅读状态" attached variant="solid" shape="pill"><ToggleGroup.Item value="all">全部</ToggleGroup.Item><ToggleGroup.Item value="reading">在读</ToggleGroup.Item><ToggleGroup.Item value="finished">已读</ToggleGroup.Item></ToggleGroup.Root><div className={css.viewActions}><Button onClick={p.onSort} disabled={p.section === 'recent'}>排序</Button><ToggleGroup.Root type="single" value={view} onValueChange={v => {
++          }} aria-label="阅读状态" attached variant="solid" shape="pill"><ToggleGroup.Item value="all">全部</ToggleGroup.Item><ToggleGroup.Item value="reading">在读</ToggleGroup.Item><ToggleGroup.Item value="finished">已读</ToggleGroup.Item></ToggleGroup.Root><div className={css.viewActions}>{window.parent!==window&&<VaultShelfControls embedded onChange={()=>reload(old=>old+1)}/>}<Button onClick={p.onSort} disabled={p.section === 'recent'}>排序</Button><ToggleGroup.Root type="single" value={view} onValueChange={v => {
+             if (v) setView(v);
+           }} aria-label="书库视图" className={css.viewSwitch} size="sm" variant="ghost" tone="neutral"><ToggleGroup.Item iconOnly value="grid" aria-label="网格视图"><ReaderIcon name="grid" /></ToggleGroup.Item><ToggleGroup.Item iconOnly value="list" aria-label="列表视图"><ReaderIcon name="list" /></ToggleGroup.Item></ToggleGroup.Root></div></>}</div><div className={css.libraryScroll}>{loading ? <p className={css.empty} role="status">正在读取书库…</p> : error ? <div className={css.empty}><Message error>{error}</Message><Button onClick={() => reload(old => old + 1)}>重试读取</Button></div> : <><div className={view === 'grid' ? css.books : css.bookList}>{items.map(book => {
+               const active = p.isSelectBook ? p.selectedBooks.includes(book.key) : selected?.key === book.key;
+diff --git a/src/utils/reader/bookMetadataSync.ts b/src/utils/reader/bookMetadataSync.ts
+index 9856562..4f2fb94 100644
+--- a/src/utils/reader/bookMetadataSync.ts
++++ b/src/utils/reader/bookMetadataSync.ts
+@@ -49,3 +49,8 @@ export function applyMetadataSnapshot<T extends {
+         return { ...stampMetadata(book, snapshot.heads[0]), ...snapshot.heads[0].fields, readerMetadataBackup: book.readerMetadataBackup || metadataFields(book) };
+     });
+ }
++
++let metadataQueue:Promise<unknown>=Promise.resolve();
++export function withMetadataLock<T>(operation:()=>Promise<T>):Promise<T>{
++ const result=metadataQueue.then(operation);metadataQueue=result.catch(()=>undefined);return result;
++}
+diff --git a/src/utils/reader/bookMetadataVaultBridge.test.ts b/src/utils/reader/bookMetadataVaultBridge.test.ts
+index c399f18..a8888dd 100644
+--- a/src/utils/reader/bookMetadataVaultBridge.test.ts
++++ b/src/utils/reader/bookMetadataVaultBridge.test.ts
+@@ -1,7 +1,7 @@
+ import {publishBookMetadata,publishLocalBookMetadata} from './bookMetadataVaultBridge';
+ import DatabaseService from '../storage/databaseService';
+ declare const it:any,expect:any,afterEach:any;
+-jest.mock('../storage/databaseService',()=>({__esModule:true,default:{getAllRecords:jest.fn(),updateRecord:jest.fn()}}));
++jest.mock('../storage/databaseService',()=>({__esModule:true,default:{getRecord:jest.fn(),getAllRecords:jest.fn(),updateRecord:jest.fn()}}));
+ jest.mock('../file/coverUtil',()=>({__esModule:true,default:{getCover:jest.fn(async b=>b.cover),blobToBase64:jest.fn()}}));
+ const original=window.parent;
+ afterEach(()=>{Object.defineProperty(window,'parent',{value:original,configurable:true});jest.clearAllMocks();});
+@@ -18,5 +18,6 @@ it('publishes only legacy local records and reports failures without claiming sa
+  const parent={postMessage:jest.fn(request=>window.dispatchEvent(new MessageEvent('message',{source:parent as any,data:{type:'reader-center:book-metadata-result',requestId:request.requestId,error:'磁盘写入失败'}})))};
+  Object.defineProperty(window,'parent',{value:parent,configurable:true});
+  (DatabaseService.getAllRecords as any).mockResolvedValue([book,{...book,key:'synced',readerMetadataHeads:['c'.repeat(64)]},{...book,key:'nohash',md5:''}]);
++ (DatabaseService.getRecord as any).mockResolvedValue(book);
+  const message=await publishLocalBookMetadata(()=>{});expect(message).toContain('已发布 0 本');expect(message).toContain('跳过 2 本');expect(message).toContain('磁盘写入失败');expect(DatabaseService.updateRecord).not.toHaveBeenCalled();
+ });
+diff --git a/src/utils/reader/bookMetadataVaultBridge.ts b/src/utils/reader/bookMetadataVaultBridge.ts
+index 55b30e3..f016161 100644
+--- a/src/utils/reader/bookMetadataVaultBridge.ts
++++ b/src/utils/reader/bookMetadataVaultBridge.ts
+@@ -1,6 +1,6 @@
+ import DatabaseService from '../storage/databaseService';
+ import CoverUtil from '../file/coverUtil';
+-import { MetadataRevision, metadataFields, stampMetadata, validMetadataMd5, validMetadataRecord } from './bookMetadataSync';
++import { MetadataRevision, metadataFields, stampMetadata, withMetadataLock, validMetadataMd5, validMetadataRecord } from './bookMetadataSync';
+ let sequence = 0;
+ export async function portableMetadataFields(book: any) {
+     const fields = metadataFields(book);
+@@ -69,8 +69,7 @@ export async function publishLocalBookMetadata(onProgress: (text: string) => voi
+         }
+         try {
+             onProgress(`正在发布 ${saved + failed.length + 1} / ${books.length}：${book.name}`);
+-            const next = await publishBookMetadata(book);
+-            await DatabaseService.updateRecord(next, 'books');
++            await withMetadataLock(async()=>{const current=await DatabaseService.getRecord(book.key,'books');if(!current||current.readerMetadataHeads?.length)throw Error('资料已发生变化，请刷新后重试');const next=await publishBookMetadata(current);await DatabaseService.updateRecord(next,'books');});
+             saved++;
+         }
+         catch (e) {
+-- 
+2.50.1 (Apple Git-155)
+

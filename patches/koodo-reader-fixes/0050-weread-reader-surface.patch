@@ -1,0 +1,890 @@
+From ac5e43a332e96b3517bf49ee9a28011828a7c7f5 Mon Sep 17 00:00:00 2001
+From: lucas275027 <lucas.yelei@icloud.com>
+Date: Sun, 18 Oct 2026 11:10:32 +0800
+Subject: [PATCH] Rebuild reader chrome with page-aligned WeRead style panels
+ and two appearances
+
+---
+ .../readerSettings/dropdownList/component.tsx |   5 +-
+ .../panels/settingPanel/component.tsx         |  11 +-
+ src/pages/reader/component.test.tsx           |  14 +--
+ src/pages/reader/component.tsx                |  36 +++---
+ src/pages/reader/readerChrome.js              |   4 +-
+ src/pages/reader/readerChrome.test.ts         |   4 +-
+ .../adapters/paperThemeCommands.test.ts       |  15 +--
+ src/reader-ui/adapters/paperThemeCommands.ts  |   5 +-
+ .../library/LibraryWorkspace.module.css       |   2 +-
+ src/reader-ui/library/LibraryWorkspace.tsx    |   4 +-
+ .../reader/AppearancePanel.module.css         |  10 +-
+ src/reader-ui/reader/AppearancePanel.tsx      |   2 +-
+ src/reader-ui/reader/FontChoices.test.tsx     |  14 +++
+ src/reader-ui/reader/FontChoices.tsx          |  13 +++
+ .../reader/PaperThemeSettings.test.tsx        |  95 ++--------------
+ src/reader-ui/reader/PaperThemeSettings.tsx   | 103 +-----------------
+ src/reader-ui/reader/ReaderChrome.module.css  |  21 +++-
+ src/reader-ui/reader/ReaderChrome.test.tsx    |   3 +-
+ src/reader-ui/reader/ReaderChrome.tsx         |  75 ++++++-------
+ src/reader-ui/reader/ReaderPanel.module.css   |  10 ++
+ src/reader-ui/reader/ReaderPanel.tsx          |  25 +++++
+ src/reader-ui/reader/ReaderPaperThemeSync.tsx |   2 +-
+ src/reader-ui/reader/ReaderSurface.module.css |  15 +++
+ .../settings/AppAppearanceControl.tsx         |   2 +-
+ 24 files changed, 188 insertions(+), 302 deletions(-)
+ create mode 100644 src/reader-ui/reader/FontChoices.test.tsx
+ create mode 100644 src/reader-ui/reader/FontChoices.tsx
+ create mode 100644 src/reader-ui/reader/ReaderPanel.module.css
+ create mode 100644 src/reader-ui/reader/ReaderPanel.tsx
+ create mode 100644 src/reader-ui/reader/ReaderSurface.module.css
+
+diff --git a/src/components/readerSettings/dropdownList/component.tsx b/src/components/readerSettings/dropdownList/component.tsx
+index 9568436..9c0cf96 100644
+--- a/src/components/readerSettings/dropdownList/component.tsx
++++ b/src/components/readerSettings/dropdownList/component.tsx
+@@ -1,5 +1,6 @@
+ import React from "react";
+ import { dropdownList, fullTranslationLangList } from "../../../constants/dropdownList";
++import { FontChoices } from "../../../reader-ui/reader/FontChoices";
+ import { PreferenceSelect } from "../../../reader-ui/reader/PreferenceSelect";
+ import { Button, Message } from "../../../reader-ui/primitives/Controls";
+ import css from "../../../reader-ui/reader/AppearancePanel.module.css";
+@@ -202,14 +203,14 @@ class DropdownList extends React.Component<DropdownListProps, DropdownListState>
+       selectAction: this.state.currentSelectActionValue
+     };
+     const items = dropdownList.filter(item => !this.props.group || ["fontFamily", "bookLayout"].includes(item.value) === (this.props.group === "basic")).sort((a, b) => this.props.group === "basic" ? ["fontFamily", "bookLayout"].indexOf(a.value) - ["fontFamily", "bookLayout"].indexOf(b.value) : 0).filter(item => !isPDF || item.isPDF);
+-    return <div className={css.fields}>{this.state.fontError && <><Message error>{this.state.fontError}</Message><Button onClick={this.loadMergedFonts}>重新读取字体</Button></>}{items.map(item => <React.Fragment key={item.value}><PreferenceSelect label={this.props.t(item.title)} value={values[item.value] || ""} onChange={value => this.handleView({
++    return <div className={css.fields}>{this.state.fontError && <><Message error>{this.state.fontError}</Message><Button onClick={this.loadMergedFonts}>重新读取字体</Button></>}{items.map(item => <React.Fragment key={item.value}>{item.value === "fontFamily" ? <FontChoices value={values[item.value]} options={this.state.fontOptions.map(option=>({value:option.value,label:option.value === 'Built-in font' ? '系统字体' : option.label}))} onChange={value=>this.handleView({target:{value}},item.value)} onManage={this.handleManageFonts}/> : <PreferenceSelect label={this.props.t(item.title)} value={values[item.value] || ""} onChange={value => this.handleView({
+           target: {
+             value
+           }
+         }, item.value)} options={(item.value === "fontFamily" || item.value === "subFontFamily" ? this.state.fontOptions : item.option).map(option => ({
+           value: option.value,
+           label: item.value === "codeHighlight" ? option.value === "" ? this.props.t("Disable") : option.label : (item.value === "fontFamily" || item.value === "subFontFamily") && option.value !== "Built-in font" ? option.label : this.props.t(option.label)
+-        }))} />{item.value === "fontFamily" && <Button onClick={this.handleManageFonts}>{this.props.t("Import local font")}</Button>}{item.value === "fullTranslationMode" && ["both", "target"].includes(this.state.fullTranslationModeValue) && <PreferenceSelect label={this.props.t("Target translation language")} value={fullTranslationLangList.find(option => option.code === this.state.fullTranslationTargetValue || KookitConfig.ConvertLangMap[option.code] === KookitConfig.ConvertLangMap[this.state.fullTranslationTargetValue])?.code || this.state.fullTranslationTargetValue} options={fullTranslationLangList.map(option => ({
++        }))} /> }{item.value === "fullTranslationMode" && ["both", "target"].includes(this.state.fullTranslationModeValue) && <PreferenceSelect label={this.props.t("Target translation language")} value={fullTranslationLangList.find(option => option.code === this.state.fullTranslationTargetValue || KookitConfig.ConvertLangMap[option.code] === KookitConfig.ConvertLangMap[this.state.fullTranslationTargetValue])?.code || this.state.fullTranslationTargetValue} options={fullTranslationLangList.map(option => ({
+           value: option.code,
+           label: this.props.t(option.label)
+         }))} onChange={value => {
+diff --git a/src/containers/panels/settingPanel/component.tsx b/src/containers/panels/settingPanel/component.tsx
+index 893c86d..2f44857 100644
+--- a/src/containers/panels/settingPanel/component.tsx
++++ b/src/containers/panels/settingPanel/component.tsx
+@@ -1,6 +1,5 @@
+ import React from "react";
+ import { AppearancePanel } from "../../../reader-ui/reader/AppearancePanel";
+-import ThemeList from "../../../components/readerSettings/themeList";
+ import SliderList from "../../../components/readerSettings/sliderList";
+ import DropdownList from "../../../components/readerSettings/dropdownList";
+ import ModeControl from "../../../components/readerSettings/modeControl";
+@@ -42,16 +41,8 @@ class SettingPanel extends React.Component<SettingPanelProps, SettingPanelState>
+   render() {
+     const isFixedPDF = this.props.currentBook.format === "PDF" && !ConfigService.getAllListConfig("convertPDFBooks").includes(this.props.currentBook.key);
+     const sliders = sliderConfigs.filter(item => !isFixedPDF || item.isPDF);
+-    const themeProps = {
+-      revision: this.state.themeRevision,
+-      onThemeChange: () => this.setState(({
+-        themeRevision
+-      }) => ({
+-        themeRevision: themeRevision + 1
+-      }))
+-    };
+     const revision = this.state.themeRevision;
+-    return <AppearancePanel reading={<><ModeControl key={`mode-${revision}`} compact /><ThemeList section="presets" {...themeProps} /></>} typography={<>{sliders.filter(item => ["fontSize", "scale"].includes(item.mode)).map(item => <SliderList key={`${revision}-${item.mode}`} item={item} compact />)}<DropdownList key={`basic-${revision}`} group="basic" />{isFixedPDF && <p>{this.props.t("PDF uses its original typography")}</p>}</>} advanced={<><ThemeList section="colors" {...themeProps} />{sliders.filter(item => !["fontSize", "scale"].includes(item.mode)).map(item => <SliderList key={`${revision}-${item.mode}`} item={item} />)}<DropdownList key={`advanced-${revision}`} group="advanced" /><SettingSwitch key={`switches-${revision}`} />{this.props.advancedControls}</>} onReset={this.handleClearAllStyle} />;
++    return <AppearancePanel reading={<><ModeControl key={`mode-${revision}`} compact /></>} typography={<>{sliders.filter(item => ["fontSize", "scale"].includes(item.mode)).map(item => <SliderList key={`${revision}-${item.mode}`} item={item} compact />)}<DropdownList key={`basic-${revision}`} group="basic" />{isFixedPDF && <p>{this.props.t("PDF uses its original typography")}</p>}</>} advanced={<>{sliders.filter(item => !["fontSize", "scale"].includes(item.mode)).map(item => <SliderList key={`${revision}-${item.mode}`} item={item} />)}<DropdownList key={`advanced-${revision}`} group="advanced" /><SettingSwitch key={`switches-${revision}`} />{this.props.advancedControls}</>} onReset={this.handleClearAllStyle} />;
+   }
+ }
+ export default SettingPanel;
+diff --git a/src/pages/reader/component.test.tsx b/src/pages/reader/component.test.tsx
+index 0e3a61c..aec6aec 100644
+--- a/src/pages/reader/component.test.tsx
++++ b/src/pages/reader/component.test.tsx
+@@ -9,7 +9,7 @@ declare const describe: any;
+ declare const it: any;
+ declare const expect: any;
+ 
+-jest.mock("../../reader-ui/overlays/Drawer",()=>({Drawer:({open,label,children}:any)=>open?<section role="dialog" aria-label={label} data-testid="reader-owned-drawer">{children}</section>:null}));
++jest.mock("../../reader-ui/reader/ReaderPanel",()=>({ReaderPanel:({label,children,rail}:any)=><section role="dialog" aria-label={label} data-testid="reader-owned-drawer">{children}{rail}</section>}));
+ jest.mock("../../reader-ui/reader/ReaderPaperThemeSync",()=>({ReaderPaperThemeSync:()=>null}));
+ jest.mock("../../reader-ui/primitives/Controls",()=>({Button:({children,variant,...props}:any)=><button {...props}>{children}</button>,Message:({children}:any)=><p role="alert">{children}</p>}));
+ jest.mock("./ReaderOverlayPortal", () => ({__esModule: true, default: ({children}: any) => children}));
+@@ -345,9 +345,9 @@ describe("Reader panel visibility", () => {
+     expect(nav.querySelector('button[aria-label="回到书架"]')).toBeNull();
+     expect(nav.querySelector('button[aria-label="朗读"]')).not.toBeNull();
+     expect(nav.querySelector('button[aria-label="AI 问书"]')).not.toBeNull();
+-    expect(nav.querySelector('button[aria-label="更多"]')).not.toBeNull();
+-    expect(dom.querySelector('[role="toolbar"][aria-label="阅读工具栏"]')?.textContent).toContain("目录");
+-    expect(dom.querySelector('[role="toolbar"][aria-label="阅读工具栏"]')?.textContent).toContain("外观");
++    expect(dom.querySelector('header button[aria-label="更多"]')).not.toBeNull();
++    expect(nav.getAttribute("orientation")).toBe("vertical");
++    expect(nav.querySelector('button[aria-label="字体与排版"]')).not.toBeNull();
+   });
+ 
+   it("keeps bookmark in the header and fullscreen in More", () => {
+@@ -440,7 +440,7 @@ describe("Reader panel visibility", () => {
+         "data-reader-context-presentation"
+       )
+     ).toBe("drawer");
+-    expect(dom.querySelector("button.reader-center-context-scrim")).not.toBeNull();
++    expect(dom.querySelector('[data-testid="reader-owned-drawer"]')).not.toBeNull();
+ 
+     Object.defineProperty(window, "innerWidth", { configurable: true, value: 720 });
+     dom = document.createElement("div");
+@@ -450,7 +450,7 @@ describe("Reader panel visibility", () => {
+         "data-reader-context-presentation"
+       )
+     ).toBe("sheet");
+-    expect(dom.querySelector("button.reader-center-context-scrim")).not.toBeNull();
++    expect(dom.querySelector('[data-testid="reader-owned-drawer"]')).not.toBeNull();
+ 
+     Object.defineProperty(window, "innerWidth", { configurable: true, value: originalWidth });
+   });
+@@ -476,7 +476,7 @@ describe("Reader panel visibility", () => {
+   it("uses the app-owned Drawer for appearance rather than the legacy portal shell",()=>{
+     const reader=createReader();reader.handleReadingMenuItem("appearance");
+     const dom=document.createElement("div");dom.innerHTML=renderToStaticMarkup(<AppearanceProvider>{reader.render()}</AppearanceProvider>);
+-    expect(dom.querySelector('[data-testid="reader-owned-drawer"]')?.getAttribute('aria-label')).toBe('外观');
++    expect(dom.querySelector('[data-testid="reader-owned-drawer"]')?.getAttribute('aria-label')).toBe('字体与排版');
+     expect(dom.querySelector('.reader-center-context-panel--appearance')).toBeNull();
+     expect(dom.querySelector('.reader-center-context-scrim')).toBeNull();
+   });
+diff --git a/src/pages/reader/component.tsx b/src/pages/reader/component.tsx
+index 2814adb..3e3c045 100644
+--- a/src/pages/reader/component.tsx
++++ b/src/pages/reader/component.tsx
+@@ -3,10 +3,11 @@ import ReaderOverlayPortal from "./ReaderOverlayPortal";
+ import { resolveReaderUiTheme, readSystemPrefersDark } from "../manager/readerUiTheme";
+ import { observeReaderUiTheme } from "../manager/readerUiTheme";
+ import React from "react";
+-import { ReaderChrome } from "../../reader-ui/reader/ReaderChrome";
++import { ReaderChrome, ReaderToolRail } from "../../reader-ui/reader/ReaderChrome";
+ import { ReaderPaperThemeSync } from "../../reader-ui/reader/ReaderPaperThemeSync";
+ import { Dialog as ReaderTaskDialog } from "../../reader-ui/overlays/Dialog";
+-import { Drawer as ReaderTaskDrawer } from "../../reader-ui/overlays/Drawer";
++import { ReaderPanel } from "../../reader-ui/reader/ReaderPanel";
++import readerSurface from "../../reader-ui/reader/ReaderSurface.module.css";
+ import { createReaderEngine } from "../../reader-ui/adapters/readerEngine";
+ import SettingPanel from "../../containers/panels/settingPanel";
+ import NavigationPanel from "../../containers/panels/navigationPanel";
+@@ -592,7 +593,7 @@ class Reader extends React.Component<ReaderProps, ReaderState> {
+     await engine[direction]();
+   };
+   handleProgressToggle = (trigger?: HTMLButtonElement) => {
+-    if (trigger) this.readerContextTrigger = trigger;
++    if (trigger && !["contents","notes","appearance","ai"].includes(this.state.activeReadingMenuItem || "")) this.readerContextTrigger = trigger;
+     if (
+       isBlockingReaderPopupOpen(this.props.isOpenMenu, this.props.menuMode)
+     ) {
+@@ -608,7 +609,7 @@ class Reader extends React.Component<ReaderProps, ReaderState> {
+     item: "contents" | "ai" | "notes" | "speech" | "appearance" | "more",
+     trigger: HTMLButtonElement | null = null
+   ) => {
+-    if (trigger) this.readerContextTrigger = trigger;
++    if (trigger && !["contents","notes","appearance","ai"].includes(this.state.activeReadingMenuItem || "")) this.readerContextTrigger = trigger;
+     if (
+       isBlockingReaderPopupOpen(this.props.isOpenMenu, this.props.menuMode)
+     ) {
+@@ -881,13 +882,13 @@ class Reader extends React.Component<ReaderProps, ReaderState> {
+       window.innerWidth || document.body.clientWidth
+     );
+     return (
+-      <div className="viewer" data-reader-ui-theme={readerChromeTheme} style={readerShellStyle}>
++      <div className={`viewer ${readerSurface.surface}`} data-reader-ui-theme={readerChromeTheme} style={readerShellStyle}>
+         <Tooltip id="my-tooltip" style={{ zIndex: 25 }} />
+ 
+         <ReaderPaperThemeSync bookKey={this.props.currentBook.key} onBackground={this.props.handleBackgroundColor} onRender={this.props.renderBookFunc}/>
+         <ReaderChrome title={this.props.currentBook.name} chapter={chapterTitle}
+           percentage={this.props.percentage || 0} active={this.state.activeReadingMenuItem}
+-          blocked={isReaderChromeBlocked} progressOpen={this.state.isProgressExpanded}
++          railHidden={!!this.state.activeReadingMenuItem && ["contents","notes","appearance","ai"].includes(this.state.activeReadingMenuItem)} blocked={isReaderChromeBlocked} progressOpen={this.state.isProgressExpanded}
+           speechStatus={PLAYBACK_STATE_LABEL[this.state.readerCenterPlaybackState]}
+           onBack={this.handleReturnToLibrary} onSelect={this.handleReadingMenuItem}
+           onPrevious={() => this.handlePageStep("previous")} onNext={() => this.handlePageStep("next")}
+@@ -909,18 +910,6 @@ class Reader extends React.Component<ReaderProps, ReaderState> {
+           }}
+         />
+ 
+-        {!isReaderChromeBlocked &&
+-          this.state.activeReadingMenuItem &&
+-          this.state.activeReadingMenuItem !== "appearance" &&
+-          readerContextPresentation !== "floating" && (
+-            <button
+-              type="button"
+-              className="reader-center-context-scrim"
+-              aria-label="关闭阅读面板"
+-              onClick={this.closeReaderContextPanel}
+-            ></button>
+-          )}
+-
+         <div
+           className="left-panel"
+           onMouseEnter={() => this.handleEdgeMouseEnter("left")}
+@@ -996,11 +985,12 @@ class Reader extends React.Component<ReaderProps, ReaderState> {
+           <span className="icon-grid panel-icon"></span>
+         </div>
+ 
+-        {this.state.activeReadingMenuItem === "appearance" && !isReaderChromeBlocked && <ReaderTaskDrawer open label="外观" triggerRef={{current:this.readerContextTrigger}} onClose={this.closeReaderContextPanel}><SettingPanel advancedControls={null}/></ReaderTaskDrawer>}
+-
+-        {(this.state.activeReadingMenuItem === "contents" || this.state.activeReadingMenuItem === "notes") && !isReaderChromeBlocked && <ReaderTaskDrawer open label="阅读导航" triggerRef={{current:this.readerContextTrigger}} onClose={this.closeReaderContextPanel}>{this.renderContextPanelContent()}</ReaderTaskDrawer>}
+-
+-        {this.state.activeReadingMenuItem === "ai" && !isReaderChromeBlocked && <ReaderTaskDrawer open label="AI 问书" triggerRef={{current:this.readerContextTrigger}} onClose={this.closeReaderContextPanel}>{this.renderContextPanelContent()}</ReaderTaskDrawer>}
++        {!isReaderChromeBlocked && this.state.activeReadingMenuItem && ["contents","notes","appearance","ai"].includes(this.state.activeReadingMenuItem) && <ReaderPanel
++          label={this.state.activeReadingMenuItem === "appearance" ? "字体与排版" : this.state.activeReadingMenuItem === "ai" ? "AI 问书" : this.state.activeReadingMenuItem === "notes" ? "笔记" : "目录"}
++          wide={this.state.activeReadingMenuItem === "ai"} style={readerShellStyle}
++          triggerRef={{current:this.readerContextTrigger}} onClose={this.closeReaderContextPanel}
++          rail={<ReaderToolRail active={this.state.activeReadingMenuItem} onSelect={this.handleReadingMenuItem} speechStatus={PLAYBACK_STATE_LABEL[this.state.readerCenterPlaybackState]}/>}
++        >{this.state.activeReadingMenuItem === "appearance" ? <SettingPanel advancedControls={null}/> : this.renderContextPanelContent()}</ReaderPanel>}
+ 
+         <ReaderOverlayPortal theme={readerChromeTheme} style={readerShellStyle}>
+         {!isReaderChromeBlocked &&
+diff --git a/src/pages/reader/readerChrome.js b/src/pages/reader/readerChrome.js
+index 8330758..08c1e9d 100644
+--- a/src/pages/reader/readerChrome.js
++++ b/src/pages/reader/readerChrome.js
+@@ -118,10 +118,10 @@ export const getReaderShellMetrics = (viewportWidth, viewportHeight) => {
+   const height = Number.isFinite(viewportHeight) ? viewportHeight : 0;
+   if (width < 760) {
+     return {
+-      inlineMargin: 16,
++      inlineMargin: 56,
+       topMargin: 44,
+       bottomMargin: 12,
+-      toolbarRight: 12,
++      toolbarRight: 6,
+       pageInlineInset: 8,
+       pageTopInset: 40,
+       pageBottomInset: 56,
+diff --git a/src/pages/reader/readerChrome.test.ts b/src/pages/reader/readerChrome.test.ts
+index 3684353..6fb1310 100644
+--- a/src/pages/reader/readerChrome.test.ts
++++ b/src/pages/reader/readerChrome.test.ts
+@@ -86,10 +86,10 @@ describe("reader chrome priority", () => {
+       pageBottomInset: 68,
+     });
+     expect(getReaderShellMetrics(700, 600)).toEqual({
+-      inlineMargin: 16,
++      inlineMargin: 56,
+       topMargin: 44,
+       bottomMargin: 12,
+-      toolbarRight: 12,
++      toolbarRight: 6,
+       pageInlineInset: 8,
+       pageTopInset: 40,
+       pageBottomInset: 56,
+diff --git a/src/reader-ui/adapters/paperThemeCommands.test.ts b/src/reader-ui/adapters/paperThemeCommands.test.ts
+index 1871c67..36e870d 100644
+--- a/src/reader-ui/adapters/paperThemeCommands.test.ts
++++ b/src/reader-ui/adapters/paperThemeCommands.test.ts
+@@ -31,7 +31,7 @@ it('writes only paper keys and manual mode, preserves app appearance, rolls back
+   expect(values.appSkin).toBe('night');
+   expect(values.readerCenterContentThemeMode).toBe('manual');
+ });
+-it('follows only explicit application mode and leaves manual paper untouched', () => {
++it('follows only explicit application mode and avoids redundant writes', () => {
+   const values: any = {
+       backgroundColor: '#fff',
+       textColor: '#111'
+@@ -52,12 +52,6 @@ it('follows only explicit application mode and leaves manual paper untouched', (
+     backgroundColor: '#222',
+     textColor: '#eee'
+   }];
+-  expect(syncFollowPaperTheme(store, {
+-    mode: 'manual',
+-    appearance: 'dark',
+-    presets
+-  })).toBeNull();
+-  expect(write).not.toHaveBeenCalled();
+   expect(syncFollowPaperTheme(store, {
+     mode: 'follow',
+     appearance: 'dark',
+@@ -74,3 +68,10 @@ it('follows only explicit application mode and leaves manual paper untouched', (
+   })).toBeNull();
+   expect(write).toHaveBeenCalledTimes(count);
+ });
++it('migrates manual colors to independent application appearance, including matching-color legacy config',()=>{
++ const values:any={readerCenterContentThemeMode:'manual',backgroundColor:'#222',textColor:'#eee',appSkin:'host'};
++ const store={getReaderConfig:(key:string)=>values[key]||'',setReaderConfig:(key:string,value:string)=>{values[key]=value;}};
++ syncFollowPaperTheme(store,{mode:'manual',appearance:'dark',presets:[{key:'night',backgroundColor:'#222',textColor:'#eee'}]});
++ expect(values.readerCenterContentThemeMode).toBe('follow');
++ expect(values.appSkin).toBe('host');
++});
+diff --git a/src/reader-ui/adapters/paperThemeCommands.ts b/src/reader-ui/adapters/paperThemeCommands.ts
+index ab51f84..5120a7c 100644
+--- a/src/reader-ui/adapters/paperThemeCommands.ts
++++ b/src/reader-ui/adapters/paperThemeCommands.ts
+@@ -21,9 +21,10 @@ export function syncFollowPaperTheme(store: Parameters<typeof saveSettings>[0],
+     textColor: string;
+   }[];
+ }) {
+-  if (mode !== 'follow') return null;
++
+   const preset = presets.find(item => item.key === (appearance === 'dark' ? 'night' : 'light'));
+-  if (!preset || store.getReaderConfig('backgroundColor') === preset.backgroundColor && store.getReaderConfig('textColor') === preset.textColor) return null;
++  if (!preset) return null;
++  if (store.getReaderConfig('readerCenterContentThemeMode') === 'follow' && store.getReaderConfig('backgroundColor') === preset.backgroundColor && store.getReaderConfig('textColor') === preset.textColor) return null;
+   const colors = {
+     backgroundColor: preset.backgroundColor,
+     textColor: preset.textColor
+diff --git a/src/reader-ui/library/LibraryWorkspace.module.css b/src/reader-ui/library/LibraryWorkspace.module.css
+index e387af6..2926dc3 100644
+--- a/src/reader-ui/library/LibraryWorkspace.module.css
++++ b/src/reader-ui/library/LibraryWorkspace.module.css
+@@ -1,3 +1,3 @@
+-.app{background-image:var(--reader-ui-background-image,none);background-size:cover;background-position:center;display:grid;grid-template-columns:clamp(200px,15vw,260px) minmax(0,1fr);inline-size:100%;block-size:100%;min-block-size:0;overflow:hidden;background-color:var(--ui-canvas);color:var(--ui-text);font-family:var(--brick-font-family-body)}.mainContent{position:relative;min-inline-size:0;min-block-size:0;block-size:100%;overflow:hidden}.sidebar{display:flex;flex-direction:column;gap:28px;min-block-size:0;padding:28px 14px 20px;border-inline-end:1px solid var(--ui-border-subtle);background:var(--ui-subtle)}.wordmark{padding-inline:12px;font-size:21px;font-weight:650;letter-spacing:-.04em;line-height:32px;white-space:nowrap}.navigation{min-block-size:0;overflow:auto;flex:1}.navLabel{display:block;min-inline-size:0;max-inline-size:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.sidebarBottom{display:grid;gap:24px;margin-block-start:auto}.footerActions{display:flex;gap:4px;align-items:center;justify-content:space-between}.compactAppearance{display:none}.library{display:grid;grid-template-columns:minmax(0,1fr) clamp(310px,27vw,420px);block-size:100%;min-inline-size:0;min-block-size:0;background:var(--ui-canvas);color:var(--ui-text)}.libraryMain{display:grid;grid-template-rows:auto auto minmax(0,1fr);min-inline-size:0;min-block-size:0}.heading{display:flex;align-items:center;flex-wrap:wrap;gap:18px;padding:28px 28px 20px}.heading h1{margin:0;font-size:36px;line-height:1.25;font-weight:650;letter-spacing:-.04em}.heading p{margin:8px 0 0;font-size:13px;color:var(--ui-secondary)}.search{flex:1 1 200px;max-inline-size:360px;min-inline-size:160px;margin-inline-start:auto}.toolbar{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;padding:0 28px 20px}.libraryScroll{overflow:auto;min-block-size:0;padding:0 16px 32px 20px;scrollbar-gutter:stable}.books{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:18px 12px;align-items:start}.book{position:relative;min-inline-size:0;border-radius:10px;background:transparent}.selected{background:var(--ui-accent-soft)}.bookSelect{display:flex;flex-direction:column;align-items:stretch;justify-content:flex-start;inline-size:100%;block-size:auto;min-block-size:0;padding:14px 12px 50px;white-space:normal;text-align:start}.bookCover{block-size:clamp(180px,15vw,250px);inline-size:100%;min-inline-size:0;position:relative;margin-block-end:16px}.bookCopy{min-inline-size:0}.bookCopy h2{font-size:14px;line-height:1.55;font-weight:600;margin:0;min-block-size:44px;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;color:var(--ui-text)}.bookCopy>p{margin:6px 0 0;font-size:12px;line-height:1.5;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--ui-secondary)}.bookActions{position:absolute;inset-inline-end:6px;inset-block-end:6px}.coverFallback{display:flex;flex-direction:column;justify-content:space-between;align-items:flex-start;gap:10px;block-size:100%;inline-size:100%;padding:14px;background:var(--ui-subtle);color:var(--ui-secondary);text-align:start;border:1px solid var(--ui-border-subtle);box-sizing:border-box}.coverFallback span{font-size:12px}.coverFallback strong{font-size:14px;line-height:1.5;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:5;overflow:hidden;overflow-wrap:anywhere}.progress{display:flex;gap:10px;align-items:center;margin-block-start:14px;font-size:12px;color:var(--ui-secondary)}.progress meter{display:block;appearance:none;inline-size:100%;block-size:5px;min-inline-size:0;background:var(--ui-border-subtle);border:0;border-radius:4px;overflow:hidden}.progress meter::-webkit-meter-bar{background:var(--ui-border-subtle);border:0;border-radius:4px}.progress meter::-webkit-meter-optimum-value{background:var(--ui-accent);border-radius:4px}.progress meter::-moz-meter-bar{background:var(--ui-accent);border-radius:4px}.progress span{flex-shrink:0;min-inline-size:24px}.inspector{min-inline-size:0;min-block-size:0;overflow:auto;border-inline-start:1px solid var(--ui-border-subtle);background:var(--ui-base)}.inspectorContent{padding:34px 24px;min-inline-size:0}.overview{display:grid;grid-template-columns:100px minmax(0,1fr);gap:18px;align-items:start}.inspectorCover{inline-size:100px;block-size:144px;position:relative}.overview h2{font-size:18px;font-weight:650;line-height:1.5;margin:0;overflow-wrap:anywhere}.author{font-size:13px;color:var(--ui-secondary);margin:10px 0 20px}.muted{font-size:13px;color:var(--ui-secondary);line-height:1.8;margin:0 0 8px}.chapter{font-size:13px;color:var(--ui-text);line-height:1.7;margin:0}.readActions{display:flex;gap:8px;margin:24px 0}.description{font-size:14px;line-height:1.9;color:var(--ui-secondary);margin:20px 0;overflow-wrap:anywhere}.facts{margin:0;font-size:13px;line-height:1.8;color:var(--ui-text)}.facts>div{display:grid;grid-template-columns:65px minmax(0,1fr);gap:10px;margin-block:6px}.facts dt{color:var(--ui-secondary)}.facts dd{margin:0;overflow-wrap:anywhere}.notesHeading{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:24px 0 14px;padding-block-start:20px;border-block-start:1px solid var(--ui-border-subtle)}.notesHeading h3{font-size:14px;margin:0}.note{margin:18px 0;padding-inline-start:12px;border-inline-start:3px solid var(--ui-accent);font-size:13px;line-height:1.8;color:var(--ui-secondary)}.note p{margin:0 0 8px;white-space:pre-wrap;display:-webkit-box;-webkit-line-clamp:5;-webkit-box-orient:vertical;overflow:hidden}.note footer{font-size:12px}.empty{padding:64px 24px;color:var(--ui-secondary);text-align:center;line-height:1.8}.empty h2{font-size:20px;color:var(--ui-text)}.empty p{font-size:14px;margin-block-end:20px}.bookList{display:grid;gap:8px}.bookList .bookSelect{flex-direction:row;gap:20px;padding:14px 52px 14px 14px}.bookList .bookCover{inline-size:48px;block-size:68px;flex-shrink:0;margin:0}.bookList .bookCopy{flex:1}.bookList .bookCopy h2{min-block-size:0;-webkit-line-clamp:1}.bookList .progress{max-inline-size:220px;margin-block-start:8px}.bookList .bookActions{inset-block-start:14px;inset-block-end:auto}@media(max-width:1300px){.heading{gap:12px}.search{order:3;flex-basis:100%;max-inline-size:none}.heading>div{margin-inline-end:auto}.books{grid-template-columns:repeat(auto-fill,minmax(140px,1fr))}.overview{grid-template-columns:76px minmax(0,1fr)}.inspectorCover{inline-size:76px;block-size:112px}}@media(max-width:1100px){.library{grid-template-columns:minmax(0,1fr)}.bookCover{block-size:220px}.inspectorContent{padding:0}.app{grid-template-columns:190px minmax(0,1fr)}}@media(max-width:650px){.app{grid-template-columns:64px minmax(0,1fr)}.sidebar{padding:20px 5px;gap:20px}.wordmark{font-size:16px;overflow:hidden;padding-inline:7px;inline-size:32px}.navLabel,.navSectionLabel{display:none}.footerActions{flex-direction:column}.sidebarBottom{gap:16px}.fullAppearance{display:none}.compactAppearance{display:block}.heading{padding:20px 16px 18px}.heading h1{font-size:28px}.toolbar{padding:0 16px 16px;gap:10px}.libraryScroll{padding:0 8px 24px}.books{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 4px}.bookCover{block-size:180px}.bookSelect{padding:10px 8px 44px}.bookCopy h2{font-size:13px}.bookList .bookSelect{padding:12px 42px 12px 10px;gap:12px}.overview{grid-template-columns:90px minmax(0,1fr)}.inspectorCover{inline-size:90px;block-size:132px}}
++.app{background-image:var(--reader-ui-background-image,none);background-size:cover;background-position:center;display:grid;grid-template-columns:clamp(200px,15vw,260px) minmax(0,1fr);inline-size:100%;block-size:100%;min-block-size:0;overflow:hidden;background-color:var(--ui-canvas);color:var(--ui-text);font-family:var(--brick-font-family-body)}.mainContent{position:relative;min-inline-size:0;min-block-size:0;block-size:100%;overflow:hidden}.sidebar{display:flex;flex-direction:column;gap:28px;min-block-size:0;padding:28px 14px 20px;border-inline-end:1px solid var(--ui-border-subtle);background:var(--ui-subtle)}.wordmark{padding-inline:12px;font-size:21px;font-weight:650;letter-spacing:-.04em;line-height:32px;white-space:nowrap}.navigation{min-block-size:0;overflow:auto;flex:1}.navLabel{display:block;min-inline-size:0;max-inline-size:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.sidebarBottom{display:grid;gap:24px;margin-block-start:auto}.footerActions{display:flex;gap:4px;align-items:center;justify-content:space-between}.compactAppearance{display:none}.library{display:grid;grid-template-columns:minmax(0,1fr) clamp(310px,27vw,420px);block-size:100%;min-inline-size:0;min-block-size:0;background:var(--ui-canvas);color:var(--ui-text)}.libraryMain{display:grid;grid-template-rows:auto auto minmax(0,1fr);min-inline-size:0;min-block-size:0}.heading{display:flex;align-items:center;flex-wrap:wrap;gap:18px;padding:28px 28px 20px}.heading h1{margin:0;font-size:36px;line-height:1.25;font-weight:650;letter-spacing:-.04em}.heading p{margin:8px 0 0;font-size:13px;color:var(--ui-secondary)}.search{flex:1 1 200px;max-inline-size:360px;min-inline-size:160px;margin-inline-start:auto}.toolbar{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;padding:0 28px 20px}.libraryScroll{overflow:auto;min-block-size:0;padding:0 16px 32px 20px;scrollbar-gutter:stable}.books{display:grid;grid-template-columns:repeat(auto-fill,minmax(156px,1fr));gap:18px 12px;align-items:start}.book{position:relative;min-inline-size:0;border-radius:10px;background:transparent}.selected{background:var(--ui-accent-soft)}.bookSelect{display:flex;flex-direction:column;align-items:stretch;justify-content:flex-start;inline-size:100%;block-size:auto;min-block-size:0;padding:14px 12px 50px;white-space:normal;text-align:start}.bookCover{aspect-ratio:2/3;block-size:auto;inline-size:100%;min-inline-size:0;position:relative;margin-block-end:16px}.bookCopy{display:grid;grid-template-rows:44px 24px 24px;min-inline-size:0}.bookCopy h2{font-size:14px;line-height:1.55;font-weight:600;margin:0;min-block-size:44px;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;color:var(--ui-text)}.bookCopy>p{margin:6px 0 0;font-size:12px;line-height:1.5;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--ui-secondary)}.bookActions{position:absolute;inset-inline-end:8px;inset-block-end:8px}.coverFallback{display:flex;flex-direction:column;justify-content:space-between;align-items:flex-start;gap:10px;block-size:100%;inline-size:100%;padding:14px;background:var(--ui-subtle);color:var(--ui-secondary);text-align:start;border:1px solid var(--ui-border-subtle);box-sizing:border-box}.coverFallback span{font-size:12px}.coverFallback strong{font-size:14px;line-height:1.5;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:5;overflow:hidden;overflow-wrap:anywhere}.progress{display:flex;gap:10px;align-items:center;margin-block-start:14px;font-size:12px;color:var(--ui-secondary)}.progress meter{display:block;appearance:none;inline-size:100%;block-size:5px;min-inline-size:0;background:var(--ui-border-subtle);border:0;border-radius:4px;overflow:hidden}.progress meter::-webkit-meter-bar{background:var(--ui-border-subtle);border:0;border-radius:4px}.progress meter::-webkit-meter-optimum-value{background:var(--ui-accent);border-radius:4px}.progress meter::-moz-meter-bar{background:var(--ui-accent);border-radius:4px}.progress span{flex-shrink:0;min-inline-size:24px}.inspector{min-inline-size:0;min-block-size:0;overflow:auto;border-inline-start:1px solid var(--ui-border-subtle);background:var(--ui-base)}.inspectorContent{padding:34px 24px;min-inline-size:0}.overview{display:grid;grid-template-columns:100px minmax(0,1fr);gap:18px;align-items:start}.inspectorCover{inline-size:100px;block-size:144px;position:relative}.overview h2{font-size:18px;font-weight:650;line-height:1.5;margin:0;overflow-wrap:anywhere}.author{font-size:13px;color:var(--ui-secondary);margin:10px 0 20px}.muted{font-size:13px;color:var(--ui-secondary);line-height:1.8;margin:0 0 8px}.chapter{font-size:13px;color:var(--ui-text);line-height:1.7;margin:0}.readActions{display:flex;gap:8px;margin:24px 0}.description{font-size:14px;line-height:1.9;color:var(--ui-secondary);margin:20px 0;overflow-wrap:anywhere}.facts{margin:0;font-size:13px;line-height:1.8;color:var(--ui-text)}.facts>div{display:grid;grid-template-columns:65px minmax(0,1fr);gap:10px;margin-block:6px}.facts dt{color:var(--ui-secondary)}.facts dd{margin:0;overflow-wrap:anywhere}.notesHeading{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:24px 0 14px;padding-block-start:20px;border-block-start:1px solid var(--ui-border-subtle)}.notesHeading h3{font-size:14px;margin:0}.note{margin:18px 0;padding-inline-start:12px;border-inline-start:3px solid var(--ui-accent);font-size:13px;line-height:1.8;color:var(--ui-secondary)}.note p{margin:0 0 8px;white-space:pre-wrap;display:-webkit-box;-webkit-line-clamp:5;-webkit-box-orient:vertical;overflow:hidden}.note footer{font-size:12px}.empty{padding:64px 24px;color:var(--ui-secondary);text-align:center;line-height:1.8}.empty h2{font-size:20px;color:var(--ui-text)}.empty p{font-size:14px;margin-block-end:20px}.bookList{display:grid;gap:8px}.bookList .bookSelect{flex-direction:row;gap:20px;padding:14px 52px 14px 14px}.bookList .bookCover{inline-size:48px;block-size:68px;flex-shrink:0;margin:0}.bookList .bookCopy{flex:1;display:block}.bookList .bookCopy h2{min-block-size:0;-webkit-line-clamp:1}.bookList .progress{max-inline-size:220px;margin-block-start:8px}.bookList .bookActions{inset-block-start:14px;inset-block-end:auto}@media(max-width:1300px){.heading{gap:12px}.search{order:3;flex-basis:100%;max-inline-size:none}.heading>div{margin-inline-end:auto}.books{grid-template-columns:repeat(auto-fill,minmax(140px,1fr))}.overview{grid-template-columns:76px minmax(0,1fr)}.inspectorCover{inline-size:76px;block-size:112px}}@media(max-width:1100px){.library{grid-template-columns:minmax(0,1fr)}.bookCover{block-size:auto}.inspectorContent{padding:0}.app{grid-template-columns:190px minmax(0,1fr)}}@media(max-width:650px){.app{grid-template-columns:64px minmax(0,1fr)}.sidebar{padding:20px 5px;gap:20px}.wordmark{font-size:16px;overflow:hidden;padding-inline:7px;inline-size:32px}.navLabel,.navSectionLabel{display:none}.footerActions{flex-direction:column}.sidebarBottom{gap:16px}.fullAppearance{display:none}.compactAppearance{display:block}.heading{padding:20px 16px 18px}.heading h1{font-size:28px}.toolbar{padding:0 16px 16px;gap:10px}.libraryScroll{padding:0 8px 24px}.books{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 4px}.bookCover{block-size:auto}.bookSelect{padding:10px 8px 44px}.bookCopy h2{font-size:13px}.bookList .bookSelect{padding:12px 42px 12px 10px;gap:12px}.overview{grid-template-columns:90px minmax(0,1fr)}.inspectorCover{inline-size:90px;block-size:132px}}
+ 
+ .wordmarkCompact{display:none}@media(max-width:650px){.wordmarkFull{display:none}.wordmarkCompact{display:inline}.wordmark{overflow:visible;font-size:24px;inline-size:auto;text-align:center}}
+diff --git a/src/reader-ui/library/LibraryWorkspace.tsx b/src/reader-ui/library/LibraryWorkspace.tsx
+index 68db328..4786f30 100644
+--- a/src/reader-ui/library/LibraryWorkspace.tsx
++++ b/src/reader-ui/library/LibraryWorkspace.tsx
+@@ -121,9 +121,9 @@ export function LibraryWorkspace(p: LibraryWorkspaceProps) {
+           onSelect: p.onManage
+         }]} /></header><div className={css.toolbar}>{p.isSelectBook ? <BatchActions books={records} visibleBooks={items} selectedBooks={p.selectedBooks} searchResults={items} isSearch={!!query} handleSelectBook={p.handleSelectBook} handleSelectedBooks={p.handleSelectedBooks} handleAddDialog={p.handleAddDialog} handleDeleteDialog={p.handleDeleteDialog} t={text => text} /> : <><ToggleGroup.Root type="single" value={filter} onValueChange={v => {
+             if (v) setFilter((v as ReadingFilter));
+-          }} aria-label="阅读状态" attached><ToggleGroup.Item value="all">全部</ToggleGroup.Item><ToggleGroup.Item value="reading">在读</ToggleGroup.Item><ToggleGroup.Item value="finished">已读</ToggleGroup.Item></ToggleGroup.Root><Button onClick={p.onSort} disabled={p.section === 'recent'}>排序</Button><ToggleGroup.Root type="single" value={view} onValueChange={v => {
++          }} aria-label="阅读状态" attached variant="solid" shape="pill"><ToggleGroup.Item value="all">全部</ToggleGroup.Item><ToggleGroup.Item value="reading">在读</ToggleGroup.Item><ToggleGroup.Item value="finished">已读</ToggleGroup.Item></ToggleGroup.Root><Button onClick={p.onSort} disabled={p.section === 'recent'}>排序</Button><ToggleGroup.Root type="single" value={view} onValueChange={v => {
+             if (v) setView(v);
+-          }} aria-label="书库视图" attached><ToggleGroup.Item iconOnly value="grid" aria-label="网格视图"><ReaderIcon name="grid" /></ToggleGroup.Item><ToggleGroup.Item iconOnly value="list" aria-label="列表视图"><ReaderIcon name="list" /></ToggleGroup.Item></ToggleGroup.Root></>}</div><div className={css.libraryScroll}>{loading ? <p className={css.empty} role="status">正在读取书库…</p> : error ? <div className={css.empty}><Message error>{error}</Message><Button onClick={() => reload(old => old + 1)}>重试读取</Button></div> : <><div className={view === 'grid' ? css.books : css.bookList}>{items.map(book => {
++          }} aria-label="书库视图" attached variant="soft" tone="neutral"><ToggleGroup.Item iconOnly value="grid" aria-label="网格视图"><ReaderIcon name="grid" /></ToggleGroup.Item><ToggleGroup.Item iconOnly value="list" aria-label="列表视图"><ReaderIcon name="list" /></ToggleGroup.Item></ToggleGroup.Root></>}</div><div className={css.libraryScroll}>{loading ? <p className={css.empty} role="status">正在读取书库…</p> : error ? <div className={css.empty}><Message error>{error}</Message><Button onClick={() => reload(old => old + 1)}>重试读取</Button></div> : <><div className={view === 'grid' ? css.books : css.bookList}>{items.map(book => {
+               const active = p.isSelectBook ? p.selectedBooks.includes(book.key) : selected?.key === book.key;
+               return <article className={`${css.book}${active ? ' ' + css.selected : ''}`} key={book.key}><Button asChild variant="ghost" className={css.bookSelect}><button type="button" aria-label={`${p.isSelectBook ? '选择图书' : '查看详情'}：${book.name}`} aria-pressed={active} onClick={event => {
+                     if (p.isSelectBook) p.handleSelectedBooks(toggleNativeSelection(p.selectedBooks, book.key));else {
+diff --git a/src/reader-ui/reader/AppearancePanel.module.css b/src/reader-ui/reader/AppearancePanel.module.css
+index 8254352..6de6be2 100644
+--- a/src/reader-ui/reader/AppearancePanel.module.css
++++ b/src/reader-ui/reader/AppearancePanel.module.css
+@@ -6,11 +6,5 @@
+ .numericHeading output { color:var(--ui-secondary); font-variant-numeric:tabular-nums; }
+ .exact { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:10px; align-items:end; }
+ .fields { display:grid; gap:18px; min-width:0; }
+-.presets { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+-.preset { min-height:44px; }
+-.paperSample { display:inline-flex; align-items:center; justify-content:center; width:30px; height:30px; border:1px solid var(--ui-border-subtle); border-radius:5px; flex-shrink:0; font-family:Georgia,serif; }
+-.colors { display:flex; flex-wrap:wrap; gap:8px; }
+-.colorChoice { display:flex; align-items:center; gap:2px; }
+-.swatch { width:20px; height:20px; border:1px solid var(--ui-border-subtle); border-radius:50%; flex-shrink:0; }
+-.customColor { min-width:0; }
+-.customColor > summary { margin-bottom:12px; cursor:pointer; }
++.fontGrid.fontGrid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
++.fontGrid > * { min-height:54px; overflow-wrap:anywhere; white-space:normal; }
+diff --git a/src/reader-ui/reader/AppearancePanel.tsx b/src/reader-ui/reader/AppearancePanel.tsx
+index 3b26379..2f514f2 100644
+--- a/src/reader-ui/reader/AppearancePanel.tsx
++++ b/src/reader-ui/reader/AppearancePanel.tsx
+@@ -24,7 +24,7 @@ export function AppearancePanel({
+       active.current = false;
+     };
+   }, []);
+-  return <div className={css.appearance}><Tabs.Root defaultValue="reading"><Tabs.List aria-label="外观设置"><Tabs.Trigger value="reading">阅读与排版</Tabs.Trigger><Tabs.Trigger value="advanced">高级</Tabs.Trigger></Tabs.List><Tabs.Content value="reading" keepMounted inset="none"><div className={css.fields}><section className={css.group}><h3>界面主题</h3><AppAppearanceControl /></section><section className={css.group}><h3>阅读方式与纸张</h3>{reading}</section><section className={css.group}><h3>字体与排版</h3>{typography}</section></div></Tabs.Content><Tabs.Content value="advanced" keepMounted inset="none"><div className={css.fields}>{advanced}<Button disabled={busy} onClick={async () => {
++  return <div className={css.appearance}><Tabs.Root defaultValue="reading"><Tabs.List aria-label="外观设置"><Tabs.Trigger value="reading">阅读与排版</Tabs.Trigger><Tabs.Trigger value="advanced">高级</Tabs.Trigger></Tabs.List><Tabs.Content value="reading" keepMounted inset="none"><div className={css.fields}><section className={css.group}><h3>主题</h3><AppAppearanceControl /></section><section className={css.group}><h3>阅读方式</h3>{reading}</section><section className={css.group}><h3>字体与排版</h3>{typography}</section></div></Tabs.Content><Tabs.Content value="advanced" keepMounted inset="none"><div className={css.fields}>{advanced}<Button disabled={busy} onClick={async () => {
+             if (busy) return;
+             setBusy(true);
+             setError('');
+diff --git a/src/reader-ui/reader/FontChoices.test.tsx b/src/reader-ui/reader/FontChoices.test.tsx
+new file mode 100644
+index 0000000..36c8c5a
+--- /dev/null
++++ b/src/reader-ui/reader/FontChoices.test.tsx
+@@ -0,0 +1,14 @@
++import React,{act} from 'react';
++import {createRoot} from 'react-dom/client';
++import {FontChoices} from './FontChoices';
++declare const jest:any,it:any,expect:any;
++(globalThis as any).IS_REACT_ACT_ENVIRONMENT=true;
++jest.mock('@flowstack-ui/brick',()=>({ToggleGroup:{Root:({children}:any)=><div>{children}</div>,Item:({children,value,...p}:any)=><button {...p}>{children}</button>}}));
++jest.mock('../primitives/Controls',()=>({Input:(p:any)=><input {...p}/>,Button:({children,...p}:any)=><button {...p}>{children}</button>}));
++it('lists only available fonts, keeps the chosen value and offers font management',async()=>{
++ const el=document.createElement('div'),root=createRoot(el),manage=jest.fn();
++ await act(async()=>root.render(<FontChoices value="real-font" options={[{value:'Built-in font',label:'系统字体'},{value:'real-font',label:'已安装字体'}]} onChange={()=>{}} onManage={manage}/>));
++ expect(el.textContent).toContain('已安装字体');expect(el.textContent).not.toContain('仓耳');
++ await act(async()=>el.querySelector('button[aria-label="导入或管理字体"]')!.dispatchEvent(new MouseEvent('click',{bubbles:true})));
++ expect(manage).toHaveBeenCalledTimes(1);await act(async()=>root.unmount());
++});
+diff --git a/src/reader-ui/reader/FontChoices.tsx b/src/reader-ui/reader/FontChoices.tsx
+new file mode 100644
+index 0000000..a323c21
+--- /dev/null
++++ b/src/reader-ui/reader/FontChoices.tsx
+@@ -0,0 +1,13 @@
++import React from 'react';
++import { ToggleGroup } from '@flowstack-ui/brick';
++import { Button, Input } from '../primitives/Controls';
++import css from './AppearancePanel.module.css';
++export function FontChoices({value,options,onChange,onManage}:{value:string;options:{value:string;label:string}[];onChange:(value:string)=>void;onManage:()=>void}) {
++ const [query,setQuery]=React.useState('');
++ const visible=options.filter(item=>item.label.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()));
++ return <section className={css.fields} aria-label="字体选择"><div className={css.numericHeading}><h3>字体</h3><Button size="sm" variant="ghost" aria-label="导入或管理字体" onClick={onManage}>管理字体</Button></div>
++  <Input type="search" aria-label="搜索可用字体" placeholder="搜索可用字体" value={query} onChange={event=>setQuery(event.target.value)}/>
++  <ToggleGroup.Root type="single" variant="outline" value={value} onValueChange={next=>{if(next)onChange(next);}} className={css.fontGrid} aria-label="正文字体">{visible.map(font=><ToggleGroup.Item value={font.value} key={font.value} style={font.value==='Built-in font'?undefined:{fontFamily:font.value}}>{font.label}</ToggleGroup.Item>)}</ToggleGroup.Root>
++  {!visible.length && <p>没有匹配的可用字体。</p>}
++ </section>;
++}
+diff --git a/src/reader-ui/reader/PaperThemeSettings.test.tsx b/src/reader-ui/reader/PaperThemeSettings.test.tsx
+index 9d0bf68..a0af622 100644
+--- a/src/reader-ui/reader/PaperThemeSettings.test.tsx
++++ b/src/reader-ui/reader/PaperThemeSettings.test.tsx
+@@ -1,90 +1,13 @@
+ import React, { act } from 'react';
+ import { createRoot } from 'react-dom/client';
+ import { PaperThemeSettings } from './PaperThemeSettings';
+-declare const it: any, expect: any, jest: any;
+-(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
+-let mockMode = 'dark';
+-const mockConfig: any = {
+-    readerCenterContentThemeMode: 'manual',
+-    backgroundColor: '#fff',
+-    textColor: '#111'
+-  },
+-  mockWrite = jest.fn((key: string, value: string) => {
+-    mockConfig[key] = value;
+-  });
+-jest.mock('../theme/AppearanceProvider', () => ({
+-  useAppearance: () => ({
+-    mode: mockMode
+-  })
+-}));
+-jest.mock('../../assets/lib/kookit-extra-browser.min', () => ({
+-  ConfigService: {
+-    getReaderConfig: (key: string) => mockConfig[key] || '',
+-    setReaderConfig: (...args: any[]) => mockWrite(...args),
+-    getAllListConfig: () => []
+-  },
+-  KookitConfig: {
+-    PresetThemeList: [{
+-      key: 'light',
+-      title: '白天',
+-      backgroundColor: '#fff',
+-      textColor: '#111'
+-    }, {
+-      key: 'night',
+-      title: '黑夜',
+-      backgroundColor: '#222',
+-      textColor: '#eee'
+-    }]
+-  }
+-}));
+-jest.mock('../../utils/reader/readerCenterThemeFollow', () => ({
+-  readReaderContentThemeMode: () => mockConfig.readerCenterContentThemeMode
+-}));
+-jest.mock('../../utils/common', () => ({
+-  normalizePickerColor: (value: string) => value
+-}));
+-jest.mock('../primitives/Controls', () => ({
+-  Button: ({
+-    children,
+-    variant,
+-    ...props
+-  }: any) => <button {...props}>{children}</button>,
+-  Message: ({
+-    children
+-  }: any) => <p>{children}</p>
+-}));
+-it('changes manual paper only on explicit selection; follow responds to app mode, not host mode', async () => {
+-  mockWrite.mockImplementation((key: string, value: string) => {
+-    mockConfig[key] = value;
+-  });
+-  const el = document.createElement('div');
+-  document.body.append(el);
+-  const root = createRoot(el),
+-    render = jest.fn(),
+-    props: any = {
+-      section: 'presets',
+-      t: (v: string) => v,
+-      renderBookFunc: render,
+-      handleBackgroundColor: jest.fn()
+-    };
+-  await act(async () => root.render(<PaperThemeSettings {...props} />));
+-  expect(mockWrite).not.toHaveBeenCalled();
+-  mockMode = 'light';
+-  await act(async () => root.render(<PaperThemeSettings {...props} revision={1} />));
+-  expect(mockWrite).not.toHaveBeenCalled();
+-  await act(async () => Array.from(el.querySelectorAll('button')).find(button => button.textContent === '跟随 Reader OS 主题')!.click());
+-  expect(mockConfig.readerCenterContentThemeMode).toBe('follow');
+-  mockMode = 'dark';
+-  await act(async () => root.render(<PaperThemeSettings {...props} revision={2} />));
+-  expect(mockConfig.backgroundColor).toBe('#222');
+-  await act(async () => Array.from(el.querySelectorAll('button')).find(button => button.textContent?.endsWith('白天'))!.click());
+-  expect(mockConfig.readerCenterContentThemeMode).toBe('manual');
+-  const count = mockWrite.mock.calls.length;
+-  mockMode = 'light';
+-  await act(async () => root.render(<PaperThemeSettings {...props} revision={3} />));
+-  expect(mockWrite).toHaveBeenCalledTimes(count);
+-  expect(mockConfig.backgroundColor).toBe('#fff');
+-  expect(mockWrite.mock.calls.some(([key]: string[]) => key === 'appSkin')).toBe(false);
+-  await act(async () => root.unmount());
+-  el.remove();
++declare const it:any,expect:any,jest:any;
++(globalThis as any).IS_REACT_ACT_ENVIRONMENT=true;
++jest.mock('../settings/AppAppearanceControl',()=>({AppAppearanceControl:()=> <div>Light Dark</div>}));
++it('offers only application Light/Dark without legacy paper palettes or custom color controls',async()=>{
++ const el=document.createElement('div'),root=createRoot(el);
++ await act(async()=>root.render(<PaperThemeSettings {...({section:'presets'} as any)}/>));
++ expect(el.textContent).toContain('Light');expect(el.textContent).toContain('Dark');
++ expect(el.textContent).not.toMatch(/羊皮|护眼|更多纸张|自定义|跟随 Reader/);
++ await act(async()=>root.unmount());
+ });
+diff --git a/src/reader-ui/reader/PaperThemeSettings.tsx b/src/reader-ui/reader/PaperThemeSettings.tsx
+index 86b698d..460e6bb 100644
+--- a/src/reader-ui/reader/PaperThemeSettings.tsx
++++ b/src/reader-ui/reader/PaperThemeSettings.tsx
+@@ -1,104 +1,7 @@
+ import React from 'react';
+-import { ColorPicker } from '@flowstack-ui/brick';
+-import { ConfigService, KookitConfig } from '../../assets/lib/kookit-extra-browser.min';
+-import { backgroundList, textList } from '../../constants/themeList';
+ import type { ThemeListProps } from '../../components/readerSettings/themeList/interface';
+-import { readReaderContentThemeMode } from '../../utils/reader/readerCenterThemeFollow';
+-import { normalizePickerColor } from '../../utils/common';
+-import { applyPaperTheme } from '../adapters/paperThemeCommands';
+-import { useAppearance } from '../theme/AppearanceProvider';
+-import { Button, Message } from '../primitives/Controls';
+-import css from './AppearancePanel.module.css';
+-function CustomPaperColor({
+-  label,
+-  value,
+-  onApply
+-}: {
+-  label: string;
+-  value: string;
+-  onApply: (value: string) => void;
+-}) {
+-  const [draft, setDraft] = React.useState(value);
+-  React.useEffect(() => {
+-    setDraft(value);
+-  }, [value]);
+-  return <details className={css.customColor}><summary>{`自定义${label}`}</summary><ColorPicker.Root inline value={draft} size="md" onValueChange={details => setDraft(details.value.toString('rgba'))}><ColorPicker.Label>{label}</ColorPicker.Label><ColorPicker.Control layout="integrated"><ColorPicker.ValueSwatch /><ColorPicker.Input aria-label={`${label}颜色值`} /></ColorPicker.Control><ColorPicker.Content><ColorPicker.Area><ColorPicker.AreaBackground /><ColorPicker.AreaThumb /></ColorPicker.Area><ColorPicker.ChannelSlider channel="hue"><ColorPicker.ChannelSliderLabel>色相</ColorPicker.ChannelSliderLabel><ColorPicker.ChannelSliderTrack /><ColorPicker.ChannelSliderThumb /></ColorPicker.ChannelSlider><ColorPicker.ChannelSlider channel="alpha"><ColorPicker.ChannelSliderLabel>透明度</ColorPicker.ChannelSliderLabel><ColorPicker.TransparencyGrid /><ColorPicker.ChannelSliderTrack /><ColorPicker.ChannelSliderThumb /></ColorPicker.ChannelSlider></ColorPicker.Content></ColorPicker.Root><Button onClick={() => onApply(draft)}>应用{label}</Button></details>;
+-}
++import { AppAppearanceControl } from '../settings/AppAppearanceControl';
++/** Compatibility entry: paper now always follows the independent application appearance. */
+ export function PaperThemeSettings(props: ThemeListProps) {
+-  const appearance = useAppearance(),
+-    [, refresh] = React.useReducer(n => n + 1, 0),
+-    [error, setError] = React.useState('');
+-  const latest = React.useRef(props);
+-  latest.current = props;
+-  const mode = readReaderContentThemeMode();
+-  const background = ConfigService.getReaderConfig('backgroundColor') || 'rgba(255,255,255,1)',
+-    foreground = ConfigService.getReaderConfig('textColor') || 'rgba(0,0,0,1)';
+-  const update = (colors: {
+-    backgroundColor?: string;
+-    textColor?: string;
+-  }, nextMode: 'manual' | 'follow' = 'manual') => {
+-    setError('');
+-    try {
+-      applyPaperTheme(ConfigService, colors, nextMode);
+-      if (colors.backgroundColor !== undefined) latest.current.handleBackgroundColor(colors.backgroundColor);
+-      latest.current.renderBookFunc();
+-      refresh();
+-      latest.current.onThemeChange?.();
+-      return true;
+-    } catch (reason) {
+-      setError(reason instanceof Error ? reason.message : '纸张设置保存失败，请重试');
+-      return false;
+-    }
+-  };
+-  React.useEffect(() => {
+-    if (props.section === 'colors' || mode !== 'follow') return;
+-    const preset = KookitConfig.PresetThemeList.find(item => item.key === (appearance.mode === 'dark' ? 'night' : 'light'));
+-    if (!preset) return;
+-    if (ConfigService.getReaderConfig('backgroundColor') !== preset.backgroundColor || ConfigService.getReaderConfig('textColor') !== preset.textColor) update({
+-      backgroundColor: preset.backgroundColor,
+-      textColor: preset.textColor
+-    }, 'follow');
+-    // Only the preset owner follows the explicit app choice. Manual paper never changes here.
+-  }, [appearance.mode, props.section, mode]);
+-  const renderPreset = (preset: any) => <Button key={preset.key} className={css.preset} aria-pressed={mode === 'manual' && background === preset.backgroundColor && foreground === preset.textColor} onClick={() => update({
+-    backgroundColor: preset.backgroundColor,
+-    textColor: preset.textColor
+-  })}><span className={css.paperSample} style={{
+-      background: preset.backgroundColor,
+-      color: preset.textColor
+-    }}>Aa</span>{props.t(preset.title)}</Button>;
+-  const renderColors = (kind: 'backgroundColor' | 'textColor', label: string, base: string[], current: string) => {
+-    const custom = ConfigService.getAllListConfig('themeColors') || [],
+-      colors = (Array.from(new Set([...base, ...custom])) as string[]);
+-    const apply = (value: string) => {
+-      if (!update({
+-        [kind]: value
+-      })) return;
+-      try {
+-        if (!custom.includes(value) && !base.includes(value)) ConfigService.setListConfig(value, 'themeColors');
+-      } catch {
+-        setError('颜色已应用，但保存到自定义色板失败。');
+-      }
+-    };
+-    return <section className={css.group}><h3>{label}</h3><div className={css.colors}>{colors.map((color, index) => <div className={css.colorChoice} key={color}><Button aria-label={`${label} ${index + 1}：${color}`} aria-pressed={current === color} onClick={() => update({
+-            [kind]: color
+-          })}><span className={css.swatch} style={{
+-              background: color
+-            }} />{current === color ? '✓' : index + 1}</Button>{custom.includes(color) && <Button variant="ghost" aria-label={`移除自定义颜色 ${color}`} onClick={() => {
+-            ConfigService.deleteListConfig(color, 'themeColors');
+-            if (current === color) update({
+-              [kind]: base[0]
+-            });else refresh();
+-          }}>移除</Button>}</div>)}</div><CustomPaperColor label={label} value={normalizePickerColor(current, kind === 'backgroundColor' ? '#ffffff' : '#000000')} onApply={apply} /><Button variant="ghost" onClick={() => update({
+-        [kind]: ''
+-      })}>清除{label}</Button></section>;
+-  };
+-  const common = ['light', 'yellow', 'green', 'night'];
+-  return <div className={css.fields}>{error && <Message error>{error}</Message>}{props.section !== 'colors' && <><Button aria-pressed={mode === 'follow'} onClick={() => {
+-        const preset = KookitConfig.PresetThemeList.find(item => item.key === (appearance.mode === 'dark' ? 'night' : 'light'));
+-        if (preset) update({
+-          backgroundColor: preset.backgroundColor,
+-          textColor: preset.textColor
+-        }, 'follow');
+-      }}>跟随 Reader OS 主题</Button><div className={css.presets}>{KookitConfig.PresetThemeList.filter(item => common.includes(item.key)).map(renderPreset)}</div><details><summary>更多纸张主题</summary><div className={css.presets}>{KookitConfig.PresetThemeList.filter(item => !common.includes(item.key)).map(renderPreset)}</div></details></>}{props.section !== 'presets' && <>{renderColors('backgroundColor', '纸张背景', backgroundList, background)}{renderColors('textColor', '正文文字', textList, foreground)}</>}</div>;
++  return props.section === 'colors' ? null : <AppAppearanceControl />;
+ }
+diff --git a/src/reader-ui/reader/ReaderChrome.module.css b/src/reader-ui/reader/ReaderChrome.module.css
+index bfb0080..866e793 100644
+--- a/src/reader-ui/reader/ReaderChrome.module.css
++++ b/src/reader-ui/reader/ReaderChrome.module.css
+@@ -5,17 +5,26 @@
+ .jump { display:grid; grid-template-columns:minmax(0,1fr) auto auto; align-items:end; gap:10px; }
+ .jump > span { padding-bottom:10px; }
+ .fullRow { grid-column:1/-1; }
+-.header { position:absolute; inset:0 0 auto; min-height:44px; padding:4px 16px; display:flex; align-items:center; gap:12px; z-index:40; background:var(--ui-canvas); color:var(--ui-text); border-bottom:1px solid var(--ui-border-subtle); box-sizing:border-box; }
++.header { position:absolute; inset:0 var(--reader-center-shell-margin,72px) auto; height:52px; display:flex; align-items:center; gap:10px; z-index:40; color:var(--ui-secondary); box-sizing:border-box; }
+ .bookTitle { flex:1; min-width:0; display:flex; align-items:baseline; gap:16px; }
+ .bookTitle strong,.bookTitle span { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+ .bookTitle strong { font-size:14px; font-weight:600; }
+-.bookTitle span { font-size:13px; color:var(--ui-secondary); }
++.bookTitle span { font-size:12px; color:var(--ui-secondary); }
+ .headerActions { display:flex; gap:4px; flex-shrink:0; }
+-.toolbarDock { position:absolute; bottom:8px; left:50%; transform:translateX(-50%); max-width:calc(100% - 24px); z-index:46; border:1px solid var(--ui-border-subtle); border-radius:14px; background:var(--ui-raised); color:var(--ui-text); box-shadow:var(--ui-shadow); }
+-.toolbarDock[hidden] { display:none; }
+-.toolbar { max-width:100%; overflow-x:auto; overscroll-behavior:contain; scrollbar-width:thin; white-space:nowrap; }
++.toolbarDock { position:absolute; top:50%; right:var(--reader-center-toolbar-right,12px); transform:translateY(-50%); z-index:46; color:var(--ui-secondary); }
++.toolbar.toolbar { display:flex; flex-direction:column; gap:16px; padding:0; border:0; background:transparent; overflow:visible; }
++/* Public Toolbar button hooks: this application uses circular command surfaces. */
++.toolbar :global(.brick-toolbar__button) { width:48px; height:48px; min-height:48px; padding:0; border-radius:50%; background:var(--reader-control-bg,var(--ui-base)); color:var(--ui-secondary); border:0; }
++.toolbar :global(.brick-toolbar__button:hover),.toolbar :global(.brick-toolbar__button[aria-expanded=true]) { color:var(--ui-accent-text); background:var(--ui-accent-soft); }
++.toolbar svg { width:22px; height:22px; }
++.pageNavigation { position:absolute; inset: auto calc(var(--reader-center-shell-margin,72px) + 36px) calc(var(--reader-center-shell-bottom,40px) + 22px); display:flex; align-items:center; justify-content:space-between; z-index:12; pointer-events:none; }
++.pageNavigation[hidden] { display:none; }
++.pageNavigation > * { pointer-events:auto; }
++.previousPage,.nextPage { opacity:.8; }
++.pageProgress { color:var(--ui-muted); font-size:12px; }
+ .navigationError { position:absolute; z-index:55; bottom:80px; left:50%; transform:translateX(-50%); width:min(360px,calc(100% - 32px)); box-sizing:border-box; padding:16px; border-radius:12px; background:var(--ui-overlay); color:var(--ui-text); border:1px solid var(--ui-danger); }
+-@media(max-width:759px) { .header{padding:2px 8px;gap:4px;} .bookTitle{display:block;} .bookTitle strong{display:block;} .bookTitle span{display:none;} .toolbarDock{bottom:8px;} }
++@media(max-width:759px) { .header{inset-inline:12px;height:44px;gap:4px;} .bookTitle{display:block;} .bookTitle strong{display:block;} .bookTitle span{display:none;} .toolbar{gap:10px;} .toolbar :global(.brick-toolbar__button){width:40px;height:40px;min-height:40px;} .pageNavigation{inset-inline:calc(var(--reader-center-shell-margin,12px) + 10px);} }
++@media(max-height:560px) { .toolbar.toolbar{gap:6px;} .toolbar :global(.brick-toolbar__button){width:36px;height:36px;min-height:36px;} }
+ .bookmarkControl { position:relative; display:flex; }
+ .bookmarkError { position:absolute; top:calc(100% + 8px); right:0; width:240px; padding:12px; border:1px solid var(--ui-danger); border-radius:8px; background:var(--ui-overlay); box-shadow:var(--ui-shadow); }
+ .statistics { display:grid; grid-template-columns:1fr 1fr; gap:16px; padding:16px 0; margin:0; }
+diff --git a/src/reader-ui/reader/ReaderChrome.test.tsx b/src/reader-ui/reader/ReaderChrome.test.tsx
+index 36a08ab..0e8a357 100644
+--- a/src/reader-ui/reader/ReaderChrome.test.tsx
++++ b/src/reader-ui/reader/ReaderChrome.test.tsx
+@@ -42,7 +42,8 @@ it('delegates panel actions, reports navigation failure and switches only app ap
+     select = jest.fn(),
+     next = jest.fn().mockRejectedValueOnce(new Error('无法翻页'));
+   await act(async () => root.render(<ReaderChrome title="测试书" chapter="第一章" percentage={20} active="contents" onSelect={select} onBack={() => {}} onPrevious={async () => {}} onNext={next} onProgress={() => {}} />));
+-  expect(el.querySelector('[aria-label="阅读工具栏"]')).not.toBeNull();
++  expect(el.querySelector('[aria-label="阅读工具栏"]')?.getAttribute('orientation')).toBe('vertical');
++  expect(el.querySelector('[aria-label="阅读工具栏"]')?.querySelector('[aria-label="下一页"]')).toBeNull();
+   const button = (name: string) => Array.from(el.querySelectorAll('button')).find(b => b.getAttribute('aria-label') === name)!;
+   await act(async () => Simulate.click(button('下一页')));
+   expect(el.textContent).toContain('无法翻页');
+diff --git a/src/reader-ui/reader/ReaderChrome.tsx b/src/reader-ui/reader/ReaderChrome.tsx
+index faa8585..19ccfe9 100644
+--- a/src/reader-ui/reader/ReaderChrome.tsx
++++ b/src/reader-ui/reader/ReaderChrome.tsx
+@@ -5,35 +5,25 @@ import { ReaderIcon } from '../primitives/ReaderIcon';
+ import { useAppearance } from '../theme/AppearanceProvider';
+ import css from './ReaderChrome.module.css';
+ export type ReadingPanel = 'contents' | 'ai' | 'notes' | 'speech' | 'appearance' | 'more';
+-const actions: {
+-  id: ReadingPanel;
+-  label: string;
+-  icon: string;
+-}[] = [{
+-  id: 'contents',
+-  label: '目录',
+-  icon: 'list'
+-}, {
+-  id: 'notes',
+-  label: '笔记',
+-  icon: 'knowledge'
+-}, {
+-  id: 'ai',
+-  label: 'AI 问书',
+-  icon: 'spark'
+-}, {
+-  id: 'speech',
+-  label: '朗读',
+-  icon: 'headphones'
+-}, {
+-  id: 'appearance',
+-  label: '外观',
+-  icon: 'type'
+-}, {
+-  id: 'more',
+-  label: '更多',
+-  icon: 'more'
+-}];
++const actions: {id: ReadingPanel; label: string; icon: string}[] = [
++  {id:'contents',label:'目录',icon:'list'},
++  {id:'ai',label:'AI 问书',icon:'spark'},
++  {id:'notes',label:'笔记',icon:'knowledge'},
++  {id:'speech',label:'朗读',icon:'headphones'},
++  {id:'appearance',label:'字体与排版',icon:'type'},
++];
++export interface ReaderRailProps {
++  active: ReadingPanel | null;
++  onSelect: (panel: ReadingPanel, trigger: HTMLButtonElement) => void;
++  speechStatus?: string;
++}
++export function ReaderToolRail({active,onSelect,speechStatus='未开始'}:ReaderRailProps) {
++  const {mode,setMode}=useAppearance();
++  return <div className={css.toolbarDock}><Toolbar.Root orientation="vertical" variant="plain" ariaLabel="阅读工具栏" className={css.toolbar}>
++    {actions.map(action=><Toolbar.Button key={action.id} title={action.id==='speech'?`朗读 · ${speechStatus}`:action.label} aria-label={action.label} aria-expanded={active===action.id} onClick={event=>onSelect(action.id,event.currentTarget as HTMLButtonElement)}><ReaderIcon name={action.icon}/></Toolbar.Button>)}
++    <Toolbar.Button title={mode==='dark'?'切换到浅色模式':'切换到深色模式'} aria-label={mode==='dark'?'切换到浅色模式':'切换到深色模式'} onClick={()=>setMode(mode==='dark'?'light':'dark')}><ReaderIcon name={mode==='dark'?'sun':'moon'}/></Toolbar.Button>
++  </Toolbar.Root></div>;
++}
+ export function ReaderChrome({
+   title,
+   chapter,
+@@ -47,7 +37,8 @@ export function ReaderChrome({
+   onNext,
+   onProgress,
+   progressOpen = false,
+-  speechStatus = "未开始"
++  speechStatus = "未开始",
++  railHidden = false
+ }: {
+   title: string;
+   chapter: string;
+@@ -62,12 +53,9 @@ export function ReaderChrome({
+   onProgress: (trigger: HTMLButtonElement) => void;
+   progressOpen?: boolean;
+   speechStatus?: string;
++  railHidden?: boolean;
+ }) {
+-  const {
+-      mode,
+-      setMode
+-    } = useAppearance(),
+-    [busy, setBusy] = React.useState(false),
++  const [busy, setBusy] = React.useState(false),
+     [error, setError] = React.useState('');
+   const inFlight = React.useRef(false),
+     mounted = React.useRef(true);
+@@ -92,9 +80,16 @@ export function ReaderChrome({
+     }
+   };
+   const percent = Math.max(0, Math.min(100, Math.round(percentage * 100))) || 0;
+-  return <><header className={css.header}><Button variant="ghost" aria-label="回到书库" disabled={blocked} onClick={onBack}><ReaderIcon name="library" /></Button><div className={css.bookTitle}><strong title={title}>{title}</strong>{chapter && <span aria-label="当前章节" title={chapter}>{chapter}</span>}</div><div className={css.headerActions}>{bookmark}<Button variant="ghost" aria-label={mode === 'dark' ? '切换到浅色模式' : '切换到深色模式'} disabled={blocked} onClick={() => setMode(mode === 'dark' ? 'light' : 'dark')}><ReaderIcon name={mode === 'dark' ? 'sun' : 'moon'} /></Button></div></header><div className={css.toolbarDock} hidden={blocked}><Toolbar.Root ariaLabel="阅读工具栏" className={css.toolbar}><Toolbar.Button aria-label="上一页" disabled={busy} onClick={() => {
+-          void turn(onPrevious);
+-        }}><ReaderIcon name="previous" /></Toolbar.Button><Toolbar.Button aria-label={`阅读进度 ${percent}%`} aria-expanded={progressOpen} onClick={event => onProgress((event.currentTarget as HTMLButtonElement))}>{percent}%</Toolbar.Button><Toolbar.Button aria-label="下一页" disabled={busy} onClick={() => {
+-          void turn(onNext);
+-        }}><ReaderIcon name="next" /></Toolbar.Button><Toolbar.Separator />{actions.map(action => <Toolbar.Button key={action.id} title={action.id === 'speech' ? `朗读 · ${speechStatus}` : action.label} aria-label={action.label} aria-expanded={active === action.id} onClick={event => onSelect(action.id, (event.currentTarget as HTMLButtonElement))}><ReaderIcon name={action.icon} /><span>{action.label}</span></Toolbar.Button>)}</Toolbar.Root></div>{error && <div className={css.navigationError}><Message error>{error}</Message><Button onClick={() => setError('')}>关闭提示</Button></div>}</>;
++  return <><header className={css.header}>
++    <Button variant="ghost" aria-label="回到书库" disabled={blocked} onClick={onBack}><ReaderIcon name="library" /></Button>
++    <div className={css.bookTitle}><strong title={title}>{title}</strong>{chapter && <span aria-label="当前章节" title={chapter}>{chapter}</span>}</div>
++    <div className={css.headerActions}>{bookmark}<Button variant="ghost" aria-label="更多" disabled={blocked} onClick={event=>onSelect('more',event.currentTarget as HTMLButtonElement)}><ReaderIcon name="more"/></Button></div>
++  </header>
++  {!blocked && <div hidden={railHidden}><ReaderToolRail active={active} onSelect={onSelect} speechStatus={speechStatus}/></div>}
++  <nav className={css.pageNavigation} hidden={blocked} aria-label="翻页与进度">
++    <Button className={css.previousPage} shape="pill" size="sm" tone="neutral" aria-label="上一页" disabled={busy} onClick={()=>{void turn(onPrevious);}}><ReaderIcon name="previous"/>上一页</Button>
++    <Button className={css.pageProgress} variant="ghost" size="sm" aria-label={`阅读进度 ${percent}%`} aria-expanded={progressOpen} onClick={event=>onProgress(event.currentTarget as HTMLButtonElement)}>{percent}%</Button>
++    <Button className={css.nextPage} shape="pill" size="sm" tone="neutral" aria-label="下一页" disabled={busy} onClick={()=>{void turn(onNext);}}>下一页<ReaderIcon name="next"/></Button>
++  </nav>
++  {error && <div className={css.navigationError}><Message error>{error}</Message><Button onClick={() => setError('')}>关闭提示</Button></div>}</>;
+ }
+diff --git a/src/reader-ui/reader/ReaderPanel.module.css b/src/reader-ui/reader/ReaderPanel.module.css
+new file mode 100644
+index 0000000..a8e6b00
+--- /dev/null
++++ b/src/reader-ui/reader/ReaderPanel.module.css
+@@ -0,0 +1,10 @@
++/* Application-owned geometry aligns the public Drawer surface to the reading page. */
++.panel.panel { inset-block:var(--reader-center-shell-top,64px) var(--reader-center-shell-bottom,40px); inset-inline:auto var(--reader-center-shell-margin,72px); block-size:auto; inline-size:min(440px,calc(100vw - 2 * var(--reader-center-shell-margin,72px))); border:0; border-radius:18px; background:var(--ui-base); box-shadow:-12px 0 48px rgba(0,0,0,.08); }
++.panel[data-reader-panel=wide] { inline-size:min(560px,calc(100vw - 2 * var(--reader-center-shell-margin,72px))); }
++.header.header { display:flex; align-items:center; justify-content:space-between; gap:16px; padding:20px 24px 16px; }
++.header h2 { font-size:18px; margin:0; }
++.body.body { min-height:0; padding:0 24px 24px; overscroll-behavior:contain; }
++.rail.rail { background:transparent; position:fixed; inset:0; z-index:calc(var(--brick-layer-overlay) + 2); pointer-events:none; }
++.rail > * { pointer-events:auto; }
++.scrim.scrim { background:rgba(20,24,30,.14); }
++@media(max-width:759px) { .panel.panel { border-radius:14px; } .header.header{padding:16px;} .body.body{padding:0 16px 16px;} }
+diff --git a/src/reader-ui/reader/ReaderPanel.tsx b/src/reader-ui/reader/ReaderPanel.tsx
+new file mode 100644
+index 0000000..a273162
+--- /dev/null
++++ b/src/reader-ui/reader/ReaderPanel.tsx
+@@ -0,0 +1,25 @@
++import React from 'react';
++import { Drawer } from '@flowstack-ui/brick';
++import { useAppearance } from '../theme/AppearanceProvider';
++import { OverlayProvider, useOverlayContainer } from '../overlays/OverlayProvider';
++import { isTaskNavigationKey } from '../overlays/taskKeyboard';
++import { Button } from '../primitives/Controls';
++import type { DialogProps } from '../overlays/Dialog';
++import tokens from '../theme/tokens.module.css';
++import surface from './ReaderSurface.module.css';
++import css from './ReaderPanel.module.css';
++/** Page-aligned presentation; Brick still owns modal focus, branches and dismissal. */
++export function ReaderPanel({label,onClose,children,triggerRef,rail,style,wide=false}:Omit<DialogProps,'open'> & {rail:React.ReactNode;style:React.CSSProperties;wide?:boolean}) {
++ const {mode}=useAppearance(),container=useOverlayContainer();
++ const scope=`${tokens.scope} ${surface.surface}`;
++ return <Drawer.Root open onOpenChange={(open,reason)=>{if(!open)onClose(reason==='escapeKeyDown'?'escape':reason==='backdropClick'?'outside':'action');}}>
++  <Drawer.Portal container={container}>
++   <Drawer.Overlay className={`${scope} ${css.scrim}`} data-reader-ui-theme={mode}/>
++   <Drawer.Content size={wide?'lg':'md'} finalFocus={triggerRef} className={`${scope} ${css.panel}`} style={style} data-reader-ui-theme={mode} data-reader-panel={wide?'wide':'standard'} onKeyDown={event=>{if(isTaskNavigationKey(event))event.stopPropagation();}}>
++    <Drawer.Header className={css.header}><Drawer.Title>{label}</Drawer.Title><Drawer.Close asChild><Button size="sm" variant="ghost" aria-label={`关闭${label}`}>关闭</Button></Drawer.Close></Drawer.Header>
++    <Drawer.Body className={css.body}><OverlayProvider>{children}</OverlayProvider></Drawer.Body>
++   </Drawer.Content>
++   <Drawer.Branch className={`${scope} ${css.rail}`} style={style} data-reader-ui-theme={mode} onKeyDown={event=>{if(isTaskNavigationKey(event))event.stopPropagation();}}>{rail}</Drawer.Branch>
++  </Drawer.Portal>
++ </Drawer.Root>;
++}
+diff --git a/src/reader-ui/reader/ReaderPaperThemeSync.tsx b/src/reader-ui/reader/ReaderPaperThemeSync.tsx
+index 4766f47..ccd7d18 100644
+--- a/src/reader-ui/reader/ReaderPaperThemeSync.tsx
++++ b/src/reader-ui/reader/ReaderPaperThemeSync.tsx
+@@ -5,7 +5,7 @@ import { syncFollowPaperTheme } from '../adapters/paperThemeCommands';
+ import { useAppearance } from '../theme/AppearanceProvider';
+ import { Button, Message } from '../primitives/Controls';
+ import css from './ReaderChrome.module.css';
+-/** Follows app appearance even while the preference panel is closed; manual paper is never rewritten. */
++/** Keeps paper in sync with independent app appearance and migrates legacy manual colors. */
+ export function ReaderPaperThemeSync(props: {
+   bookKey: string;
+   onBackground: (value: string) => void;
+diff --git a/src/reader-ui/reader/ReaderSurface.module.css b/src/reader-ui/reader/ReaderSurface.module.css
+new file mode 100644
+index 0000000..37dfce0
+--- /dev/null
++++ b/src/reader-ui/reader/ReaderSurface.module.css
+@@ -0,0 +1,15 @@
++/* Reader-only neutral palette, independent of host and library accent choices. */
++.surface[data-reader-ui-theme] {
++ --ui-canvas:#f5f5f7; --ui-base:#fff; --ui-subtle:#f5f5f7; --ui-overlay:#fff; --ui-raised:#fff;
++ --ui-text:#252a32; --ui-secondary:#7b8491; --ui-muted:#9299a3;
++ --ui-border:#d9dde3; --ui-border-subtle:#eceef2; --ui-accent:#3488fa; --ui-accent-text:#287ae7;
++ --ui-accent-soft:#edf5ff; --ui-accent-soft-hover:#e2efff; --reader-control-bg:#fff;
++ background:var(--ui-canvas); color:var(--ui-text);
++}
++.surface[data-reader-ui-theme=dark] {
++ --ui-canvas:#262629; --ui-base:#1e1e20; --ui-subtle:#28282c; --ui-overlay:#242427; --ui-raised:#303034;
++ --ui-text:#c6c7cb; --ui-secondary:#94959c; --ui-muted:#82838a;
++ --ui-border:#45464c; --ui-border-subtle:#34353a; --ui-accent:#619dff; --ui-accent-text:#78adff;
++ --ui-accent-soft:#29364c; --ui-accent-soft-hover:#344563; --reader-control-bg:#1e1e20;
++}
++.surface :global(.previous-chapter-single-container),.surface :global(.reader-center-next-page-control){display:none;}
+diff --git a/src/reader-ui/settings/AppAppearanceControl.tsx b/src/reader-ui/settings/AppAppearanceControl.tsx
+index 6248f51..53b59ac 100644
+--- a/src/reader-ui/settings/AppAppearanceControl.tsx
++++ b/src/reader-ui/settings/AppAppearanceControl.tsx
+@@ -6,7 +6,7 @@ export function AppAppearanceControl() {
+     mode,
+     setMode
+   } = useAppearance();
+-  return <ToggleGroup.Root type="single" attached value={mode} onValueChange={value => {
++  return <ToggleGroup.Root type="single" attached variant="solid" shape="pill" value={mode} onValueChange={value => {
+     if (value === 'light' || value === 'dark') setMode(value);
+   }} aria-label="Reader OS 主题"><ToggleGroup.Item value="light">Light</ToggleGroup.Item><ToggleGroup.Item value="dark">Dark</ToggleGroup.Item></ToggleGroup.Root>;
+ }
+-- 
+2.50.1 (Apple Git-155)
+

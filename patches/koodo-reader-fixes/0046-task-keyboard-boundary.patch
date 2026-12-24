@@ -1,0 +1,73 @@
+From 50c5b0b1ebe685f652715297fcb14e2f7e2ad37c Mon Sep 17 00:00:00 2001
+From: lucas275027 <lucas.yelei@icloud.com>
+Date: Sat, 17 Oct 2026 00:09:45 +0800
+Subject: [PATCH] Keep task navigation keys inside reader overlays
+
+---
+ src/reader-ui/overlays/Dialog.tsx           | 3 ++-
+ src/reader-ui/overlays/Drawer.tsx           | 3 ++-
+ src/reader-ui/overlays/taskKeyboard.test.ts | 6 ++++++
+ src/reader-ui/overlays/taskKeyboard.ts      | 4 ++++
+ 4 files changed, 14 insertions(+), 2 deletions(-)
+ create mode 100644 src/reader-ui/overlays/taskKeyboard.test.ts
+ create mode 100644 src/reader-ui/overlays/taskKeyboard.ts
+
+diff --git a/src/reader-ui/overlays/Dialog.tsx b/src/reader-ui/overlays/Dialog.tsx
+index 58659f8..1ef795f 100644
+--- a/src/reader-ui/overlays/Dialog.tsx
++++ b/src/reader-ui/overlays/Dialog.tsx
+@@ -1,4 +1,5 @@
+ import React from 'react';
++import {isTaskNavigationKey} from './taskKeyboard';
+ import { Dialog as BrickDialog } from '@flowstack-ui/brick';
+ import { Button } from '../primitives/Controls';
+ import { OverlayProvider, useOverlayContainer, useTaskOrigin } from './OverlayProvider';
+@@ -38,5 +39,5 @@ export function Dialog({
+   } = useAppearance();
+   return <BrickDialog.Root open={open} onOpenChange={(next, reason) => {
+     if (!next) onClose(reason === 'escapeKeyDown' ? 'escape' : reason === 'backdropClick' ? 'outside' : 'action');
+-  }}><BrickDialog.Portal container={container}><BrickDialog.Overlay className={tokens.scope} data-ui-mode={mode} /><BrickDialog.Content size="lg" className={tokens.scope} data-ui-mode={mode} data-reader-ui-dialog="" aria-describedby={undefined} finalFocus={triggerRef || returnFocus} initialFocus={initialFocus}><BrickDialog.Header><div className={css.heading}><div className={css.headingText}><BrickDialog.Title>{label}</BrickDialog.Title>{description && <BrickDialog.Description>{description}</BrickDialog.Description>}</div><BrickDialog.Close asChild><Button aria-label={'关闭' + label} variant="ghost">关闭</Button></BrickDialog.Close></div></BrickDialog.Header><BrickDialog.Body><OverlayProvider>{children}</OverlayProvider></BrickDialog.Body>{footer && <BrickDialog.Footer>{footer}</BrickDialog.Footer>}</BrickDialog.Content></BrickDialog.Portal></BrickDialog.Root>;
++  }}><BrickDialog.Portal container={container}><BrickDialog.Overlay className={tokens.scope} data-ui-mode={mode} /><BrickDialog.Content onKeyDown={event=>{if(isTaskNavigationKey(event))event.stopPropagation();}} size="lg" className={tokens.scope} data-ui-mode={mode} data-reader-ui-dialog="" aria-describedby={undefined} finalFocus={triggerRef || returnFocus} initialFocus={initialFocus}><BrickDialog.Header><div className={css.heading}><div className={css.headingText}><BrickDialog.Title>{label}</BrickDialog.Title>{description && <BrickDialog.Description>{description}</BrickDialog.Description>}</div><BrickDialog.Close asChild><Button aria-label={'关闭' + label} variant="ghost">关闭</Button></BrickDialog.Close></div></BrickDialog.Header><BrickDialog.Body><OverlayProvider>{children}</OverlayProvider></BrickDialog.Body>{footer && <BrickDialog.Footer>{footer}</BrickDialog.Footer>}</BrickDialog.Content></BrickDialog.Portal></BrickDialog.Root>;
+ }
+diff --git a/src/reader-ui/overlays/Drawer.tsx b/src/reader-ui/overlays/Drawer.tsx
+index 564cca4..1e0fe36 100644
+--- a/src/reader-ui/overlays/Drawer.tsx
++++ b/src/reader-ui/overlays/Drawer.tsx
+@@ -1,4 +1,5 @@
+ import React from 'react';
++import {isTaskNavigationKey} from './taskKeyboard';
+ import { Drawer as BrickDrawer } from '@flowstack-ui/brick';
+ import { Button } from '../primitives/Controls';
+ import { useAppearance } from '../theme/AppearanceProvider';
+@@ -22,5 +23,5 @@ export function Drawer({
+   const container = useOverlayContainer();
+   return <BrickDrawer.Root open={open} onOpenChange={(value, reason) => {
+     if (!value) onClose(reason === 'escapeKeyDown' ? 'escape' : reason === 'backdropClick' ? 'outside' : 'action');
+-  }}><BrickDrawer.Portal container={container}><BrickDrawer.Overlay className={tokens.scope} data-ui-mode={mode} /><BrickDrawer.Content size="lg" finalFocus={triggerRef} initialFocus={initialFocus} className={tokens.scope} data-ui-mode={mode} aria-describedby={undefined}><BrickDrawer.Header><div className={css.heading}><div className={css.headingText}><BrickDrawer.Title>{label}</BrickDrawer.Title>{description && <BrickDrawer.Description>{description}</BrickDrawer.Description>}</div><BrickDrawer.Close asChild><Button variant="ghost" aria-label={'关闭' + label}>关闭</Button></BrickDrawer.Close></div></BrickDrawer.Header><BrickDrawer.Body><OverlayProvider>{children}</OverlayProvider></BrickDrawer.Body>{footer && <BrickDrawer.Footer>{footer}</BrickDrawer.Footer>}</BrickDrawer.Content></BrickDrawer.Portal></BrickDrawer.Root>;
++  }}><BrickDrawer.Portal container={container}><BrickDrawer.Overlay className={tokens.scope} data-ui-mode={mode} /><BrickDrawer.Content onKeyDown={event=>{if(isTaskNavigationKey(event))event.stopPropagation();}} size="lg" finalFocus={triggerRef} initialFocus={initialFocus} className={tokens.scope} data-ui-mode={mode} aria-describedby={undefined}><BrickDrawer.Header><div className={css.heading}><div className={css.headingText}><BrickDrawer.Title>{label}</BrickDrawer.Title>{description && <BrickDrawer.Description>{description}</BrickDrawer.Description>}</div><BrickDrawer.Close asChild><Button variant="ghost" aria-label={'关闭' + label}>关闭</Button></BrickDrawer.Close></div></BrickDrawer.Header><BrickDrawer.Body><OverlayProvider>{children}</OverlayProvider></BrickDrawer.Body>{footer && <BrickDrawer.Footer>{footer}</BrickDrawer.Footer>}</BrickDrawer.Content></BrickDrawer.Portal></BrickDrawer.Root>;
+ }
+diff --git a/src/reader-ui/overlays/taskKeyboard.test.ts b/src/reader-ui/overlays/taskKeyboard.test.ts
+new file mode 100644
+index 0000000..c7f3bbe
+--- /dev/null
++++ b/src/reader-ui/overlays/taskKeyboard.test.ts
+@@ -0,0 +1,6 @@
++import {isTaskNavigationKey} from './taskKeyboard';
++declare const it:any,expect:any;
++it('keeps task keyboard navigation away from the reading engine without consuming Escape or shortcuts',()=>{
++ for(const key of ['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home','End','PageUp','PageDown',' ','Enter'])expect(isTaskNavigationKey({key})).toBe(true);
++ expect(isTaskNavigationKey({key:'Escape'})).toBe(false);expect(isTaskNavigationKey({key:'ArrowRight',ctrlKey:true})).toBe(false);expect(isTaskNavigationKey({key:'f',ctrlKey:true})).toBe(false);
++});
+diff --git a/src/reader-ui/overlays/taskKeyboard.ts b/src/reader-ui/overlays/taskKeyboard.ts
+new file mode 100644
+index 0000000..c2d6ac4
+--- /dev/null
++++ b/src/reader-ui/overlays/taskKeyboard.ts
+@@ -0,0 +1,4 @@
++/** Composite controls own these keys. Keep them from bubbling into document page-turn handlers. */
++export function isTaskNavigationKey(event:{key:string;ctrlKey?:boolean;altKey?:boolean;metaKey?:boolean}):boolean {
++ return !event.ctrlKey&&!event.altKey&&!event.metaKey&&['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home','End','PageUp','PageDown',' ','Enter'].includes(event.key);
++}
+-- 
+2.50.1 (Apple Git-155)
+

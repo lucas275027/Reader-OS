@@ -1,0 +1,170 @@
+From 8c40fe2fcf7d741e89205579e220319507c2313d Mon Sep 17 00:00:00 2001
+From: lucas275027 <lucas.yelei@icloud.com>
+Date: Sun, 18 Oct 2026 11:21:25 +0800
+Subject: [PATCH] Complete reader palette isolation and rail focus restoration
+
+---
+ src/pages/reader/component.test.tsx           | 2 +-
+ src/pages/reader/component.tsx                | 2 +-
+ src/pages/reader/readerChrome.js              | 2 +-
+ src/pages/reader/readerChrome.test.ts         | 2 +-
+ src/reader-ui/adapters/paperThemeCommands.ts  | 4 ++++
+ src/reader-ui/reader/ReaderChrome.tsx         | 4 ++--
+ src/reader-ui/reader/ReaderPanel.tsx          | 6 +++---
+ src/reader-ui/reader/ReaderPaperThemeSync.tsx | 6 +++---
+ src/reader-ui/reader/ReaderSurface.module.css | 2 ++
+ 9 files changed, 18 insertions(+), 12 deletions(-)
+
+diff --git a/src/pages/reader/component.test.tsx b/src/pages/reader/component.test.tsx
+index aec6aec..ceb5158 100644
+--- a/src/pages/reader/component.test.tsx
++++ b/src/pages/reader/component.test.tsx
+@@ -331,7 +331,7 @@ describe("Reader panel visibility", () => {
+     const rendered = reader.render() as any;
+     const style = rendered.props.style as Record<string, string>;
+ 
+-    expect(style["--reader-center-page-inline-inset"]).toBe("24px");
++    expect(style["--reader-center-page-inline-inset"]).toBe("80px");
+     expect(style["--reader-center-page-top-inset"]).toBe("56px");
+     expect(style["--reader-center-page-bottom-inset"]).toBe("68px");
+   });
+diff --git a/src/pages/reader/component.tsx b/src/pages/reader/component.tsx
+index 3e3c045..aad481a 100644
+--- a/src/pages/reader/component.tsx
++++ b/src/pages/reader/component.tsx
+@@ -609,7 +609,7 @@ class Reader extends React.Component<ReaderProps, ReaderState> {
+     item: "contents" | "ai" | "notes" | "speech" | "appearance" | "more",
+     trigger: HTMLButtonElement | null = null
+   ) => {
+-    if (trigger && !["contents","notes","appearance","ai"].includes(this.state.activeReadingMenuItem || "")) this.readerContextTrigger = trigger;
++    if (trigger) this.readerContextTrigger = document.querySelector<HTMLButtonElement>(`[data-reader-toolbar-primary] [data-reader-command="${item}"]`) || trigger;
+     if (
+       isBlockingReaderPopupOpen(this.props.isOpenMenu, this.props.menuMode)
+     ) {
+diff --git a/src/pages/reader/readerChrome.js b/src/pages/reader/readerChrome.js
+index 08c1e9d..38b53b7 100644
+--- a/src/pages/reader/readerChrome.js
++++ b/src/pages/reader/readerChrome.js
+@@ -135,7 +135,7 @@ export const getReaderShellMetrics = (viewportWidth, viewportHeight) => {
+     topMargin: Math.round(Math.min(72, Math.max(52, height * 0.0784))),
+     bottomMargin: Math.round(Math.min(56, Math.max(40, height * 0.061))),
+     toolbarRight: Math.max(12, inlineMargin - 80),
+-    pageInlineInset: 24,
++    pageInlineInset: 80,
+     pageTopInset: 56,
+     pageBottomInset: 68,
+   };
+diff --git a/src/pages/reader/readerChrome.test.ts b/src/pages/reader/readerChrome.test.ts
+index 6fb1310..e9f1ac4 100644
+--- a/src/pages/reader/readerChrome.test.ts
++++ b/src/pages/reader/readerChrome.test.ts
+@@ -81,7 +81,7 @@ describe("reader chrome priority", () => {
+       topMargin: 72,
+       bottomMargin: 56,
+       toolbarRight: 110,
+-      pageInlineInset: 24,
++      pageInlineInset: 80,
+       pageTopInset: 56,
+       pageBottomInset: 68,
+     });
+diff --git a/src/reader-ui/adapters/paperThemeCommands.ts b/src/reader-ui/adapters/paperThemeCommands.ts
+index 5120a7c..3a0f373 100644
+--- a/src/reader-ui/adapters/paperThemeCommands.ts
++++ b/src/reader-ui/adapters/paperThemeCommands.ts
+@@ -1,4 +1,8 @@
+ import { saveSettings } from './settingsCommands';
++export const READER_PAPER_THEMES = [
++ {key:'light',backgroundColor:'#ffffff',textColor:'#252a32'},
++ {key:'night',backgroundColor:'#1e1e20',textColor:'#c6c7cb'},
++];
+ export function applyPaperTheme(store: Parameters<typeof saveSettings>[0], colors: {
+   backgroundColor?: string;
+   textColor?: string;
+diff --git a/src/reader-ui/reader/ReaderChrome.tsx b/src/reader-ui/reader/ReaderChrome.tsx
+index 19ccfe9..367177f 100644
+--- a/src/reader-ui/reader/ReaderChrome.tsx
++++ b/src/reader-ui/reader/ReaderChrome.tsx
+@@ -20,7 +20,7 @@ export interface ReaderRailProps {
+ export function ReaderToolRail({active,onSelect,speechStatus='未开始'}:ReaderRailProps) {
+   const {mode,setMode}=useAppearance();
+   return <div className={css.toolbarDock}><Toolbar.Root orientation="vertical" variant="plain" ariaLabel="阅读工具栏" className={css.toolbar}>
+-    {actions.map(action=><Toolbar.Button key={action.id} title={action.id==='speech'?`朗读 · ${speechStatus}`:action.label} aria-label={action.label} aria-expanded={active===action.id} onClick={event=>onSelect(action.id,event.currentTarget as HTMLButtonElement)}><ReaderIcon name={action.icon}/></Toolbar.Button>)}
++    {actions.map(action=><Toolbar.Button key={action.id} data-reader-command={action.id} title={action.id==='speech'?`朗读 · ${speechStatus}`:action.label} aria-label={action.label} aria-expanded={active===action.id} onClick={event=>onSelect(action.id,event.currentTarget as HTMLButtonElement)}><ReaderIcon name={action.icon}/></Toolbar.Button>)}
+     <Toolbar.Button title={mode==='dark'?'切换到浅色模式':'切换到深色模式'} aria-label={mode==='dark'?'切换到浅色模式':'切换到深色模式'} onClick={()=>setMode(mode==='dark'?'light':'dark')}><ReaderIcon name={mode==='dark'?'sun':'moon'}/></Toolbar.Button>
+   </Toolbar.Root></div>;
+ }
+@@ -85,7 +85,7 @@ export function ReaderChrome({
+     <div className={css.bookTitle}><strong title={title}>{title}</strong>{chapter && <span aria-label="当前章节" title={chapter}>{chapter}</span>}</div>
+     <div className={css.headerActions}>{bookmark}<Button variant="ghost" aria-label="更多" disabled={blocked} onClick={event=>onSelect('more',event.currentTarget as HTMLButtonElement)}><ReaderIcon name="more"/></Button></div>
+   </header>
+-  {!blocked && <div hidden={railHidden}><ReaderToolRail active={active} onSelect={onSelect} speechStatus={speechStatus}/></div>}
++  {!blocked && <div data-reader-toolbar-primary="" hidden={railHidden}><ReaderToolRail active={active} onSelect={onSelect} speechStatus={speechStatus}/></div>}
+   <nav className={css.pageNavigation} hidden={blocked} aria-label="翻页与进度">
+     <Button className={css.previousPage} shape="pill" size="sm" tone="neutral" aria-label="上一页" disabled={busy} onClick={()=>{void turn(onPrevious);}}><ReaderIcon name="previous"/>上一页</Button>
+     <Button className={css.pageProgress} variant="ghost" size="sm" aria-label={`阅读进度 ${percent}%`} aria-expanded={progressOpen} onClick={event=>onProgress(event.currentTarget as HTMLButtonElement)}>{percent}%</Button>
+diff --git a/src/reader-ui/reader/ReaderPanel.tsx b/src/reader-ui/reader/ReaderPanel.tsx
+index a273162..e0b6430 100644
+--- a/src/reader-ui/reader/ReaderPanel.tsx
++++ b/src/reader-ui/reader/ReaderPanel.tsx
+@@ -14,12 +14,12 @@ export function ReaderPanel({label,onClose,children,triggerRef,rail,style,wide=f
+  const scope=`${tokens.scope} ${surface.surface}`;
+  return <Drawer.Root open onOpenChange={(open,reason)=>{if(!open)onClose(reason==='escapeKeyDown'?'escape':reason==='backdropClick'?'outside':'action');}}>
+   <Drawer.Portal container={container}>
+-   <Drawer.Overlay className={`${scope} ${css.scrim}`} data-reader-ui-theme={mode}/>
+-   <Drawer.Content size={wide?'lg':'md'} finalFocus={triggerRef} className={`${scope} ${css.panel}`} style={style} data-reader-ui-theme={mode} data-reader-panel={wide?'wide':'standard'} onKeyDown={event=>{if(isTaskNavigationKey(event))event.stopPropagation();}}>
++   <Drawer.Overlay className={`${scope} ${css.scrim}`} data-reader-ui-theme={mode} data-ui-mode={mode}/>
++   <Drawer.Content size={wide?'lg':'md'} finalFocus={triggerRef} className={`${scope} ${css.panel}`} style={style} data-reader-ui-theme={mode} data-ui-mode={mode} data-reader-panel={wide?'wide':'standard'} onKeyDown={event=>{if(isTaskNavigationKey(event))event.stopPropagation();}}>
+     <Drawer.Header className={css.header}><Drawer.Title>{label}</Drawer.Title><Drawer.Close asChild><Button size="sm" variant="ghost" aria-label={`关闭${label}`}>关闭</Button></Drawer.Close></Drawer.Header>
+     <Drawer.Body className={css.body}><OverlayProvider>{children}</OverlayProvider></Drawer.Body>
+    </Drawer.Content>
+-   <Drawer.Branch className={`${scope} ${css.rail}`} style={style} data-reader-ui-theme={mode} onKeyDown={event=>{if(isTaskNavigationKey(event))event.stopPropagation();}}>{rail}</Drawer.Branch>
++   <Drawer.Branch className={`${scope} ${css.rail}`} style={style} data-reader-ui-theme={mode} data-ui-mode={mode} onKeyDown={event=>{if(isTaskNavigationKey(event))event.stopPropagation();}}>{rail}</Drawer.Branch>
+   </Drawer.Portal>
+  </Drawer.Root>;
+ }
+diff --git a/src/reader-ui/reader/ReaderPaperThemeSync.tsx b/src/reader-ui/reader/ReaderPaperThemeSync.tsx
+index ccd7d18..2516c1e 100644
+--- a/src/reader-ui/reader/ReaderPaperThemeSync.tsx
++++ b/src/reader-ui/reader/ReaderPaperThemeSync.tsx
+@@ -1,7 +1,7 @@
+ import React from 'react';
+-import { ConfigService, KookitConfig } from '../../assets/lib/kookit-extra-browser.min';
++import { ConfigService } from '../../assets/lib/kookit-extra-browser.min';
+ import { readReaderContentThemeMode } from '../../utils/reader/readerCenterThemeFollow';
+-import { syncFollowPaperTheme } from '../adapters/paperThemeCommands';
++import { syncFollowPaperTheme, READER_PAPER_THEMES } from '../adapters/paperThemeCommands';
+ import { useAppearance } from '../theme/AppearanceProvider';
+ import { Button, Message } from '../primitives/Controls';
+ import css from './ReaderChrome.module.css';
+@@ -25,7 +25,7 @@ export function ReaderPaperThemeSync(props: {
+         const colors = syncFollowPaperTheme(ConfigService, {
+           mode: readReaderContentThemeMode(),
+           appearance: mode,
+-          presets: KookitConfig.PresetThemeList
++          presets: READER_PAPER_THEMES
+         });
+         if (colors) {
+           latest.current.onBackground(colors.backgroundColor);
+diff --git a/src/reader-ui/reader/ReaderSurface.module.css b/src/reader-ui/reader/ReaderSurface.module.css
+index 6bdb468..d5073ea 100644
+--- a/src/reader-ui/reader/ReaderSurface.module.css
++++ b/src/reader-ui/reader/ReaderSurface.module.css
+@@ -3,6 +3,7 @@
+  --ui-canvas:#f5f5f7; --ui-base:#fff; --ui-subtle:#f5f5f7; --ui-overlay:#fff; --ui-raised:#fff;
+  --ui-text:#252a32; --ui-secondary:#7b8491; --ui-muted:#9299a3;
+  --ui-border:#d9dde3; --ui-border-subtle:#eceef2; --ui-accent:#3488fa; --ui-accent-text:#287ae7;
++ --ui-accent-hover:#2378e4; --ui-accent-pressed:#1768ce; --ui-accent-soft-pressed:#d2e6ff; --ui-on-accent:#fff;
+  --ui-accent-soft:#edf5ff; --ui-accent-soft-hover:#e2efff; --reader-control-bg:#fff;
+  background:var(--ui-canvas); color:var(--ui-text);
+ }
+@@ -10,6 +11,7 @@
+  --ui-canvas:#262629; --ui-base:#1e1e20; --ui-subtle:#28282c; --ui-overlay:#242427; --ui-raised:#303034;
+  --ui-text:#c6c7cb; --ui-secondary:#94959c; --ui-muted:#82838a;
+  --ui-border:#45464c; --ui-border-subtle:#34353a; --ui-accent:#619dff; --ui-accent-text:#78adff;
++ --ui-accent-hover:#78adff; --ui-accent-pressed:#4f8eea; --ui-accent-soft-pressed:#3b5073; --ui-on-accent:#172232;
+  --ui-accent-soft:#29364c; --ui-accent-soft-hover:#344563; --reader-control-bg:#1e1e20;
+ }
+ .surface :global(.previous-chapter-single-container),.surface :global(.reader-center-next-page-control){display:none;}
+-- 
+2.50.1 (Apple Git-155)
+

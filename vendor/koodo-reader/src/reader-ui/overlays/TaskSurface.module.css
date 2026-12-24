@@ -1,0 +1,4 @@
+.heading { display:flex; align-items:flex-start; justify-content:space-between; gap:16px; min-inline-size:0; }
+.headingText { flex:1; min-inline-size:0; overflow-wrap:anywhere; }
+
+.heading > button { flex-shrink:0; white-space:nowrap; align-self:flex-start; }

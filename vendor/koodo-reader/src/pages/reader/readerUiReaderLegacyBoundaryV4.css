@@ -1,0 +1,54 @@
+/* Reader OS V4 Reader Legacy Boundary.
+ * Only residual upstream-selector priority belongs here.
+ * Do not target rendered-book or rendition internals.
+ */
+
+.previous-chapter-single-container {
+  /* legacy: upstream selector still requires priority until visual parity proves removal. */
+  color: var(--reader-center-stage-foreground, #53616f) !important;
+  /* legacy: upstream selector still requires priority until visual parity proves removal. */
+  background: var(--reader-center-control-background, rgba(255, 255, 255, 0.72)) !important;
+}
+
+.next-chapter-single-container {
+  /* legacy: upstream selector still requires priority until visual parity proves removal. */
+  color: var(--reader-center-stage-foreground, #53616f) !important;
+  /* legacy: upstream selector still requires priority until visual parity proves removal. */
+  background: var(--reader-center-control-background, rgba(255, 255, 255, 0.72)) !important;
+}
+
+.left-panel,
+.right-panel,
+.top-panel,
+.bottom-panel {
+  /* legacy: upstream selector still requires priority until visual parity proves removal. */
+  display: none !important;
+  /* legacy: upstream selector still requires priority until visual parity proves removal. */
+  pointer-events: none !important;
+}
+
+.setting-panel-container .setting-panel-parent,
+.navigation-panel-container > *,
+.progress-panel-container > *,
+.operation-panel-container > * {
+  /* legacy: upstream selector still requires priority until visual parity proves removal. */
+  color: inherit !important;
+}
+
+.navigation-panel-container .navigation-panel,
+.progress-panel-container .progress-panel,
+.operation-panel-container .book-operation-panel {
+  /* legacy: upstream selector still requires priority until visual parity proves removal. */
+  background: transparent !important;
+  /* legacy: upstream selector still requires priority until visual parity proves removal. */
+  box-shadow: none !important;
+  /* legacy: upstream selector still requires priority until visual parity proves removal. */
+  color: inherit !important;
+}
+
+.setting-panel-container .setting-panel-parent {
+  /* legacy: upstream selector still requires priority until visual parity proves removal. */
+  background: transparent !important;
+  /* legacy: upstream selector still requires priority until visual parity proves removal. */
+  box-shadow: none !important;
+}

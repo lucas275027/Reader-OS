@@ -1,0 +1,93 @@
++      onAiReaderAsk: this.aiReaderAssistant,
++      getAiReaderStatus: this.getAiReaderStatus,
++      onOpenAiSettings: this.openAiSettings,
+       onTtsSynthesize: (input) => this.ttsProvider.synthesize(input),
+       getTtsVoiceCatalog: () => {
+         const catalog = this.ttsProvider.getVoiceCatalog?.();
+diff --git a/src/views/ReaderViewHost.ts b/src/views/ReaderViewHost.ts
+index 06f66cc..1cc342e 100644
+--- a/src/views/ReaderViewHost.ts
++++ b/src/views/ReaderViewHost.ts
+@@ -1,5 +1,6 @@
+ import {
+   parseRuntimeMessage,
++  type ReaderCenterAiReadingQuery,
+   type ReaderCenterAiTagRequest,
+   type ReaderCenterAiTagResult,
+   type ReaderCenterAnnotation,
+@@ -47,6 +48,9 @@ export interface ReaderViewHostOptions {
+   }) => Promise<void>;
+   onPersistBooks: (files: ReaderCenterBookFile[]) => Promise<void>;
+   onAiTagSuggest: (request: ReaderCenterAiTagRequest) => Promise<ReaderCenterAiTagResult>;
++  onAiReaderAsk: (request: ReaderCenterAiReadingQuery) => Promise<string>;
++  getAiReaderStatus: () => { configured: boolean };
++  onOpenAiSettings: () => void;
+   onTtsSynthesize: (input: TtsSynthesisInput) => Promise<TtsAudioResult>;
+   getTtsVoiceCatalog: () => ReaderTtsVoiceCatalogSnapshot;
+   onTtsVoiceSelect: (voiceId: string) => Promise<ReaderTtsVoiceCatalogSnapshot>;
+@@ -101,6 +105,14 @@ export class ReaderViewHost {
+         (async () => {
+           throw new Error("AI 标签推荐未配置");
+         }),
++      onAiReaderAsk:
++        options.onAiReaderAsk ??
++        (async () => {
++          throw new Error("AI问书未配置");
++        }),
++      getAiReaderStatus:
++        options.getAiReaderStatus ?? (() => ({ configured: false })),
++      onOpenAiSettings: options.onOpenAiSettings ?? (() => undefined),
+       onTtsSynthesize:
+         options.onTtsSynthesize ??
+         (async () => {
+@@ -367,6 +379,50 @@ export class ReaderViewHost {
+       });
+       return;
+     }
++    if (message?.type === "reader-center:ai-reading-status-request") {
++      runtimeWindow.postMessage(
++        {
++          type: "reader-center:ai-reading-status",
++          requestId: message.requestId,
++          configured: this.options.getAiReaderStatus().configured,
++        },
++        this.runtimeOrigin,
++      );
++      return;
++    }
++    if (message?.type === "reader-center:open-ai-settings") {
++      this.options.onOpenAiSettings();
++      return;
++    }
++    if (message?.type === "reader-center:ai-reading-query") {
++      const { requestId, type: _type, ...request } = message;
++      void this.options
++        .onAiReaderAsk(request)
++        .then((answer) => {
++          runtimeWindow.postMessage(
++            {
++              type: "reader-center:ai-reading-result",
++              requestId,
++              answer,
++            },
++            this.runtimeOrigin,
++          );
++        })
++        .catch((error) => {
++          runtimeWindow.postMessage(
++            {
++              type: "reader-center:ai-reading-result",
++              requestId,
++              error:
++                error instanceof Error
++                  ? error.message.slice(0, 1_000)
++                  : "AI问书失败",
++            },
++            this.runtimeOrigin,
++          );
++        });
++      return;
++    }
+     if (message?.type === "reader-center:ai-tag-suggest") {
+       const { requestId, type: _type, ...request } = message;
+       void this.options

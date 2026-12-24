@@ -1,0 +1,623 @@
+From 6b9cd3e2e8904a5dce7d0db3aeafe85639431c81 Mon Sep 17 00:00:00 2001
+From: lucas275027 <lucas.yelei@icloud.com>
+Date: Thu, 15 Oct 2026 21:51:54 +0800
+Subject: [PATCH] feat: native three-pane library with app-owned light and dark
+ themes
+
+---
+ .../settings/appearanceSetting/component.tsx  |   6 +-
+ src/pages/manager/NativeLibrary.tsx           |  55 +++++++++
+ src/pages/manager/component.tsx               |  36 +++---
+ src/pages/manager/interface.tsx               |   1 +
+ src/pages/manager/nativeLibrary.css           | 106 ++++++++++++++++++
+ src/pages/manager/nativeLibraryModel.test.ts  |  13 +++
+ src/pages/manager/nativeLibraryModel.ts       |  15 +++
+ src/pages/manager/readerAppearance.ts         |  11 ++
+ src/pages/manager/readerApplicationTheme.css  |  47 ++++----
+ src/pages/manager/readerUiTheme.test.ts       |  26 ++++-
+ src/pages/manager/readerUiTheme.ts            |  10 +-
+ src/pages/reader/ReaderOverlayPortal.tsx      |   4 +-
+ src/pages/reader/component.tsx                |   5 +-
+ src/utils/reader/readerCenterThemeFollow.ts   |   8 +-
+ 14 files changed, 286 insertions(+), 57 deletions(-)
+ create mode 100644 src/pages/manager/NativeLibrary.tsx
+ create mode 100644 src/pages/manager/nativeLibrary.css
+ create mode 100644 src/pages/manager/nativeLibraryModel.test.ts
+ create mode 100644 src/pages/manager/nativeLibraryModel.ts
+ create mode 100644 src/pages/manager/readerAppearance.ts
+
+diff --git a/src/containers/settings/appearanceSetting/component.tsx b/src/containers/settings/appearanceSetting/component.tsx
+index 25b76e3..eb6cdbe 100644
+--- a/src/containers/settings/appearanceSetting/component.tsx
++++ b/src/containers/settings/appearanceSetting/component.tsx
+@@ -1,3 +1,4 @@
++import { getReaderAppearance, setReaderAppearance } from "../../../pages/manager/readerAppearance";
+ import React from "react";
+ import { SettingInfoProps, SettingInfoState } from "./interface";
+ import { Trans } from "react-i18next";
+@@ -90,6 +91,7 @@ class AppearanceSetting extends React.Component<
+ 
+   changeSkin = (skin: string) => {
+     ConfigService.setReaderConfig("appSkin", skin);
++    setReaderAppearance(skin === "night" ? "dark" : "light");
+     syncNativeThemeSource(skin);
+     reloadManager();
+   };
+@@ -491,12 +493,12 @@ class AppearanceSetting extends React.Component<
+           <Trans>Appearance</Trans>
+         </div>
+         <ul className="skin-setting-container">
+-          {skinList.map((item) => (
++          {skinList.filter(item => item.value !== "system").map((item) => (
+             <li
+               key={item.value}
+               className={
+                 item.value ===
+-                (ConfigService.getReaderConfig("appSkin") || "system")
++                (getReaderAppearance() === "dark" ? "night" : "light")
+                   ? "skin-setting-item active-skin-item"
+                   : "skin-setting-item"
+               }
+diff --git a/src/pages/manager/NativeLibrary.tsx b/src/pages/manager/NativeLibrary.tsx
+new file mode 100644
+index 0000000..0bdff43
+--- /dev/null
++++ b/src/pages/manager/NativeLibrary.tsx
+@@ -0,0 +1,55 @@
++import React, { useEffect, useState } from "react";
++import { connect } from "react-redux";
++import { ConfigService } from "../../assets/lib/kookit-extra-browser.min";
++import Book from "../../models/Book";
++import Note from "../../models/Note";
++import CoverUtil from "../../utils/file/coverUtil";
++import BookUtil from "../../utils/file/bookUtil";
++import { handleReadingBook } from "../../store/actions";
++import ReaderBookActionMenu from "../../components/dialogs/readerBookActionMenu/component";
++import { readingProgress } from "./bookshelfV42/recentReadingModel";
++import { getReaderAppearance, setReaderAppearance } from "./readerAppearance";
++import { observeReaderUiTheme } from "./readerUiTheme";
++import { NativeLibrarySection, ReadingFilter, selectNativeBooks } from "./nativeLibraryModel";
++
++
++const Icon = ({name}: {name:string}) => <span className={`icon-${name}`} aria-hidden="true" />;
++export function ReaderAppearanceSwitch() {
++  const [theme, setTheme] = useState(getReaderAppearance);
++  useEffect(()=>observeReaderUiTheme(()=>setTheme(getReaderAppearance())),[]);
++  return <div className="native-appearance" role="group" aria-label="Reader OS 主题">{(["light","dark"] as const).map(value=><button type="button" key={value} aria-pressed={theme===value} onClick={()=>{ConfigService.setReaderConfig("appSkin",value==="dark"?"night":"light");setReaderAppearance(value);}}>{value === "light" ? "Light" : "Dark"}</button>)}</div>;
++}
++export function NativeSidebar({section, onSelect, onSettings}: {section:string;onSelect:(section:string)=>void;onSettings:()=>void}) {
++  return <aside className="native-sidebar" aria-label="Reader OS 主导航"><strong className="native-wordmark">Reader OS</strong><nav>{[["library","书库","bookshelf-line"],["recent","最近阅读","recent"],["favorite","收藏","heart"],["knowledge","知识中心","note"]].map(([key,label,icon])=><button type="button" key={key} aria-current={section===key?"page":undefined} onClick={()=>onSelect(key)}><Icon name={icon}/><span>{label}</span></button>)}</nav><div className="native-sidebar-bottom"><ReaderAppearanceSwitch/><button type="button" className="native-settings" onClick={onSettings}><Icon name="setting"/><span>设置</span></button></div></aside>;
++}
++function Cover({book}: {book:Book}) {
++  const [cover,setCover]=useState("");
++  useEffect(()=>{let active=true;let owned="";CoverUtil.getCover(book).then(value=>{if(value?.startsWith("blob:")&&value!==book.cover)owned=value;if(active)setCover(value||"");else if(owned)URL.revokeObjectURL(owned);}).catch(()=>{});return()=>{active=false;if(owned)URL.revokeObjectURL(owned);};},[book]);
++  return cover ? <img className="native-cover-image" src={cover} alt="" draggable={false} onError={()=>setCover("")}/> : <div className="native-missing-cover"><span>{book.format}</span><strong>{book.name}</strong></div>;
++}
++function Progress({value}: {value:unknown}) {
++  const percent=readingProgress(value);
++  return percent===null?null:<div className="native-progress"><span className="native-progress-track"><span style={{width:`${percent}%`}}/></span><span>{percent}%</span></div>;
++}
++interface Props {books:Book[];notes:Note[];section:NativeLibrarySection;handleReadingBook:(book:Book)=>void;onOpenNotes:()=>void;onImport:()=>void;onImportCloud:()=>void;onImportOPDS:()=>void;onManage:()=>void;}
++function NativeLibrary({books,notes,section,handleReadingBook,onOpenNotes,onImport,onImportCloud,onImportOPDS,onManage}:Props) {
++  const [query,setQuery]=useState("");const [filter,setFilter]=useState<ReadingFilter>("all");const [view,setView]=useState("grid");const [selectedKey,setSelectedKey]=useState("");const [tab,setTab]=useState("details");const [detailOpen,setDetailOpen]=useState(false);
++  const [,refresh]=useState(0);
++  useEffect(()=>{const update=()=>refresh(n=>n+1);window.addEventListener('focus',update);return()=>window.removeEventListener('focus',update);},[]);
++  const locations=ConfigService.getAllMapConfig("recordLocation")||{};
++  const recent=ConfigService.getAllListConfig("recentBooks")||[];
++  const favorites=ConfigService.getAllListConfig("favoriteBooks")||[];
++  const items=selectNativeBooks(books||[],query,filter,section,locations,recent,favorites);
++  const selected=items.find(book=>book.key===selectedKey)||items[0];
++  const selectedNotes=selected?(notes||[]).filter(note=>note.bookKey===selected.key).sort((a,b)=>b.key.localeCompare(a.key)):[];
++  const read=(book:Book)=>{handleReadingBook(book);BookUtil.redirectBook(book);};
++  const title=section==="recent"?"最近阅读":section==="favorite"?"收藏":"书库";
++  const location=selected?locations[selected.key]||{}:{};
++  return <section className={`native-library${detailOpen?" has-mobile-detail":""}`} onKeyDown={event=>{if(event.key==="Escape")setDetailOpen(false);}}>
++    <div className="native-library-main"><header className="native-library-heading"><div><h1>{title}</h1><p>{(books||[]).length} 本图书</p></div><label className="native-search"><Icon name="search"/><input type="search" aria-label="搜索书名、作者" placeholder="搜索书名、作者或关键词" value={query} onChange={e=>setQuery(e.target.value)}/></label><details className="native-import"><summary>导入图书</summary><div className="native-import-menu"><button type="button" onClick={e=>{e.currentTarget.closest('details')?.removeAttribute('open');onImport();}}>导入本地图书</button><button type="button" onClick={onImportCloud}>从云端导入</button><button type="button" onClick={onImportOPDS}>从 OPDS 导入</button><button type="button" onClick={onManage}>管理书架</button></div></details></header>
++    <div className="native-library-toolbar"><div className="native-segments" role="group" aria-label="阅读状态">{([["all","全部"],["reading","在读"],["finished","已读"]] as const).map(([value,label])=><button type="button" key={value} aria-pressed={filter===value} onClick={()=>setFilter(value)}>{label}</button>)}</div><div className="native-view-modes" role="group" aria-label="书库视图"><button type="button" aria-label="网格视图" aria-pressed={view==="grid"} onClick={()=>setView("grid")}><Icon name="grid"/></button><button type="button" aria-label="列表视图" aria-pressed={view==="list"} onClick={()=>setView("list")}><Icon name="list"/></button></div></div>
++    <div className="native-library-scroll"><div className={`native-books native-books--${view}`}>{items.map(book=><article className={`native-book${selected?.key===book.key?" is-selected":""}`} key={book.key}><button type="button" className="native-book-select" aria-label={`查看详情：${book.name}`} aria-pressed={selected?.key===book.key} onClick={()=>{setSelectedKey(book.key);setDetailOpen(true);}} onDoubleClick={()=>read(book)}><div className="native-book-cover"><Cover book={book}/></div><div className="native-book-copy"><h2 title={book.name}>{book.name}</h2><p title={book.author}>{book.author||"未知作者"}</p><Progress value={locations[book.key]?.percentage}/></div></button><ReaderBookActionMenu book={book}><button type="button" className="native-book-more" aria-label={`更多操作：${book.name}`}><Icon name="more"/></button></ReaderBookActionMenu></article>)}</div>{items.length===0&&<div className="native-empty"><h2>{query?"没有找到图书":filter==="finished"?"还没有已读图书":filter==="reading"?"还没有在读图书":section==="favorite"?"收藏喜欢的图书":section==="recent"?"从一本书开始":"你的书库，从这里开始"}</h2><p>{query?"试试其他书名或作者。":"导入图书后，选中封面即可查看详情并开始阅读。"}</p>{(query||filter!=="all")?<button type="button" onClick={()=>{setQuery("");setFilter("all");}}>清除筛选</button>:<button type="button" onClick={onImport}>导入图书</button>}</div>}</div></div>
++    <aside className="native-inspector" aria-label="图书详情">{selected?<><button type="button" className="native-detail-close" onClick={()=>setDetailOpen(false)}>关闭详情</button><div className="native-inspector-scroll"><div className="native-inspector-overview"><div className="native-inspector-cover"><Cover book={selected}/></div><div><h2>{selected.name}</h2><p className="native-inspector-author">{selected.author||"未知作者"}</p><p className="native-last-label">{location.chapterTitle?"上次读到":"准备开始阅读"}</p>{location.chapterTitle&&<p className="native-last-chapter">{location.chapterTitle}</p>}<Progress value={location.percentage}/></div></div><div className="native-read-actions"><button type="button" className="native-primary" onClick={()=>read(selected)}>{readingProgress(location.percentage)!>0?"继续阅读":"开始阅读"}</button><ReaderBookActionMenu book={selected}><button type="button" className="native-secondary" aria-label="当前图书更多操作"><Icon name="more"/></button></ReaderBookActionMenu></div><div className="native-detail-tabs" role="tablist" aria-label="图书信息"><button type="button" role="tab" aria-selected={tab==="details"} onClick={()=>setTab("details")}>详情</button><button type="button" role="tab" aria-selected={tab==="notes"} onClick={()=>setTab("notes")}>笔记{selectedNotes.length>0?` · ${selectedNotes.length}`:""}</button></div><div className="native-detail-content" role="tabpanel">{tab==="details"&&<><p className="native-description">{selected.description?selected.description.replace(/<[^>]*>/g,""):"这本书还没有简介。"}</p><dl className="native-book-facts"><div><dt>作者</dt><dd>{selected.author||"未知作者"}</dd></div>{selected.publisher&&<div><dt>出版社</dt><dd>{selected.publisher}</dd></div>}<div><dt>格式</dt><dd>{selected.format}</dd></div>{selected.page>0&&<div><dt>页数</dt><dd>{selected.page}</dd></div>}</dl></>}<div className="native-notes-heading"><h3>{tab==="details"?"最近笔记":"本书笔记"}</h3>{selectedNotes.length>0&&<button type="button" onClick={onOpenNotes}>查看全部</button>}</div>{selectedNotes.length===0?<p className="native-note-empty">阅读时留下的摘录与想法，会保存在这里。</p>:selectedNotes.slice(0,tab==="details"?2:50).map(note=><blockquote className="native-note" key={note.key}><p>{note.notes||note.text}</p><footer>{note.chapter||"本书摘录"}</footer></blockquote>)}</div></div></>:<div className="native-inspector-placeholder">选中一本书，查看详情与笔记</div>}</aside>
++  </section>;
++}
++export default connect(null,{handleReadingBook})(NativeLibrary);
+diff --git a/src/pages/manager/component.tsx b/src/pages/manager/component.tsx
+index 44a7ead..2e03585 100644
+--- a/src/pages/manager/component.tsx
++++ b/src/pages/manager/component.tsx
+@@ -1,3 +1,5 @@
++import NativeLibrary, { NativeSidebar } from "./NativeLibrary";
++import { getReaderAppearance } from "./readerAppearance";
+ import { observeReaderUiTheme } from "../manager/readerUiTheme";
+ import RecentReadingPanel from "./bookshelfV42/RecentReadingPanel";
+ import React from "react";
+@@ -55,6 +57,7 @@ import "./readerUiFoundationV4.css";
+ import "./readerUiLibraryV4.css";
+ import "./readerUiKnowledgeV4.css";
+ import "./readerUiLegacyBoundaryV4.css";
++import "./nativeLibrary.css";
+ import ReaderOsSidebar from "./ReaderOsSidebar";
+ import LibraryV3Heading from "./LibraryV3Heading";
+ import { createLibraryV3ViewModel } from "./libraryV3/libraryPresentationAdapter";
+@@ -72,6 +75,7 @@ class Manager extends React.Component<ManagerProps, ManagerState> {
+   constructor(props: ManagerProps) {
+     super(props);
+     this.state = {
++      nativeSection: "library",
+       totalBooks: parseInt(ConfigService.getReaderConfig("totalBooks")) || 0,
+       favoriteBooks: Object.keys(
+         ConfigService.getAllListConfig("favoriteBooks")
+@@ -141,6 +145,7 @@ class Manager extends React.Component<ManagerProps, ManagerState> {
+   }
+   private stopThemeObserver: (() => void) | null = null;
+   componentDidMount() {
++    ConfigService.setReaderConfig("appSkin", getReaderAppearance() === "dark" ? "night" : "light");
+     this.stopThemeObserver = observeReaderUiTheme(() => this.forceUpdate());
+     this.props.handleReadingState(false);
+     window.addEventListener("message", this.handleKnowledgeCardMessage);
+@@ -424,14 +429,7 @@ class Manager extends React.Component<ManagerProps, ManagerState> {
+       chapterDocIndex: 0,
+       chapter: "test",
+     };
+-    const appSkin = ConfigService.getReaderConfig("appSkin") || "system";
+-    const readerUiAppearance: ReaderUiAppearance =
+-      appSkin === "night"
+-        ? "dark"
+-        : appSkin === "system"
+-        ? "system"
+-        : "light";
+-    const readerUiTheme = resolveReaderUiTheme(readerUiAppearance, readSystemPrefersDark());
++    const readerUiTheme = getReaderAppearance();
+     const isLibraryDark = readerUiTheme === "dark";
+     const isKnowledgeCenter = ["note", "highlight"].includes(this.props.mode);
+     const isBookshelfV42 = ["home", "shelf", "favorite", "trash"].includes(this.props.mode);
+@@ -776,7 +774,7 @@ class Manager extends React.Component<ManagerProps, ManagerState> {
+     </>);
+     return (
+       <div
+-        className={`manager reader-center-library-shell reader-os-app ${isLibraryDark ? "is-dark" : "is-light"}${isKnowledgeCenter ? " is-knowledge-center ros-knowledge-shell" : " ros-library-shell"}${isBookshelfV42 ? " is-bookshelf-v42" : ""}`}
++        className={`manager reader-center-library-shell reader-os-app ros-native-shell ${isLibraryDark ? "is-dark" : "is-light"}${isKnowledgeCenter ? " is-knowledge-center ros-knowledge-shell" : " ros-library-shell"}${isBookshelfV42 ? " is-bookshelf-v42" : ""}`}
+         data-reader-ui-theme={readerUiTheme}
+         onDragEnter={(e) => {
+           if (isExternalFileDragEvent(e)) {
+@@ -921,15 +919,11 @@ class Manager extends React.Component<ManagerProps, ManagerState> {
+             </div>
+           )}
+         </div>
+-        <ReaderOsSidebar
+-          isLibraryActive={["home", "shelf", "favorite"].includes(this.props.mode)}
+-          isKnowledgeCenter={isKnowledgeCenter}
+-          onOpenLibrary={() => this.handleLibraryMode("home")}
+-          onOpenKnowledgeCenter={this.handleKnowledgeCenter}
+-          onOpenSettings={() => this.props.handleSetting(true)}
+-        />
+-        <main className="ros-manager-main">
+-        {!isKnowledgeCenter && (
++        <NativeSidebar section={isKnowledgeCenter ? "knowledge" : this.props.mode === "favorite" ? "favorite" : this.state.nativeSection}
++          onSelect={(section) => { if(section === "knowledge") this.handleKnowledgeCenter(); else { this.setState({nativeSection: section === "recent" ? "recent" : "library"}); this.props.handleShelf("");this.props.handleMode(section === "favorite" ? "favorite" : "home");this.props.history.push(section === "favorite" ? "/manager/favorite" : "/manager/home"); } }}
++          onSettings={() => this.props.handleSetting(true)} />
++        <main className={isBookshelfV42 && this.props.mode !== "trash" ? "native-content" : "ros-manager-main"}>
++        {!isKnowledgeCenter && (!isBookshelfV42 || this.props.mode === "trash") && (
+           <LibraryV3Heading
+             title={this.props.mode === "trash" ? "回收站" : undefined}
+             viewModel={createLibraryV3ViewModel({
+@@ -954,7 +948,7 @@ class Manager extends React.Component<ManagerProps, ManagerState> {
+             })}
+           />
+         )}
+-        {!isKnowledgeCenter && <div className="ros-bookshelf-tools">{libraryTools}</div>}
++        {!isKnowledgeCenter && (!isBookshelfV42 || this.props.mode === "trash") && <div className="ros-bookshelf-tools">{libraryTools}</div>}
+         <Toaster
+           toastOptions={{
+             style: {
+@@ -998,7 +992,9 @@ class Manager extends React.Component<ManagerProps, ManagerState> {
+             {knowledgeContent}
+           </KnowledgeCenterShell>
+         ) : (
+-          isBookshelfV42 ? (
++          isBookshelfV42 && this.props.mode !== "trash" ? (<><div className="native-import-bridge"><Header {...({handleDrag:this.handleDrag} as any)}/></div><NativeLibrary books={books || []} notes={knowledgeAnnotations} section={this.props.mode === "favorite" ? "favorite" : this.state.nativeSection}
++            onOpenNotes={this.handleKnowledgeCenter} onImport={() => document.getElementById("import-book-box")?.click()}
++            onImportCloud={() => this.props.handleImportDialog(true)} onImportOPDS={() => this.props.handleOPDSDialog(true)} onManage={() => this.props.handleSortShelfDialog(true)}/></>) : isBookshelfV42 ? (
+             <div className="ros-bookshelf-stage">
+               {this.props.mode === "home" && <RecentReadingPanel />}
+               {managerRoutes}
+diff --git a/src/pages/manager/interface.tsx b/src/pages/manager/interface.tsx
+index bc76cbe..97cbdc9 100644
+--- a/src/pages/manager/interface.tsx
++++ b/src/pages/manager/interface.tsx
+@@ -57,6 +57,7 @@ export interface ManagerProps extends RouteComponentProps<any> {
+ }
+ 
+ export interface ManagerState {
++  nativeSection: "library" | "recent";
+   totalBooks: number;
+   favoriteBooks: number;
+   isAuthed: boolean;
+diff --git a/src/pages/manager/nativeLibrary.css b/src/pages/manager/nativeLibrary.css
+new file mode 100644
+index 0000000..dfd052d
+--- /dev/null
++++ b/src/pages/manager/nativeLibrary.css
+@@ -0,0 +1,106 @@
++/* Native library owns these regions; legacy bookshelf selectors do not target them. */
++.manager.ros-native-shell { --ros-sidebar-width:clamp(176px,13vw,248px); display:grid; grid-template-columns:var(--ros-sidebar-width) minmax(0,1fr); width:100%; height:100%; min-height:0; padding:0; gap:0; background:var(--ros-bg-app); color:var(--ros-text-primary); font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif; }
++.ros-native-shell :where(.native-sidebar,.native-library,.native-content) { box-sizing:border-box; }
++.native-content { position:relative; min-width:0; min-height:0; height:100%; overflow:hidden; }
++.native-sidebar { display:flex; flex-direction:column; background:var(--ros-bg-sidebar); border-right:1px solid var(--ros-border-soft); padding:26px 16px 22px; gap:28px; min-height:0; }
++.native-wordmark { font-size:21px; line-height:32px; font-weight:650; letter-spacing:-.5px; padding:0 10px; color:var(--ros-text-primary); white-space:nowrap; }
++.native-sidebar nav { display:flex; flex-direction:column; gap:8px; }
++.native-sidebar :where(button) { appearance:none; border:0; border-radius:7px; font:inherit; cursor:pointer; color:var(--ros-text-secondary); background:transparent; }
++.native-sidebar nav button { display:flex; align-items:center; gap:14px; width:100%; padding:12px 14px; text-align:left; white-space:nowrap; }
++.native-sidebar nav button [class^="icon-"] { font-size:21px; width:22px; }
++.native-sidebar nav button[aria-current="page"] { color:var(--ros-accent); background:var(--ros-accent-soft); font-weight:600; }
++.native-sidebar button:hover { background:var(--ros-surface-2); }
++.native-sidebar-bottom { margin-top:auto; display:flex; flex-direction:column; gap:24px; }
++.native-settings { display:flex; align-items:center; gap:14px; padding:10px 14px; text-align:left; }
++.native-settings span:first-child { font-size:21px; }
++.native-appearance { border:1px solid var(--ros-border-soft); display:flex; border-radius:22px; padding:3px; width:100%; box-sizing:border-box; }
++.native-appearance button { flex:1; min-width:0; padding:7px 0; border-radius:18px; font-size:13px; }
++.native-appearance button[aria-pressed="true"] { background:var(--ros-accent); color:var(--text-on-accent); }
++.native-library { height:100%; display:grid; grid-template-columns:minmax(0,1fr) clamp(300px,26vw,500px); min-width:0; min-height:0; }
++.native-library-main { min-width:0; min-height:0; display:grid; grid-template-rows:auto auto minmax(0,1fr); }
++.native-library-heading { display:flex; flex-wrap:wrap; align-items:center; gap:18px; padding:24px 32px 18px; }
++.native-library-heading h1 { margin:0; font-size:32px; letter-spacing:-1px; font-weight:650; line-height:1.25; }
++.native-library-heading p { margin:6px 0 0; font-size:14px; color:var(--ros-text-tertiary); }
++.native-search { flex:1 1 180px; max-width:360px; margin-left:auto; min-width:120px; display:flex; align-items:center; gap:10px; padding:0 12px; height:38px; border:1px solid var(--ros-border-soft); border-radius:8px; color:var(--ros-text-secondary); }
++.native-search input { background:transparent; color:var(--ros-text-primary); width:100%; min-width:0; height:100%; padding:0; margin:0; font:inherit; border:0; outline:0; box-shadow:none; }
++.native-search input::placeholder { color:var(--ros-text-tertiary); opacity:1; }
++.native-search:focus-within { outline:2px solid var(--ros-focus-ring); outline-offset:2px; }
++.native-import { position:relative; flex-shrink:0; font-size:14px; }
++.native-import summary { list-style:none; cursor:pointer; color:var(--text-on-accent); background:var(--ros-accent); border-radius:7px; padding:9px 18px; }
++.native-import summary::-webkit-details-marker { display:none; }
++.native-import-menu { position:absolute; z-index:60; right:0; top:46px; min-width:170px; padding:6px; border:1px solid var(--ros-border-soft); border-radius:9px; background:var(--ros-surface-raised); box-shadow:var(--ros-shadow-md); }
++.native-import-menu button { display:block; width:100%; padding:10px 12px; border:0; border-radius:5px; font:inherit; color:var(--ros-text-primary); background:transparent; text-align:left; cursor:pointer; }
++.native-import-menu button:hover { background:var(--ros-surface-2); }
++.native-library-toolbar { display:flex; align-items:center; justify-content:space-between; padding:0 32px 18px; }
++.native-segments { display:flex; padding:3px; border:1px solid var(--ros-border-soft); border-radius:22px; }
++.native-segments button { appearance:none; border:0; background:transparent; color:var(--ros-text-tertiary); border-radius:18px; padding:5px 22px; font:inherit; cursor:pointer; }
++.native-segments button[aria-pressed="true"] { background:var(--ros-accent); color:var(--text-on-accent); }
++.native-view-modes { display:flex; border:1px solid var(--ros-border-soft); border-radius:7px; overflow:hidden; }
++.native-view-modes button { font-size:19px; width:38px; height:34px; border:0; color:var(--ros-text-tertiary); background:transparent; cursor:pointer; }
++.native-view-modes button[aria-pressed="true"] { background:var(--ros-surface-2); color:var(--ros-accent); }
++.native-library-scroll { overflow:auto; min-height:0; scrollbar-gutter:stable; padding:0 20px 36px 24px; }
++.native-books { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:16px 18px; align-items:start; }
++.native-book { position:relative; min-width:0; border-radius:8px; }
++.native-book.is-selected { background:var(--ros-accent-soft); }
++.native-book-select { display:flex; flex-direction:column; align-items:stretch; width:100%; min-width:0; padding:16px 12px 18px; margin:0; border:0; background:transparent; color:inherit; font:inherit; text-align:left; cursor:pointer; border-radius:8px; }
++.native-book-select:hover { background:var(--ros-surface-2); }
++.native-book-cover { height:clamp(170px,14.5vw,278px); display:flex; align-items:flex-end; justify-content:center; margin-bottom:14px; }
++.native-cover-image { display:block; max-width:100%; width:auto; height:100%; object-fit:contain; border-radius:2px; box-shadow:0 5px 14px rgba(0,0,0,.1); }
++.native-book-copy { min-width:0; }
++.native-book h2 { font-size:14px; font-weight:600; line-height:1.5; margin:0 0 4px; overflow:hidden; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; min-height:42px; overflow-wrap:anywhere; }
++.native-book-copy p { margin:0; color:var(--ros-text-tertiary); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-size:13px; line-height:21px; }
++.native-progress { display:flex; align-items:center; gap:10px; margin-top:12px; color:var(--ros-text-tertiary); font-size:12px; font-variant-numeric:tabular-nums; }
++.native-progress > span:last-child { flex:0 0 auto; }
++.native-progress-track { display:block; flex:1; height:5px; min-width:0; background:var(--ros-border-soft); border-radius:8px; overflow:hidden; }
++.native-progress-track > span { display:block; height:100%; background:var(--ros-accent); border-radius:8px; }
++.native-book-more { position:absolute; right:4px; top:4px; opacity:0; width:28px; height:28px; border:1px solid var(--ros-border-soft); color:var(--ros-text-primary); background:var(--ros-surface-raised); border-radius:7px; cursor:pointer; }
++.native-book:hover .native-book-more,.native-book:focus-within .native-book-more { opacity:1; }
++.native-missing-cover { align-self:stretch; width:75%; display:flex; flex-direction:column; justify-content:space-between; gap:16px; padding:16px; box-sizing:border-box; border:1px solid var(--ros-border-soft); background:var(--ros-surface-2); color:var(--ros-text-secondary); border-radius:2px; overflow:hidden; }
++.native-missing-cover span { font-size:11px; letter-spacing:1px; }
++.native-missing-cover strong { font-size:15px; overflow-wrap:anywhere; }
++.native-inspector { min-width:0; min-height:0; border-left:1px solid var(--ros-border-soft); background:var(--ros-surface-1); }
++.native-inspector-scroll { height:100%; box-sizing:border-box; overflow:auto; padding:94px 28px 32px; }
++.native-inspector-overview { display:grid; grid-template-columns:115px minmax(0,1fr); gap:20px; }
++.native-inspector-cover { height:168px; display:flex; justify-content:flex-start; }
++.native-inspector-cover .native-missing-cover { width:100%; }
++.native-inspector h2 { font-size:17px; line-height:1.6; font-weight:600; margin:0; overflow-wrap:anywhere; }
++.native-inspector-author { margin:10px 0 20px; color:var(--ros-text-tertiary); font-size:13px; }
++.native-last-label { color:var(--ros-text-tertiary); margin:0 0 6px; font-size:12px; }
++.native-last-chapter { color:var(--ros-text-secondary); font-size:13px; line-height:1.6; margin:0; }
++.native-read-actions { display:flex; gap:12px; margin:28px 0 24px; }
++.native-read-actions button { font:inherit; cursor:pointer; border-radius:7px; min-height:42px; }
++.native-primary { flex:1; border:0; background:var(--ros-accent); color:var(--text-on-accent); font-weight:600; }
++.native-secondary { width:44px; border:1px solid var(--ros-border-soft); color:var(--ros-text-secondary); background:var(--ros-surface-2); }
++.native-detail-tabs { display:flex; border-top:1px solid var(--ros-border-soft); gap:22px; padding-top:10px; }
++.native-detail-tabs button { cursor:pointer; position:relative; padding:10px 6px; background:transparent; border:0; font:inherit; color:var(--ros-text-tertiary); }
++.native-detail-tabs button[aria-selected="true"] { color:var(--ros-accent); font-weight:600; border-bottom:2px solid var(--ros-accent); }
++.native-detail-content { padding-top:18px; }
++.native-description { color:var(--ros-text-secondary); line-height:1.9; font-size:13px; margin:0 0 18px; overflow-wrap:anywhere; }
++.native-book-facts { margin:0; font-size:13px; color:var(--ros-text-secondary); }
++.native-book-facts div { display:grid; grid-template-columns:70px minmax(0,1fr); gap:16px; margin:6px 0; }
++.native-book-facts dt { color:var(--ros-text-tertiary); }
++.native-book-facts dd { margin:0; overflow-wrap:anywhere; }
++.native-notes-heading { border-top:1px solid var(--ros-border-soft); padding-top:24px; margin-top:28px; display:flex; justify-content:space-between; align-items:center; }
++.native-notes-heading h3 { font-size:14px; margin:0; font-weight:600; }
++.native-notes-heading button { background:transparent; border:0; padding:0; font:inherit; font-size:12px; color:var(--ros-text-tertiary); cursor:pointer; }
++.native-note { border:0; border-left:3px solid var(--ros-accent); margin:22px 0; padding:0 0 0 14px; color:var(--ros-text-secondary); }
++.native-note p { margin:0 0 8px; font-size:13px; line-height:1.85; white-space:pre-wrap; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:5; overflow:hidden; }
++.native-note footer { font-size:11px; color:var(--ros-text-tertiary); }
++.native-note-empty,.native-inspector-placeholder { color:var(--ros-text-tertiary); font-size:13px; line-height:1.8; padding-top:16px; }
++.native-inspector-placeholder { padding:100px 28px; }
++.native-empty { padding:90px 20px; text-align:center; color:var(--ros-text-secondary); }
++.native-empty h2 { font-size:20px; color:var(--ros-text-primary); }
++.native-empty p { font-size:14px; }
++.native-empty button { background:var(--ros-accent); color:var(--text-on-accent); padding:10px 20px; border:0; border-radius:7px; margin-top:18px; cursor:pointer; }
++.native-books--list { display:flex; flex-direction:column; gap:0; }
++.native-books--list .native-book { width:100%; border-bottom:1px solid var(--ros-border-soft); border-radius:0; }
++.native-books--list .native-book-select { flex-direction:row; gap:20px; padding:16px; }
++.native-books--list .native-book-cover { flex:0 0 48px; height:68px; margin:0; }
++.native-books--list .native-book-copy { flex:1; }
++.native-books--list .native-book h2 { min-height:0; }
++.native-books--list .native-progress { max-width:180px; margin-top:8px; }
++.native-detail-close { display:none; }
++.native-import-bridge { display:none; }
++@media(max-width:1250px) { .native-books { grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px 8px; } .native-library-heading { padding:24px 24px 18px; gap:12px; } .native-library-toolbar { padding:0 24px 18px; } .native-library-scroll { padding-left:14px; padding-right:10px; } .native-inspector-scroll { padding:94px 22px 28px; } .native-inspector-overview { grid-template-columns:90px minmax(0,1fr); gap:14px; } .native-inspector-cover { height:132px; } .native-search { order:3; flex-basis:100%; max-width:none; } .native-import { margin-left:auto; } }
++@media(max-width:980px) { .manager.ros-native-shell { --ros-sidebar-width:170px; } .native-library { grid-template-columns:minmax(0,1fr); position:relative; } .native-inspector { display:none; } .native-books { grid-template-columns:repeat(3,minmax(0,1fr)); } .native-book-cover { height:220px; } .native-library.has-mobile-detail .native-inspector { display:flex; flex-direction:column; position:absolute; inset:0 0 0 auto; width:min(390px,100%); z-index:60; box-shadow:var(--ros-shadow-md); } .native-detail-close { display:block; align-self:flex-end; margin:14px 20px 0; border:0; color:var(--ros-accent); background:transparent; cursor:pointer; font:inherit; } .native-inspector-scroll { padding-top:22px; } }
++@media(max-width:650px) { .manager.ros-native-shell { --ros-sidebar-width:64px; } .native-sidebar { padding:18px 6px; } .native-wordmark { font-size:0; padding:0; text-align:center; } .native-wordmark::first-letter { font-size:24px; } .native-sidebar nav button { justify-content:center; padding:13px 0; } .native-sidebar nav button span:last-child,.native-settings span:last-child { display:none; } .native-settings { justify-content:center; padding:10px 0; } .native-appearance { flex-direction:column; border-radius:8px; } .native-appearance button { font-size:10px; border-radius:5px; } .native-books { grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px 4px; } .native-book-cover { height:185px; } .native-library-heading { padding:20px 16px 16px; } .native-library-heading h1 { font-size:26px; } .native-library-toolbar { padding:0 16px 16px; gap:10px; } .native-segments button { padding:5px 13px; } .native-book-select { padding:10px 8px 14px; } .native-library-scroll { padding:0 8px 30px; } }
+diff --git a/src/pages/manager/nativeLibraryModel.test.ts b/src/pages/manager/nativeLibraryModel.test.ts
+new file mode 100644
+index 0000000..0b7e4c4
+--- /dev/null
++++ b/src/pages/manager/nativeLibraryModel.test.ts
+@@ -0,0 +1,13 @@
++declare const test: any, expect: any;
++import { selectNativeBooks } from "./nativeLibraryModel";
++const books: any[] = [{key:'a',name:'中文 Long Title',author:'作者'}, {key:'b',name:'Second',author:'Marc'}, {key:'c',name:'Third',author:''}, {key:'d',name:'Fourth',author:''}];
++const locations = {a:{percentage:0}, b:{percentage:.15}, c:{percentage:'bad'}, d:{percentage:1}};
++test('reading and completed filters never treat unknown or untouched progress as in progress',()=>{
++ expect(selectNativeBooks(books,'','reading','library',locations,[],[]).map(b=>b.key)).toEqual(['b']);
++ expect(selectNativeBooks(books,'','finished','library',locations,[],[]).map(b=>b.key)).toEqual(['d']);
++});
++test('search, favorite and recent order compose without changing source records',()=>{
++ expect(selectNativeBooks(books,'marc','all','favorite',locations,[],['b']).map(b=>b.key)).toEqual(['b']);
++ expect(selectNativeBooks(books,'','all','recent',locations,['c','a','missing'],[]).map(b=>b.key)).toEqual(['c','a']);
++ expect(books[0].key).toBe('a');
++});
+diff --git a/src/pages/manager/nativeLibraryModel.ts b/src/pages/manager/nativeLibraryModel.ts
+new file mode 100644
+index 0000000..cc99bc0
+--- /dev/null
++++ b/src/pages/manager/nativeLibraryModel.ts
+@@ -0,0 +1,15 @@
++import type Book from "../../models/Book";
++import { readingProgress } from "./bookshelfV42/recentReadingModel";
++export type NativeLibrarySection = "library" | "recent" | "favorite";
++export type ReadingFilter = "all" | "reading" | "finished";
++export function selectNativeBooks(books: Book[], query: string, filter: ReadingFilter, section: NativeLibrarySection, locations: Record<string, any>, recent: string[], favorites: string[]): Book[] {
++  const search = query.trim().toLocaleLowerCase();
++  const result = books.filter(book => {
++    if (search && !`${book.name} ${book.author}`.toLocaleLowerCase().includes(search)) return false;
++    const progress = readingProgress(locations[book.key]?.percentage);
++    if (filter === "reading" && !(progress !== null && progress > 0 && progress < 100)) return false;
++    if (filter === "finished" && progress !== 100) return false;
++    return section === "favorite" ? favorites.includes(book.key) : section !== "recent" || recent.includes(book.key);
++  });
++  return section === "recent" ? result.sort((a,b) => recent.indexOf(a.key) - recent.indexOf(b.key)) : result;
++}
+diff --git a/src/pages/manager/readerAppearance.ts b/src/pages/manager/readerAppearance.ts
+new file mode 100644
+index 0000000..09ad236
+--- /dev/null
++++ b/src/pages/manager/readerAppearance.ts
+@@ -0,0 +1,11 @@
++export type ReaderAppearance = "light" | "dark";
++export const READER_APPEARANCE_KEY = "reader-os:appearance";
++export const READER_APPEARANCE_EVENT = "reader-os:appearance-change";
++export function getReaderAppearance(): ReaderAppearance {
++  try { return localStorage.getItem(READER_APPEARANCE_KEY) === "dark" ? "dark" : "light"; }
++  catch { return "light"; }
++}
++export function setReaderAppearance(value: ReaderAppearance): void {
++  try { localStorage.setItem(READER_APPEARANCE_KEY, value); } catch { /* Session choice is still broadcast when storage is unavailable. */ }
++  window.dispatchEvent(new CustomEvent(READER_APPEARANCE_EVENT, { detail: value }));
++}
+diff --git a/src/pages/manager/readerApplicationTheme.css b/src/pages/manager/readerApplicationTheme.css
+index e2cb15f..01a19f8 100644
+--- a/src/pages/manager/readerApplicationTheme.css
++++ b/src/pages/manager/readerApplicationTheme.css
+@@ -1,22 +1,29 @@
+ /* One application palette; paper colors remain owned by the rendition. */
+ :where(.reader-os-app, .viewer, .ros-reader-overlay, [data-ros-overlay-root]) {
+   color-scheme: light;
+-  --ros-bg-app: #f6f7f9;
+-  --ros-bg-sidebar: #f1f3f5;
++  --ros-bg-app: #faf9f6;
++  --ros-bg-sidebar: #f4f4f0;
+   --ros-surface-0: var(--ros-bg-app);
+   --ros-surface-1: #ffffff;
+-  --ros-surface-2: #edf1f5;
++  --ros-surface-2: #efefea;
+   --ros-surface-raised: #ffffff;
+-  --ros-text-primary: #171a1f;
+-  --ros-text-secondary: #586574;
+-  --ros-text-tertiary: #687585;
++  --ros-text-primary: #202622;
++  --ros-text-secondary: #626b65;
++  --ros-text-tertiary: #7c837e;
+   --ros-border-soft: rgba(18, 24, 32, .12);
+   --ros-border-strong: rgba(18, 24, 32, .22);
+-  --ros-accent: #0969da;
+-  --ros-accent-soft: #e6f0ff;
+-  --ros-focus-ring: #0969da;
++  --ros-accent: #456c59;
++  --ros-accent-soft: #e7eee7;
++  --ros-focus-ring: #456c59;
+   --text-on-accent: #ffffff;
+   --interactive-accent: var(--ros-accent);
++  --interactive-accent-hover: var(--ros-accent);
++  --background-primary: var(--ros-surface-1);
++  --background-secondary: var(--ros-surface-2);
++  --background-modifier-border: var(--ros-border-soft);
++  --background-modifier-hover: var(--ros-surface-2);
++  --text-normal: var(--ros-text-primary);
++  --text-muted: var(--ros-text-secondary);
+   --ros-shadow-sm: 0 3px 12px rgba(20, 30, 45, .06);
+   --ros-shadow-md: 0 16px 44px rgba(20, 30, 45, .18);
+   --ros-v3-bg-app: var(--ros-bg-app);
+@@ -37,19 +44,19 @@
+ }
+ :where(.reader-os-app, .viewer, .ros-reader-overlay, [data-ros-overlay-root])[data-reader-ui-theme="dark"] {
+   color-scheme: dark;
+-  --ros-bg-app: #171a20;
+-  --ros-bg-sidebar: #11171d;
+-  --ros-surface-1: #1e252d;
+-  --ros-surface-2: #28323e;
+-  --ros-surface-raised: #242e39;
+-  --ros-text-primary: #f3f5f7;
+-  --ros-text-secondary: #b5c0cc;
+-  --ros-text-tertiary: #9caaba;
++  --ros-bg-app: #191c1b;
++  --ros-bg-sidebar: #141716;
++  --ros-surface-1: #1d211f;
++  --ros-surface-2: #262d28;
++  --ros-surface-raised: #242b26;
++  --ros-text-primary: #e9ece8;
++  --ros-text-secondary: #bdc6bf;
++  --ros-text-tertiary: #9fa9a2;
+   --ros-border-soft: rgba(255,255,255,.12);
+   --ros-border-strong: rgba(255,255,255,.24);
+-  --ros-accent: #7eb3ff;
+-  --ros-accent-soft: #293d58;
+-  --text-on-accent: #111a29;
++  --ros-accent: #9bb9a6;
++  --ros-accent-soft: #2d4035;
++  --text-on-accent: #15251a;
+   --ros-shadow-sm: 0 3px 12px rgba(0,0,0,.18);
+   --ros-shadow-md: 0 18px 52px rgba(0,0,0,.4);
+ }
+diff --git a/src/pages/manager/readerUiTheme.test.ts b/src/pages/manager/readerUiTheme.test.ts
+index d17d09c..41d93ba 100644
+--- a/src/pages/manager/readerUiTheme.test.ts
++++ b/src/pages/manager/readerUiTheme.test.ts
+@@ -7,7 +7,7 @@ test("explicit appearance remains stable while system appearance changes", () =>
+   expect(resolveReaderUiTheme("system", true)).toBe("dark");
+ });
+ 
+-test("system theme observers refresh open surfaces and unsubscribe", () => {
++test("OS appearance never notifies independent application surfaces", () => {
+   const listeners = new Set<() => void>();
+   const query = { matches: false, addEventListener: (_: string, fn: () => void) => listeners.add(fn), removeEventListener: (_: string, fn: () => void) => listeners.delete(fn) };
+   Object.defineProperty(window, "matchMedia", { configurable: true, value: () => query });
+@@ -15,8 +15,30 @@ test("system theme observers refresh open surfaces and unsubscribe", () => {
+   const stop = observeReaderUiTheme(refresh);
+   query.matches = true;
+   listeners.forEach(fn => fn());
+-  expect(refresh).toHaveBeenCalledTimes(1);
++  expect(refresh).toHaveBeenCalledTimes(0);
+   stop();
+   listeners.forEach(fn => fn());
++  expect(refresh).toHaveBeenCalledTimes(0);
++});
++
++import { getReaderAppearance, setReaderAppearance } from "./readerAppearance";
++test("Reader OS ignores host and OS appearance and remembers its own choice", () => {
++  localStorage.clear();
++  document.documentElement.className = "theme-dark";
++  document.documentElement.style.setProperty("--background-primary", "magenta");
++  expect(getReaderAppearance()).toBe("light");
++  setReaderAppearance("dark");
++  document.documentElement.className = "theme-light";
++  expect(getReaderAppearance()).toBe("dark");
++  setReaderAppearance("light");
++  expect(getReaderAppearance()).toBe("light");
++});
++test("appearance observers refresh open surfaces and stop after cleanup", () => {
++  const refresh = jest.fn();
++  const stop = observeReaderUiTheme(refresh);
++  setReaderAppearance("dark");
++  expect(refresh).toHaveBeenCalledTimes(1);
++  stop();
++  setReaderAppearance("light");
+   expect(refresh).toHaveBeenCalledTimes(1);
+ });
+diff --git a/src/pages/manager/readerUiTheme.ts b/src/pages/manager/readerUiTheme.ts
+index 920465c..227c226 100644
+--- a/src/pages/manager/readerUiTheme.ts
++++ b/src/pages/manager/readerUiTheme.ts
+@@ -1,3 +1,4 @@
++import { READER_APPEARANCE_EVENT, READER_APPEARANCE_KEY } from "./readerAppearance";
+ export type ReaderUiAppearance = "light" | "dark" | "system";
+ export type ResolvedReaderUiTheme = "light" | "dark";
+ 
+@@ -18,8 +19,9 @@ export function readSystemPrefersDark(): boolean {
+ }
+ 
+ export function observeReaderUiTheme(refresh: () => void): () => void {
+-  if (typeof window === "undefined" || typeof window.matchMedia !== "function") return () => {};
+-  const query = window.matchMedia("(prefers-color-scheme: dark)");
+-  query.addEventListener("change", refresh);
+-  return () => query.removeEventListener("change", refresh);
++  if (typeof window === "undefined") return () => {};
++  const storage = (event: StorageEvent) => { if (event.key === READER_APPEARANCE_KEY) refresh(); };
++  window.addEventListener(READER_APPEARANCE_EVENT, refresh);
++  window.addEventListener("storage", storage);
++  return () => { window.removeEventListener(READER_APPEARANCE_EVENT, refresh); window.removeEventListener("storage", storage); };
+ }
+diff --git a/src/pages/reader/ReaderOverlayPortal.tsx b/src/pages/reader/ReaderOverlayPortal.tsx
+index 72468df..dfdd847 100644
+--- a/src/pages/reader/ReaderOverlayPortal.tsx
++++ b/src/pages/reader/ReaderOverlayPortal.tsx
+@@ -1,3 +1,4 @@
++import { getReaderAppearance } from "../manager/readerAppearance";
+ import { ConfigService } from "../../assets/lib/kookit-extra-browser.min";
+ import { observeReaderUiTheme, readSystemPrefersDark, resolveReaderUiTheme } from "../manager/readerUiTheme";
+ import React from "react";
+@@ -6,8 +7,7 @@ import { ensureReaderOverlayRoot } from "../manager/readerOverlayFoundationV4";
+ export default function ReaderOverlayPortal({children, theme, style}: {children: React.ReactNode; theme?: string; style?: React.CSSProperties}) {
+   const [, refresh] = React.useReducer(value => value + 1, 0);
+   React.useEffect(() => observeReaderUiTheme(refresh), []);
+-  const skin = ConfigService.getReaderConfig("appSkin") || "system";
+-  const currentTheme = theme || resolveReaderUiTheme(skin === "night" ? "dark" : skin === "system" ? "system" : "light", readSystemPrefersDark());
++  const currentTheme = theme || getReaderAppearance();
+   const source = document.querySelector(".viewer");
+   const root = ensureReaderOverlayRoot(document, source);
+   return createPortal(<div className="ros-reader-overlay" data-reader-ui-theme={currentTheme} style={style}>{children}</div>, root);
+diff --git a/src/pages/reader/component.tsx b/src/pages/reader/component.tsx
+index dd0698a..ddf4d56 100644
+--- a/src/pages/reader/component.tsx
++++ b/src/pages/reader/component.tsx
+@@ -1,3 +1,4 @@
++import { getReaderAppearance } from "../manager/readerAppearance";
+ import ReaderOverlayPortal from "./ReaderOverlayPortal";
+ import { resolveReaderUiTheme, readSystemPrefersDark } from "../manager/readerUiTheme";
+ import { observeReaderUiTheme } from "../manager/readerUiTheme";
+@@ -173,6 +174,7 @@ class Reader extends React.Component<ReaderProps, ReaderState> {
+   }
+   private stopThemeObserver: (() => void) | null = null;
+   componentDidMount() {
++    ConfigService.setReaderConfig("appSkin", getReaderAppearance() === "dark" ? "night" : "light");
+     this.stopThemeObserver = observeReaderUiTheme(() => this.forceUpdate());
+     if (ConfigService.getReaderConfig("isMergeWord") === "yes") {
+       document
+@@ -816,8 +818,7 @@ class Reader extends React.Component<ReaderProps, ReaderState> {
+       this.props.isSettingOpen;
+     const speechState = this.state.readerCenterPlaybackState;
+     const speechStateLabel = PLAYBACK_STATE_LABEL[speechState];
+-    const appSkin = ConfigService.getReaderConfig("appSkin") || "system";
+-    const readerChromeTheme = resolveReaderUiTheme(appSkin === "night" ? "dark" : appSkin === "system" ? "system" : "light", readSystemPrefersDark());
++    const readerChromeTheme = getReaderAppearance();
+     const pageBackground =
+       this.props.backgroundColor ||
+       ConfigService.getReaderConfig("backgroundColor") ||
+diff --git a/src/utils/reader/readerCenterThemeFollow.ts b/src/utils/reader/readerCenterThemeFollow.ts
+index 79d5ff5..280a409 100644
+--- a/src/utils/reader/readerCenterThemeFollow.ts
++++ b/src/utils/reader/readerCenterThemeFollow.ts
+@@ -1,3 +1,4 @@
++import { getReaderAppearance } from "../../pages/manager/readerAppearance";
+ import {
+   ConfigService,
+   KookitConfig,
+@@ -24,7 +25,7 @@ export function readReaderSystemPrefersDark(): boolean {
+ }
+ 
+ export function resolveReaderShellTheme(
+-  appSkin: string = ConfigService.getReaderConfig("appSkin") || "light",
++  appSkin: string = getReaderAppearance() === "dark" ? "night" : "light",
+   prefersDark: boolean = readReaderSystemPrefersDark()
+ ): ReaderShellTheme {
+   if (appSkin === "night") return "dark";
+@@ -74,10 +75,7 @@ export function applyReaderContentThemeFollow(
+   backgroundColor?: string;
+   textColor?: string;
+ } {
+-  const theme = resolveReaderShellTheme(
+-    ConfigService.getReaderConfig("appSkin") || "light",
+-    prefersDark
+-  );
++  const theme = getReaderAppearance();
+   if (readReaderContentThemeMode() !== "follow") {
+     return { theme, applied: false };
+   }
+-- 
+2.50.1 (Apple Git-155)
+

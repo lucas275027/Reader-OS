@@ -1,0 +1,470 @@
+diff --git a/src/components/readerSettings/modeControl/component.tsx b/src/components/readerSettings/modeControl/component.tsx
+--- a/src/components/readerSettings/modeControl/component.tsx
++++ b/src/components/readerSettings/modeControl/component.tsx
+@@ -11,7 +11,7 @@
+     if (this.props.currentBook.format === "PDF" && !ConfigService.getAllListConfig("convertPDFBooks").includes(this.props.currentBook.key) || this.props.currentBook.format.startsWith("CB")) {
+       ConfigService.setReaderConfig("pdfReaderMode", mode);
+     } else {
+-      ConfigService.setReaderConfig("readerMode", mode);
++      ConfigService.setReaderConfig(this.props.currentBook.format === "EPUB" ? "readerDocumentMode" : "readerMode", mode);
+     }
+     this.props.handleReaderMode(mode);
+     await this.props.renderBookFunc();
+diff --git a/src/containers/panels/navigationPanel/index.tsx b/src/containers/panels/navigationPanel/index.tsx
+--- a/src/containers/panels/navigationPanel/index.tsx
++++ b/src/containers/panels/navigationPanel/index.tsx
+@@ -26,5 +26,5 @@
+   mapStateToProps,
+   actionCreator
+ )(withTranslation()(NavigationPanel as any) as any) as ComponentType<Pick<NavigationPanelProps,
+-  "embedded" | "pane" | "requestedTab" | "searchRequest" | "onTabChange" | "totalDuration"
++  "embedded" | "pane" | "ask" | "requestedTab" | "searchRequest" | "onTabChange" | "totalDuration"
+ >>;
+diff --git a/src/containers/panels/navigationPanel/interface.tsx b/src/containers/panels/navigationPanel/interface.tsx
+--- a/src/containers/panels/navigationPanel/interface.tsx
++++ b/src/containers/panels/navigationPanel/interface.tsx
+@@ -1,9 +1,11 @@
++import type {ReactNode} from "react";
+ import BookModel from "../../../models/Book";
+ import HtmlBookModel from "../../../models/HtmlBook";
+ 
+ export interface NavigationPanelProps {
+   embedded?: boolean;
+   pane?: 'contents' | 'notes';
++  ask?: ReactNode;
+   requestedTab?: string;
+   searchRequest?: {keyword:string;run:boolean;id:number}|null;
+   onTabChange?: (tab:string)=>void;
+diff --git a/src/pages/reader/component.test.tsx b/src/pages/reader/component.test.tsx
+--- a/src/pages/reader/component.test.tsx
++++ b/src/pages/reader/component.test.tsx
+@@ -134,6 +134,23 @@
+     }
+   });
+ 
++  it("puts the chapter toggle on the left and keeps one entry for the inspector", async () => {
++    const originalWidth = window.innerWidth;
++    try {
++      window.innerWidth = 1440;
++      const reader = createReader();
++      const dom = document.createElement("div");
++      dom.innerHTML = renderToStaticMarkup(<AppearanceProvider>{reader.render()}</AppearanceProvider>);
++      const header = dom.querySelector('header')!;
++      const back = header.querySelector('[aria-label="回到书库"]')!;
++      expect(back.nextElementSibling?.getAttribute('aria-label')).toBe('目录');
++      expect(header.querySelector('[aria-label="AI 问书"]')).toBeNull();
++      expect(header.querySelector('[aria-label="笔记"]')).not.toBeNull();
++    } finally {
++      window.innerWidth = originalWidth;
++    }
++  });
++
+   it("starts with every auxiliary panel closed", () => {
+     const reader = createReader({
+       isNavLocked: true,
+@@ -270,6 +287,22 @@
+ 
+     expect(reader.state.isReadingMenuOpen).toBe(false);
+     expect(reader.state.isOpenLeftPanel).toBe(false);
++  });
++
++  it("keeps the EPUB inspector docked while the highlight editor owns focus", () => {
++    const originalWidth = window.innerWidth;
++    try {
++      window.innerWidth = 1440;
++      const reader = createReader();
++      reader.handleReadingMenuItem("notes");
++      const previous = reader.props;
++      reader.props = {...previous, isOpenMenu: true, menuMode: "note"};
++      reader.componentDidUpdate(previous);
++      const markup = renderToStaticMarkup(<AppearanceProvider>{reader.render()}</AppearanceProvider>);
++      expect(markup).toMatch(/aria-label="读书笔记面板"[^>]+inert=""/);
++    } finally {
++      window.innerWidth = originalWidth;
++    }
+   });
+ 
+   it("does not reopen reader chrome while a blocking popup is open", () => {
+diff --git a/src/pages/reader/component.tsx b/src/pages/reader/component.tsx
+--- a/src/pages/reader/component.tsx
++++ b/src/pages/reader/component.tsx
+@@ -269,6 +269,8 @@
+           )) ||
+         book.format.startsWith("CB")
+           ? ConfigService.getReaderConfig("pdfReaderMode") || "scroll"
++          : book.format === "EPUB"
++          ? ConfigService.getReaderConfig("readerDocumentMode") || "scroll"
+           : ConfigService.getReaderConfig("readerMode") || "double";
+       this.props.handleReaderMode(readerMode);
+       this.props.handleReadingBook(book);
+@@ -309,10 +311,14 @@
+         this.cancelEnterReader(position);
+         this.cancelLeaveReader(position);
+       });
+-      this.setState({
+-        ...CLOSED_READER_CHROME_STATE,
+-        isProgressExpanded: false,
+-      });
++      if (this.supportsDockedPanels() && ["contents", "notes", "ai"].includes(this.state.activeReadingMenuItem || "")) {
++        this.setState({ isProgressExpanded: false });
++      } else {
++        this.setState({
++          ...CLOSED_READER_CHROME_STATE,
++          isProgressExpanded: false,
++        });
++      }
+     }
+   }
+ 
+@@ -503,7 +509,7 @@
+     this.handleReadingMenuItem(item);
+   };
+   private supportsDockedPanels() {
+-    return this.props.currentBook.format === 'EPUB' && (window.innerWidth || document.body.clientWidth) >= 1120;
++    return this.props.currentBook.format === 'EPUB' && (window.innerWidth || document.body.clientWidth) >= 1040;
+   }
+   handleNavigationRequest = (event: Event) => this.openNavigationRequest(event,false);
+   handleNavigationToggle = (event: Event) => this.openNavigationRequest(event,true);
+@@ -578,7 +584,7 @@
+     }
+     if (this.supportsDockedPanels() && this.state.contentsDocked) {
+       this.setState({ contentsDocked: false }, () =>
+-        document.querySelector<HTMLButtonElement>('[data-reader-toolbar-primary] [data-reader-command="contents"]')?.focus()
++        document.querySelector<HTMLButtonElement>('[data-reader-document-toolbar] [data-reader-command="contents"]')?.focus()
+       );
+       return;
+     }
+@@ -925,13 +931,13 @@
+       window.innerWidth || document.body.clientWidth
+     );
+     return (
+-      <div className={`viewer ${readerSurface.surface}`} data-reader-ui-theme={readerChromeTheme} data-reader-split={canDock ? paneLayout || "ready" : undefined} data-reader-book-page={this.props.currentBook.key} data-reader-book-ready={this.props.htmlBook?.key === this.props.currentBook.key} style={readerShellStyle}>
++      <div className={`viewer ${readerSurface.surface}`} data-reader-ui-theme={readerChromeTheme} data-reader-split={canDock ? paneLayout || "ready" : undefined} data-reader-document-flow={this.props.currentBook.format === "EPUB" && this.props.readerMode === "scroll" ? "" : undefined} data-reader-book-page={this.props.currentBook.key} data-reader-book-ready={this.props.htmlBook?.key === this.props.currentBook.key} style={readerShellStyle}>
+         <Tooltip id="my-tooltip" style={{ zIndex: 25 }} />
+ 
+         <ReaderPaperThemeSync bookKey={this.props.currentBook.key} onBackground={this.props.handleBackgroundColor} onRender={this.props.renderBookFunc}/>
+         <ReaderChrome title={this.props.currentBook.name} chapter={chapterTitle}
+           percentage={this.props.percentage || 0} active={this.state.activeReadingMenuItem}
+-          docked={canDock} contentsOpen={leftPane}
++          docked={canDock} contentsOpen={leftPane} inspectorOpen={rightPane}
+           railHidden={!!this.state.activeReadingMenuItem && !(leftPane && this.state.activeReadingMenuItem === "contents") && !rightPane && ["contents","notes","appearance","ai","speech"].includes(this.state.activeReadingMenuItem)} blocked={isReaderChromeBlocked} progressOpen={this.state.isProgressExpanded}
+           speechStatus={PLAYBACK_STATE_LABEL[this.state.readerCenterPlaybackState]}
+           onBack={this.handleReturnToLibrary} onSelect={this.handleReadingMenuItem}
+@@ -1038,11 +1044,15 @@
+             searchRequest={this.state.readerSearchRequest}
+             onTabChange={(tab: string) => this.setState({contentsDocked: true, contentsDockTab: tab})}/>
+         </aside>}
+-        {rightPane && <aside className={readerSurface.rightDock} aria-label={this.state.activeReadingMenuItem === 'ai' ? 'AI 问书面板' : '读书笔记面板'} id="reader-context-dock"
++        {rightPane && <aside className={readerSurface.rightDock} data-reader-inspector="" aria-label={this.state.activeReadingMenuItem === 'ai' ? 'AI 问书面板' : '读书笔记面板'} id="reader-context-dock"
+           {...(isReaderChromeBlocked ? {inert: '', 'aria-hidden':true} : {})}>
+-          {this.state.activeReadingMenuItem === 'ai' ? this.renderContextPanelContent() : <NavigationPanel embedded pane="notes" totalDuration={this.state.totalDuration}
+-            requestedTab={['notes', 'highlights', 'info'].includes(this.state.readerNavigationTab) ? this.state.readerNavigationTab : 'notes'}
+-            onTabChange={(tab: string) => this.setState({readerNavigationTab: tab})}/>}
++          <NavigationPanel embedded pane="notes" totalDuration={this.state.totalDuration}
++            requestedTab={this.state.activeReadingMenuItem === 'ai' ? 'ask' : ['notes', 'highlights', 'info'].includes(this.state.readerNavigationTab) ? this.state.readerNavigationTab : 'notes'}
++            ask={this.state.activeReadingMenuItem === 'ai' ? this.renderContextPanelContent() : null}
++            onTabChange={(tab: string) => {
++              if (tab === 'ask') void this.openReaderAiPanel();
++              else this.setState({...getReaderChromeStateForMenuItem('notes'), readerNavigationTab: tab});
++            }}/>
+         </aside>}
+         <ReaderPanel open={!isReaderChromeBlocked && !rightPane && !(leftPane && this.state.activeReadingMenuItem === 'contents') && !!this.state.activeReadingMenuItem && ["contents","notes","appearance","ai"].includes(this.state.activeReadingMenuItem)}
+           label={this.state.activeReadingMenuItem === "appearance" ? "字体与排版" : this.state.activeReadingMenuItem === "ai" ? "AI 问书" : this.state.activeReadingMenuItem === "notes" ? "笔记" : "目录"}
+diff --git a/src/reader-ui/library/LibraryWorkspace.module.css b/src/reader-ui/library/LibraryWorkspace.module.css
+--- a/src/reader-ui/library/LibraryWorkspace.module.css
++++ b/src/reader-ui/library/LibraryWorkspace.module.css
+@@ -155,3 +155,10 @@
+ .resume:focus-visible, .recentAddition:focus-visible { outline:2px solid var(--ui-accent); outline-offset:2px; }
+ 
+ .browseControls[hidden] { display:none; }
++
++/* Home sections follow the reader's document rhythm. */
++.readingHome { gap:30px; padding-top:12px; }
++.homeSection { border-top:1px solid var(--ui-border-subtle); padding-top:16px; }
++.homeSection h2 { margin-bottom:14px; font-weight:600; }
++.continueGrid .resume { min-height:72px; border-radius:8px; }
++.recentAddition.recentAddition { border-radius:8px; }
+diff --git a/src/reader-ui/reader/AiPanel.module.css b/src/reader-ui/reader/AiPanel.module.css
+--- a/src/reader-ui/reader/AiPanel.module.css
++++ b/src/reader-ui/reader/AiPanel.module.css
+@@ -53,3 +53,13 @@
+ .inputRow textarea{font-size:14px;font-weight:400;line-height:1.7;}
+ .inputRow>button{--brick-button-padding-inline:0px;inline-size:32px;min-block-size:32px;block-size:32px;margin-block-end:2px;}
+ @media(max-width:480px){.assistant{padding:14px;}.user{margin-inline-start:16px;}.quickPrompts>button{font-size:11px;}}
++
++:global([data-reader-inspector]) .context { text-align:start; font-size:12px; }
++:global([data-reader-inspector]) .assistant {
++ padding:6px 0 12px;
++ background:transparent;
++ border-radius:0;
++ border-bottom:1px solid var(--ui-border-subtle);
++}
++:global([data-reader-inspector]) .inputRow { border-radius:10px; }
++:global([data-reader-inspector]) .quickPrompts > button { border-radius:7px; }
+diff --git a/src/reader-ui/reader/ContentsPanel.module.css b/src/reader-ui/reader/ContentsPanel.module.css
+--- a/src/reader-ui/reader/ContentsPanel.module.css
++++ b/src/reader-ui/reader/ContentsPanel.module.css
+@@ -12,3 +12,27 @@
+ .contents [aria-current="location"]>[data-slot="tree-item-content"] [data-slot="tree-item-text"]{font-weight:600;}
+ /* Pointer selection stays quiet; keyboard users retain the Tree focus cue. */
+ .contents :global(.brick-tree):not(:focus-visible){--brick-tree-focus-ring-width:0px;}
++
++:global([data-reader-split]) .contents { gap:5px; }
++:global([data-reader-split]) .contents :global(.brick-input) {
++ --brick-input-background:var(--ui-subtle);
++ --brick-input-border:transparent;
++ --brick-input-radius:7px;
++ --brick-input-min-block-size:34px;
++}
++:global([data-reader-split]) .contents :global(.brick-tree) {
++ --brick-tree-row-padding-inline:6px;
++ --brick-tree-row-padding-block:3px;
++ --brick-tree-depth-indent:12px;
++ --brick-tree-selected-background:var(--ui-accent-soft);
++}
++:global([data-reader-split]) .contents [data-slot="tree-item-content"] {
++ min-height:34px;
++ border:0;
++ border-radius:6px;
++}
++:global([data-reader-split]) .contents [data-slot="tree-item-text"] { line-height:1.45; }
++:global([data-reader-split]) .contents [aria-current="location"] > [data-slot="tree-item-content"] {
++ background:var(--ui-accent-soft);
++}
++:global([data-reader-split]) .expandActions button { font-size:11px; font-weight:400; }
+diff --git a/src/reader-ui/reader/NavigationWorkspace.module.css b/src/reader-ui/reader/NavigationWorkspace.module.css
+--- a/src/reader-ui/reader/NavigationWorkspace.module.css
++++ b/src/reader-ui/reader/NavigationWorkspace.module.css
+@@ -27,3 +27,21 @@
+ .tabs{margin-bottom:6px;}
+ .pinButton{color:var(--ui-muted);font-size:12px;}
+ .searchSlot.searchSlot :global(.brick-input){--brick-input-background:var(--ui-subtle);--brick-input-border:transparent;--brick-input-hover-border:transparent;--brick-input-radius:999px;}
++
++.workspace[data-navigation-pane] { gap:8px; }
++.workspace[data-navigation-pane="notes"] { height:100%; grid-template-rows:auto minmax(0,1fr); }
++.workspace[data-navigation-pane="notes"] .inspectorTabs:first-child { grid-row:1 / -1; }
++.inspectorTabs { display:flex; flex-direction:column; min-height:0; }
++.inspectorTabs .tabs { flex:none; }
++.workspace[data-navigation-pane] .tabs { margin-bottom:8px; }
++.workspace[data-navigation-pane] .tabs button { font-size:13px; padding-inline:8px; min-height:36px; }
++.workspace[data-navigation-pane] .mark {
++ background:transparent;
++ border:0;
++ border-bottom:1px solid var(--ui-border-subtle);
++ border-radius:0;
++ padding:12px 3px 14px;
++ gap:8px;
++}
++.workspace[data-navigation-pane] .quote { border-inline-start:2px solid var(--ui-accent-text); padding-inline-start:10px; }
++.inspectorTabs .askTab { flex:1; min-height:0; }
+diff --git a/src/reader-ui/reader/NavigationWorkspace.tsx b/src/reader-ui/reader/NavigationWorkspace.tsx
+--- a/src/reader-ui/reader/NavigationWorkspace.tsx
++++ b/src/reader-ui/reader/NavigationWorkspace.tsx
+@@ -43,13 +43,13 @@
+      <BookProgress value={ConfigService.getAllMapConfig('recordLocation')?.[props.currentBook.key]?.percentage} label="当前图书阅读进度"/>
+    </div>
+  </div>;
+- if (props.pane === 'notes') tabs.push(['info', '本书']);
++ if (props.pane === 'notes') tabs.push(['info', '本书'], ['ask', '问书']);
+  return <NavigationSearchSlot.Provider value={searchSlot}>
+-   <div className={css.workspace}>
++   <div className={css.workspace} data-navigation-pane={props.pane}>
+      {(!props.pane || (props.pane === 'contents' && tab === 'search')) && <div ref={setSearchSlot} className={css.searchSlot}/>}
+      {!props.pane && summary}
+      {props.pane !== 'contents' && weReadLinked && <Button size="sm" variant="ghost" onClick={()=>window.dispatchEvent(new Event('reader-os:sync-weread'))}>同步微信读书笔记</Button>}
+-     <Tabs.Root value={tab} onValueChange={value=>{setTab(value);props.onTabChange?.(value);}}>
++     <Tabs.Root className={props.pane === "notes" ? css.inspectorTabs : undefined} value={tab} onValueChange={value=>{setTab(value);props.onTabChange?.(value);}}>
+        <Tabs.List className={css.tabs} aria-label={props.pane === 'notes' ? '本书笔记与资料' : '阅读导航'}>
+          {tabs.map(([value,label])=><Tabs.Trigger key={value} value={value}>{label}</Tabs.Trigger>)}
+        </Tabs.List>
+@@ -60,7 +60,10 @@
+        {tabs.filter(([id])=>['bookmarks','notes','highlights'].includes(id)).map(([value])=>
+          <Tabs.Content key={value} value={value} inset="none"><BookNavList currentTab={value}/></Tabs.Content>
+        )}
+-       {props.pane === 'notes' && <Tabs.Content value="info" inset="none">{summary}<p>{props.currentBook.format}</p></Tabs.Content>}
++       {props.pane === 'notes' && <>
++         <Tabs.Content value="info" inset="none">{summary}<p className={css.meta}>{props.currentBook.format}</p></Tabs.Content>
++         <Tabs.Content className={css.askTab} value="ask" inset="none">{props.ask}</Tabs.Content>
++       </>}
+      </Tabs.Root>
+      {error&&<Message error>{error}</Message>}
+      {!props.pane && <Button className={css.pinButton} size="sm" variant="ghost" tone="neutral" onClick={()=>{
+diff --git a/src/reader-ui/reader/ReaderChrome.module.css b/src/reader-ui/reader/ReaderChrome.module.css
+--- a/src/reader-ui/reader/ReaderChrome.module.css
++++ b/src/reader-ui/reader/ReaderChrome.module.css
+@@ -109,3 +109,60 @@
+  background:var(--ui-accent-soft);
+ }
+ .headerTools .toolbar svg { width:18px; height:18px; }
++
++.header[data-reader-document-toolbar] {
++ inset-inline:0;
++ height:54px;
++ box-sizing:border-box;
++ padding:0 12px;
++ gap:4px;
++ background:var(--ui-canvas);
++ border-bottom:1px solid var(--reader-rule);
++}
++.header[data-reader-document-toolbar] .bookTitle {
++ margin-inline:10px;
++ gap:12px;
++}
++.header[data-reader-document-toolbar] .bookTitle strong { color:var(--ui-text); }
++.header[data-reader-document-toolbar] button {
++ --brick-button-foreground:var(--ui-secondary);
++ --brick-button-min-block-size:36px;
++ --brick-button-padding-inline:8px;
++ border-radius:7px;
++}
++.header[data-reader-document-toolbar] button[aria-expanded=true] {
++ color:var(--ui-accent-text);
++ background:var(--ui-accent-soft);
++}
++.header[data-reader-document-toolbar] button:focus-visible {
++ outline:2px solid var(--ui-accent-text);
++ outline-offset:1px;
++}
++.header[data-reader-document-toolbar] .headerActions { align-items:center; gap:4px; }
++.header[data-reader-document-toolbar] .toolbar.toolbar {
++ background:transparent;
++ border:0;
++ border-radius:0;
++ box-shadow:none;
++ backdrop-filter:none;
++ padding:0 7px 0 0;
++ border-inline-end:1px solid var(--reader-rule);
++}
++.header[data-reader-document-toolbar] .toolbar :global(.brick-toolbar__button) {
++ width:36px;
++ height:36px;
++ min-height:36px;
++ border-radius:7px;
++}
++:global([data-reader-split]) .readingFooter {
++ bottom:4px;
++ left:var(--reader-stage-left);
++ right:var(--reader-stage-right);
++}
++:global([data-reader-split]) .footerScrubber { max-width:440px; }
++:global([data-reader-split]) .edgeNavigation { left:var(--reader-stage-left); right:var(--reader-stage-right); }
++:global([data-reader-document-flow][data-reader-split]) .edgeNavigation .previousPage,
++:global([data-reader-document-flow][data-reader-split]) .edgeNavigation .nextPage { opacity:.36; }
++:global([data-reader-document-flow][data-reader-split]) .edgeNavigation .previousPage:hover,
++:global([data-reader-document-flow][data-reader-split]) .edgeNavigation .nextPage:hover,
++:global([data-reader-document-flow][data-reader-split]) .edgeNavigation button:focus-visible { opacity:1; }
+diff --git a/src/reader-ui/reader/ReaderChrome.tsx b/src/reader-ui/reader/ReaderChrome.tsx
+--- a/src/reader-ui/reader/ReaderChrome.tsx
++++ b/src/reader-ui/reader/ReaderChrome.tsx
+@@ -18,13 +18,14 @@
+   speechStatus?: string;
+   orientation?: 'vertical' | 'horizontal';
+   contentsOpen?: boolean;
++  documentTools?: boolean;
+ }
+-export function ReaderToolRail({active,onSelect,orientation='vertical',contentsOpen=false,speechStatus='未开始'}:ReaderRailProps) {
++export function ReaderToolRail({active,onSelect,orientation='vertical',contentsOpen=false,documentTools=false,speechStatus='未开始'}:ReaderRailProps) {
+   const {mode,setMode}=useAppearance();
+   const playbackId=React.useId();
+   const hasPlayback=speechStatus!=='未开始';
+   return <div className={css.toolbarDock}><Toolbar.Root orientation={orientation} variant="plain" ariaLabel="阅读工具栏" className={css.toolbar}>
+-    {actions.map(action=><Toolbar.Button key={action.id} data-reader-command={action.id} title={action.id==='speech'?`朗读 · ${speechStatus}`:action.label} aria-label={action.label} aria-describedby={action.id==='speech'&&hasPlayback?playbackId:undefined} data-playback-state={action.id==='speech'&&hasPlayback?speechStatus:undefined} aria-expanded={active===action.id || (action.id==='contents' && contentsOpen)} onClick={event=>onSelect(action.id,event.currentTarget as HTMLButtonElement)}><ReaderIcon name={action.icon}/>{action.id==='speech'&&hasPlayback&&<span id={playbackId} role="status" className={css.playbackBadge}>{speechStatus}</span>}</Toolbar.Button>)}
++    {actions.filter(action=>!documentTools || action.id === "appearance" || action.id === "speech").map(action=><Toolbar.Button key={action.id} data-reader-command={action.id} title={action.id==='speech'?`朗读 · ${speechStatus}`:action.label} aria-label={action.label} aria-describedby={action.id==='speech'&&hasPlayback?playbackId:undefined} data-playback-state={action.id==='speech'&&hasPlayback?speechStatus:undefined} aria-expanded={active===action.id || (action.id==='contents' && contentsOpen)} onClick={event=>onSelect(action.id,event.currentTarget as HTMLButtonElement)}><ReaderIcon name={action.icon}/>{action.id==='speech'&&hasPlayback&&<span id={playbackId} role="status" className={css.playbackBadge}>{speechStatus}</span>}</Toolbar.Button>)}
+     <Toolbar.Button title={mode==='dark'?'切换到浅色模式':'切换到深色模式'} aria-label={mode==='dark'?'切换到浅色模式':'切换到深色模式'} onClick={()=>setMode(mode==='dark'?'light':'dark')}><ReaderIcon name={mode==='dark'?'sun':'moon'}/></Toolbar.Button>
+   </Toolbar.Root></div>;
+ }
+@@ -46,7 +47,8 @@
+   footer,
+   railHidden = false,
+   docked = false,
+-  contentsOpen = false
++  contentsOpen = false,
++  inspectorOpen = false
+ }: {
+   title: string;
+   chapter: string;
+@@ -65,6 +67,7 @@
+   railHidden?: boolean;
+   docked?: boolean;
+   contentsOpen?: boolean;
++  inspectorOpen?: boolean;
+   footer?: React.ReactNode;
+ }) {
+   const [busy, setBusy] = React.useState(false),
+@@ -92,14 +95,16 @@
+     }
+   };
+   const percent = Math.max(0, Math.min(100, Math.round(percentage * 100))) || 0;
+-  return <><header className={css.header}>
+-    <Button variant="ghost" aria-label="回到书库" disabled={blocked} onClick={onBack}><ReaderIcon name="library" /></Button>
++  return <><header className={css.header} data-reader-document-toolbar={docked || undefined}>
++    <Button variant="ghost" aria-label="回到书库" disabled={blocked} onClick={onBack}><ReaderIcon name={docked ? "previous" : "library"} /></Button>
++    {docked && <Button variant="ghost" tone="neutral" title="切换章节目录" aria-label="目录" aria-expanded={contentsOpen} aria-controls={contentsOpen ? "reader-contents-dock" : undefined} disabled={blocked} data-reader-command="contents" onClick={event=>onSelect("contents",event.currentTarget as HTMLButtonElement)}><ReaderIcon name="list" /></Button>}
+     <div className={css.bookTitle}><strong title={title}>{title}</strong>{chapter && <span aria-label="当前章节" title={chapter}>{chapter}</span>}</div>
+     <div className={css.headerActions}>
+       {docked && !blocked && <div data-reader-toolbar-primary="" className={css.headerTools} hidden={railHidden}>
+-        <ReaderToolRail active={active} contentsOpen={contentsOpen} onSelect={onSelect} orientation="horizontal" speechStatus={speechStatus}/>
++        <ReaderToolRail active={active} documentTools onSelect={onSelect} orientation="horizontal" speechStatus={speechStatus}/>
+       </div>}
+       {bookmark}{fullscreen}
++      {docked && <Button variant="ghost" tone="neutral" title="切换读书笔记" aria-label="笔记" aria-expanded={inspectorOpen} aria-controls={inspectorOpen ? "reader-context-dock" : undefined} disabled={blocked} data-reader-command="notes" onClick={event=>onSelect(active === "ai" ? "ai" : "notes",event.currentTarget as HTMLButtonElement)}><ReaderIcon name="knowledge"/></Button>}
+     </div>
+   </header>
+   {!docked && !blocked && <div data-reader-toolbar-primary="" hidden={railHidden}><ReaderToolRail active={active} onSelect={onSelect} speechStatus={speechStatus}/></div>}
+diff --git a/src/reader-ui/reader/ReaderSurface.module.css b/src/reader-ui/reader/ReaderSurface.module.css
+--- a/src/reader-ui/reader/ReaderSurface.module.css
++++ b/src/reader-ui/reader/ReaderSurface.module.css
+@@ -72,3 +72,53 @@
+ }
+ .surface[data-reader-split] :global(.left-panel),
+ .surface[data-reader-split] :global(.right-panel) { display:none; }
++
++/* The desktop reader uses one canvas with two flush, independently scrollable panes. */
++.surface[data-reader-split] {
++ --reader-left-column:clamp(206px, 17vw, 280px);
++ --reader-right-column:clamp(288px, 24vw, 376px);
++ --reader-stage-left:20px;
++ --reader-stage-right:20px;
++ --reader-rule:color-mix(in srgb, var(--ui-text) 11%, var(--ui-canvas));
++ --reader-pane:#f4f5f3;
++ --ui-canvas:#fbfcfa;
++ --ui-text:#202927;
++ --ui-secondary:#50615b;
++ --ui-muted:#50615b;
++ --ui-accent-text:#216455;
++ --ui-accent-soft:#e3efe9;
++ --ui-subtle:#ecf0ed;
++ --ui-border-subtle:var(--reader-rule);
++ background:var(--reader-center-page-background, var(--ui-canvas));
++}
++.surface[data-reader-ui-theme=dark][data-reader-split] {
++ --reader-pane:#1c2426;
++ --ui-canvas:#171e20;
++ --ui-text:#e0e9e6;
++ --ui-secondary:#abbcb7;
++ --ui-muted:#9eafa9;
++ --ui-accent-text:#94d8c5;
++ --ui-accent-soft:#273c39;
++ --ui-subtle:#253034;
++}
++.surface:is([data-reader-split=left], [data-reader-split=both]) { --reader-stage-left:calc(var(--reader-left-column) + 20px); }
++.surface:is([data-reader-split=right], [data-reader-split=both]) { --reader-stage-right:calc(var(--reader-right-column) + 20px); }
++.surface[data-reader-split] :global(.background-box1) { display:none; }
++.surface[data-reader-split][data-reader-split] :global(#page-area.html-viewer-page) {
++ left:var(--reader-stage-left) !important;
++ right:var(--reader-stage-right) !important;
++ top:74px !important;
++ bottom:68px !important;
++ width:auto !important;
++ border-radius:0 !important;
++}
++.surface[data-reader-split][data-reader-document-flow] :global(#page-area.html-viewer-page) {
++ width:min(750px, calc(100% - var(--reader-stage-left) - var(--reader-stage-right))) !important;
++ margin-inline:auto !important;
++}
++.leftDock, .rightDock {
++ inset-block-start:54px;
++ padding:12px 13px 18px;
++ background:var(--reader-pane, var(--ui-base));
++ scrollbar-width:thin;
++}

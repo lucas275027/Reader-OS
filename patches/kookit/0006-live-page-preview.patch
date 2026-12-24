@@ -1,0 +1,165 @@
+diff --git a/src/renders/GeneralRender.ts b/src/renders/GeneralRender.ts
+--- a/src/renders/GeneralRender.ts
++++ b/src/renders/GeneralRender.ts
+@@ -291,7 +291,7 @@
+     );
+     this.trigger("scroll-text");
+   }
+-  async goToPage(targetPage: number) {
++  private positionPage(targetPage: number, immediate = false) {
+     if (this.readerMode === "scroll") {
+       if (targetPage < 0) {
+         targetPage = 1;
+@@ -321,9 +321,9 @@
+           left: 0,
+           top: targetScrollTop,
+           behavior:
+-            this.animation === "sliding" && this.isMobile !== "yes"
++            !immediate && this.animation === "sliding" && this.isMobile !== "yes"
+               ? "smooth"
+-              : "auto",
++              : immediate ? "instant" as ScrollBehavior : "auto",
+         });
+       } else {
+         let section = Math.floor(this.element.clientWidth / 12);
+@@ -344,12 +344,15 @@
+           top: 0,
+           left: targetScrollLeft,
+           behavior:
+-            this.animation === "sliding" && this.isMobile !== "yes"
++            !immediate && this.animation === "sliding" && this.isMobile !== "yes"
+               ? "smooth"
+-              : "auto",
++              : immediate ? "instant" as ScrollBehavior : "auto",
+         });
+       }
+     }
++  }
++  async goToPage(targetPage: number) {
++    this.positionPage(targetPage);
+     await this.record();
+   }
+   resolveChapter(href: string) {
+@@ -1164,6 +1167,37 @@
+   getLiveBookBlocks(): HTMLElement[] {
+     const doc = this.getDocument();
+     return doc ? getBlockElement(doc.body) : [];
++  }
++  async previewBookPage(targetPage: number, shouldCommit: () => boolean) {
++    const map = this.bookPageMap;
++    const doc = this.getDocument();
++    const iframe = this.getIframe();
++    if (!map?.totalPage || !doc || !iframe || !shouldCommit()) return false;
++
++    const location = blockIndexForBookPage(map, targetPage);
++    const chapterChanged = Number(this.tempLocation.chapterDocIndex) !== location.chapterIndex;
++    if (chapterChanged) {
++      const chapter = this.chapterDocList[location.chapterIndex];
++      const rendered = await handleRenderChapter(
++        location.chapterIndex, chapter.label, chapter.href, this.chapterDocList,
++        this.element, this.readerMode, this.format, this.tempLocation, doc, iframe,
++        false, shouldCommit
++      );
++      if (!rendered) return false;
++    }
++
++    // Keep the existing document when scrubbing within a chapter. For a new
++    // chapter, put its target spread in place before notifying the viewer.
++    this.positionPage(location.chapterPage, true);
++    if (chapterChanged) {
++      await this.record(true, false);
++      this.trigger("rendered");
++    }
++    return true;
++  }
++  async finishBookPagePreview() {
++    await this.record(true);
++    this.addPageAnimation();
+   }
+   async goToBookPage(targetPage: number) {
+     if (!this.bookPageMap) {
+@@ -1331,8 +1365,8 @@
+     this.bookPageMap = null;
+     this.bookPageMapFingerprint = "";
+   }
+-  async record() {
+-    if (this.animation !== "none" && this.isMobile !== "yes") {
++  async record(immediate = false, notify = true) {
++    if (!immediate && this.animation !== "none" && this.isMobile !== "yes") {
+       await new Promise((r) => setTimeout(r, 1000));
+     }
+     let doc = this.getDocument();
+@@ -1344,9 +1378,10 @@
+       this.chapterDocList,
+       this.tempLocation,
+       doc,
+-      null
+-    );
+-    this.trigger("page-changed");
++      null,
++      immediate
++    );
++    if (notify) this.trigger("page-changed");
+   }
+   getPosition() {
+     return this.tempLocation;
+diff --git a/src/utils/navigationUtil.ts b/src/utils/navigationUtil.ts
+--- a/src/utils/navigationUtil.ts
++++ b/src/utils/navigationUtil.ts
+@@ -331,7 +331,8 @@
+   tempLocation: any,
+   doc: Document,
+   iframe: any,
+-  targetHref: string | false = ""
++  targetHref: string | false = "",
++  shouldCommit = () => true
+ ) => {
+   if (
+     (chapterTitle && !chapterDocIndex) ||
+@@ -372,6 +373,7 @@
+   if (!reuseChapter) {
+     // Read and prepare the source while the previous chapter is still visible.
+     const chapterText = await handleOneChapterDoc(chapter.text, false);
++    if (!shouldCommit()) return false;
+     let bodyAttrs = getBodyAttributes(chapterText);
+     const viewport = getViewportSize(chapterText);
+     doc.body.innerHTML = chapterText;
+@@ -470,6 +472,7 @@
+     const destination = getChapterAnchor(doc, targetHref) ? targetHref : "";
+     await handleScrollPosition(element, readerMode, "", "", destination, "", doc);
+   }
++  return true;
+ };
+ 
+ export function getBodyAttributes(htmlStr: string) {
+@@ -711,9 +714,10 @@
+   chapterDocList: ChapterDoc[],
+   tempLocation: any,
+   doc: Document,
+-  targetNode: HTMLElement | null
+-) => {
+-  if (lock) return;
++  targetNode: HTMLElement | null,
++  immediate = false
++) => {
++  if (lock && !immediate) return;
+   let nodeList = getBlockElement(doc.body);
+   let visibleNode = nodeList.filter(
+     (s) =>
+@@ -767,10 +771,12 @@
+       (await progressInfo(readerMode, doc, element))?.currentPage + "";
+   }
+ 
+-  lock = true;
+-  setTimeout(() => {
+-    lock = false;
+-  }, 100);
++  if (!immediate) {
++    lock = true;
++    setTimeout(() => {
++      lock = false;
++    }, 100);
++  }
+ };
+ export const isCurrentNodeFarFromParrent = (
+   targetNode: HTMLElement,

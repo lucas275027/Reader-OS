@@ -1,0 +1,1489 @@
+From b0375e3bb6c791a53664d4d512021ab322abdd3c Mon Sep 17 00:00:00 2001
+From: lucas275027 <lucas.yelei@icloud.com>
+Date: Fri, 16 Oct 2026 10:08:40 +0800
+Subject: [PATCH] feat: replace annotation editing with controlled task UI and
+ source-safe commands
+
+---
+ src/components/popups/popupBox/component.tsx  |   7 +-
+ src/components/popups/popupNote/component.tsx | 496 +++++-------------
+ src/components/popups/popupNote/index.tsx     |   1 +
+ src/components/popups/popupNote/interface.tsx |   1 +
+ src/pages/manager/component.tsx               |  13 +-
+ .../adapters/annotationCommands.test.ts       | 133 +++++
+ src/reader-ui/adapters/annotationCommands.ts  | 119 +++++
+ .../adapters/annotationSource.test.ts         |  29 +
+ .../adapters/selectionSnapshot.test.ts        |  60 +++
+ src/reader-ui/adapters/selectionSnapshot.ts   |  57 ++
+ .../annotations/AnnotationEditor.module.css   |   7 +
+ .../annotations/AnnotationEditor.test.tsx     | 142 +++++
+ .../annotations/AnnotationEditor.tsx          | 201 +++++++
+ src/reader-ui/overlays/Dialog.tsx             |   5 +-
+ src/reader-ui/overlays/TaskSurface.module.css |   2 +
+ src/reader-ui/primitives/Controls.tsx         |  11 +-
+ 16 files changed, 881 insertions(+), 403 deletions(-)
+ create mode 100644 src/reader-ui/adapters/annotationCommands.test.ts
+ create mode 100644 src/reader-ui/adapters/annotationCommands.ts
+ create mode 100644 src/reader-ui/adapters/annotationSource.test.ts
+ create mode 100644 src/reader-ui/adapters/selectionSnapshot.test.ts
+ create mode 100644 src/reader-ui/adapters/selectionSnapshot.ts
+ create mode 100644 src/reader-ui/annotations/AnnotationEditor.module.css
+ create mode 100644 src/reader-ui/annotations/AnnotationEditor.test.tsx
+ create mode 100644 src/reader-ui/annotations/AnnotationEditor.tsx
+ create mode 100644 src/reader-ui/overlays/TaskSurface.module.css
+
+diff --git a/src/components/popups/popupBox/component.tsx b/src/components/popups/popupBox/component.tsx
+index d88c473..294f59e 100644
+--- a/src/components/popups/popupBox/component.tsx
++++ b/src/components/popups/popupBox/component.tsx
+@@ -19,7 +19,7 @@ function getDefaultHeight(menuMode: string) {
+   return 320;
+ }
+ 
+-class PopupBox extends React.Component<PopupBoxProps, PopupBoxStates> {
++class LegacyPopupBox extends React.Component<PopupBoxProps, PopupBoxStates> {
+   highlighter: any;
+   timer!: NodeJS.Timeout;
+   key: any;
+@@ -191,4 +191,7 @@ class PopupBox extends React.Component<PopupBoxProps, PopupBoxStates> {
+   }
+ }
+ 
+-export default PopupBox;
++export default function PopupBox(props: PopupBoxProps) {
++  if (props.menuMode === "note") return <PopupNote key={`${props.currentBook.key}:${props.noteKey || "new"}`} {...({chapterDocIndex:props.chapterDocIndex,chapter:props.chapter,handleExistingHighlightClick:props.handleExistingHighlightClick} as any)}/>;
++  return <LegacyPopupBox {...props}/>;
++}
+diff --git a/src/components/popups/popupNote/component.tsx b/src/components/popups/popupNote/component.tsx
+index 19996ea..ba99151 100644
+--- a/src/components/popups/popupNote/component.tsx
++++ b/src/components/popups/popupNote/component.tsx
+@@ -1,386 +1,124 @@
+-import React from "react";
+-import "./popupNote.css";
+-import Note from "../../../models/Note";
+-import _ from "underscore";
+-import { PopupNoteProps, PopupNoteState } from "./interface";
+-import NoteTag from "../../noteTag/component";
+-import { Trans } from "react-i18next";
+-import toast from "react-hot-toast";
+-import { getIframeDoc } from "../../../utils/reader/docUtil";
+-import {
+-  ConfigService,
+-  HighlightUtil,
+-} from "../../../assets/lib/kookit-extra-browser.min";
+-import DatabaseService from "../../../utils/storage/databaseService";
+-import ColorOption from "../../colorOption";
+-import copy from "copy-text-to-clipboard";
+-import {
+-  normalizeTagSuggestionResult,
+-  requestTagSuggestions,
+-} from "../../../utils/reader/readerCenterTagSuggestions";
+-import {
+-  postAnnotationDelete,
+-  postAnnotationUpsert,
+-} from "../../../utils/reader/readerCenterAnnotationBridge";
+-class PopupNote extends React.Component<PopupNoteProps, PopupNoteState> {
+-  highlightUtil: any;
+-  isMountedFlag = false;
+-  constructor(props: PopupNoteProps) {
+-    super(props);
+-    this.highlightUtil = new HighlightUtil(ConfigService);
+-    this.state = {
+-      tag: [],
+-      text: "",
+-      note: null,
+-      suggestedTags: [],
+-      suggestionMessage: "",
+-      isSuggestingTags: false,
+-    };
+-  }
+-  async componentDidMount() {
+-    this.isMountedFlag = true;
+-    let textArea: any = document.querySelector(".editor-box");
+-    textArea && textArea.focus();
+-    if (this.props.noteKey) {
+-      let note: Note = await DatabaseService.getRecord(
+-        this.props.noteKey,
+-        "notes"
+-      );
+-      this.setState({
+-        text: note.text,
+-        tag: note.tag,
+-        note: note,
+-      });
+-      textArea.value = note.notes;
+-      let { styleType, color } = this.highlightUtil.getHighlightValue(
+-        note.color || "background-#FEF3CD"
+-      );
+-      this.props.handleHighlight({
+-        styleType,
+-        color,
+-      });
+-    } else {
+-      let docs = getIframeDoc(this.props.currentBook.format);
+-      let text = "";
+-      for (let i = 0; i < docs.length; i++) {
+-        let doc = docs[i];
+-        if (!doc) continue;
+-        text = doc.getSelection()?.toString() || "";
+-        if (text) {
+-          break;
+-        }
+-      }
+-      if (!text) return;
+-
+-      text = text.replace(/\s\s/g, "");
+-      text = text.replace(/\r/g, "");
+-      text = text.replace(/\n/g, "");
+-      text = text.replace(/\t/g, "");
+-      text = text.replace(/\f/g, "");
+-      this.setState({ text });
+-    }
+-  }
+-  componentWillUnmount() {
+-    this.isMountedFlag = false;
+-  }
+-  handleTag = (tag: string[]) => {
+-    this.setState({ tag });
+-  };
+-
+-  handleSuggestTags = async () => {
+-    if (this.state.isSuggestingTags) return;
+-    this.setState({
+-      isSuggestingTags: true,
+-      suggestedTags: [],
+-      suggestionMessage: "",
++import React from 'react';
++import { ConfigService, HighlightUtil, KookitConfig } from '../../../assets/lib/kookit-extra-browser.min';
++import DatabaseService from '../../../utils/storage/databaseService';
++import { getIframeDoc } from '../../../utils/reader/docUtil';
++import { postAnnotationUpsert, postAnnotationDelete } from '../../../utils/reader/readerCenterAnnotationBridge';
++import { requestTagSuggestions, normalizeTagSuggestionResult } from '../../../utils/reader/readerCenterTagSuggestions';
++import { createAnnotationCommands, loadAnnotationSource, AnnotationDraft } from '../../../reader-ui/adapters/annotationCommands';
++import { captureSelectionSnapshot } from '../../../reader-ui/adapters/selectionSnapshot';
++import { AnnotationEditor } from '../../../reader-ui/annotations/AnnotationEditor';
++import { Dialog } from '../../../reader-ui/overlays/Dialog';
++import { Message } from '../../../reader-ui/primitives/Controls';
++import copy from 'copy-text-to-clipboard';
++import { PopupNoteProps } from './interface';
++const highlightUtil = new HighlightUtil(ConfigService);
++interface Loaded {
++  draft: AnnotationDraft;
++  api: ReturnType<typeof createAnnotationCommands>;
++  book: any;
++  sourceMissing?: boolean;
++}
++export default function PopupNote(props: PopupNoteProps) {
++  const [loaded, setLoaded] = React.useState<Loaded | null>(null),
++    [error, setError] = React.useState('');
++  const pending = React.useMemo(() => {
++    const makeApi = (book: any) => createAnnotationCommands({
++      bookKey: book.key,
++      store: DatabaseService,
++      rendition: props.isReading && props.currentBook.key === book.key ? (props.htmlBook?.rendition as any) : undefined,
++      onClick: props.handleExistingHighlightClick,
++      publishUpsert: note => postAnnotationUpsert(note, book),
++      publishDelete: note => postAnnotationDelete(note, book)
+     });
+-    try {
+-      const result = await requestTagSuggestions({
+-        bookTitle: this.props.currentBook.name,
+-        chapter: this.props.chapter,
+-        quote: this.state.text,
+-        note:
+-          (document.querySelector(".editor-box") as HTMLTextAreaElement | null)
+-            ?.value || "",
+-        context: this.getSelectionContext(),
+-        existingTags: this.state.tag,
+-        vaultTags: ConfigService.getAllListConfig("noteTags") || [],
+-      });
+-      if (!this.isMountedFlag) return;
+-      const normalized = normalizeTagSuggestionResult(result, this.state.tag);
+-      this.setState({
+-        suggestedTags: normalized.tags,
+-        suggestionMessage:
+-          normalized.message ||
+-          (normalized.tags.length ? "" : "暂无合适的标准标签"),
+-        isSuggestingTags: false,
+-      });
+-    } catch (error) {
+-      if (!this.isMountedFlag) return;
+-      this.setState({
+-        isSuggestingTags: false,
+-        suggestionMessage:
+-          error instanceof Error ? error.message : "AI 标签推荐失败",
++    const load = () => {
++      if (props.noteKey) return loadAnnotationSource(props.noteKey, DatabaseService).then(async source => {
++        const api = makeApi(source.book);
++        return {
++          api,
++          book: source.book,
++          sourceMissing: source.sourceMissing,
++          draft: await api.load(props.noteKey)
++        };
+       });
++      const book = props.currentBook;
++      if (!props.htmlBook?.rendition || !book.key) return Promise.reject(new Error('阅读器尚未准备好，请重新选择原文'));
++      const api = makeApi(book);
++      // Snapshot begins synchronously before Dialog initial focus affects the live selection.
++      return captureSelectionSnapshot({
++        bookKey: book.key,
++        chapter: props.chapter,
++        chapterIndex: props.chapterDocIndex,
++        docs: getIframeDoc(book.format, book.key),
++        location: ConfigService.getObjectConfig(book.key, 'recordLocation', {}),
++        color: highlightUtil.formatHighlightValue(props.highlight) || 'background-#FEF3CD',
++        rawPdf: book.format === 'PDF' && !ConfigService.getAllListConfig('convertPDFBooks').includes(book.key),
++        rendition: props.htmlBook.rendition
++      }).then(draft => ({
++        draft,
++        book,
++        api
++      }));
++    };
++    try {
++      return load();
++    } catch (reason) {
++      return Promise.reject(reason);
+     }
++  }, [props.currentBook.key, props.noteKey, props.htmlBook, props.isReading]);
++  React.useEffect(() => {
++    let active = true;
++    setLoaded(null);
++    setError('');
++    pending.then(value => {
++      if (active) setLoaded(value);
++    }, reason => {
++      if (active) setError(reason instanceof Error ? reason.message : '加载批注失败');
++    });
++    return () => {
++      active = false;
++    };
++  }, [pending]);
++  const close = () => {
++    props.handleOpenMenu(false);
++    props.handleMenuMode('');
++    props.handleNoteKey('');
++    props.handleShowPopupNote(false);
++    if (props.isReading) for (const doc of getIframeDoc(props.currentBook.format, props.currentBook.key)) doc?.getSelection()?.removeAllRanges();
+   };
+-
+-  getSelectionContext = () => {
+-    const docs = getIframeDoc(this.props.currentBook.format);
+-    for (const doc of docs) {
+-      const selection = doc?.getSelection();
+-      const text = selection?.anchorNode?.parentElement?.textContent || "";
+-      if (!text) continue;
+-      const index = text.indexOf(this.state.text);
+-      return index < 0
+-        ? text.slice(0, 1_000)
+-        : text.slice(Math.max(0, index - 500), index + this.state.text.length + 500);
+-    }
+-    return "";
+-  };
+-
+-  handleSuggestedTag = (tag: string) => {
+-    ConfigService.setListConfig(tag, "noteTags");
+-    this.setState((state) => ({
+-      tag: [...new Set([...state.tag, tag])].slice(0, 10),
+-      suggestedTags: state.suggestedTags.filter((item) => item !== tag),
+-    }));
++  const complete = () => {
++    props.handleFetchNotes();
++    close();
+   };
+-
+-  async createNote() {
+-    let notes = (document.querySelector(".editor-box") as HTMLInputElement)
+-      .value;
+-
+-    if (this.props.noteKey) {
+-      let newNote = await DatabaseService.getRecord(
+-        this.props.noteKey,
+-        "notes"
+-      );
+-      newNote.notes = notes;
+-      newNote.tag = this.state.tag;
+-      newNote.color =
+-        this.highlightUtil.formatHighlightValue(this.props.highlight) ||
+-        newNote.color;
+-      DatabaseService.updateRecord(newNote, "notes").then(() => {
+-        postAnnotationUpsert(newNote, this.props.currentBook);
+-        this.props.handleOpenMenu(false);
+-        this.props.handleFetchNotes();
+-        this.props.handleMenuMode("");
+-        this.props.handleNoteKey("");
+-        this.props.handleShowPopupNote(false);
+-        if (this.props.htmlBook && this.props.htmlBook.rendition) {
+-          this.props.htmlBook.rendition.removeOneNote(
+-            this.props.noteKey,
+-            this.props.chapterDocIndex
+-          );
+-          this.props.htmlBook.rendition.createOneNote(
+-            newNote,
+-            this.props.handleExistingHighlightClick
+-          );
+-        }
+-      });
+-    } else {
+-      let cfi = JSON.stringify(
+-        ConfigService.getObjectConfig(
+-          this.props.currentBook.key,
+-          "recordLocation",
+-          {}
+-        )
+-      );
+-      if (
+-        this.props.currentBook.format === "PDF" &&
+-        !ConfigService.getAllListConfig("convertPDFBooks").includes(
+-          this.props.currentBook.key
+-        )
+-      ) {
+-        let bookLocation = this.props.htmlBook.rendition.getPositionByChapter(
+-          this.props.chapterDocIndex
+-        );
+-        cfi = JSON.stringify(bookLocation);
+-      }
+-      let bookKey = this.props.currentBook.key;
+-      let range = JSON.stringify(
+-        await this.props.htmlBook.rendition.getHightlightCoords(
+-          this.props.chapterDocIndex
+-        )
+-      );
+-
+-      let percentage = ConfigService.getObjectConfig(
+-        this.props.currentBook.key,
+-        "recordLocation",
+-        {}
+-      ).percentage
+-        ? ConfigService.getObjectConfig(
+-            this.props.currentBook.key,
+-            "recordLocation",
+-            {}
+-          ).percentage
+-        : "0";
+-
+-      let color =
+-        this.highlightUtil.formatHighlightValue(this.props.highlight) ||
+-        "background-#FEF3CD";
+-      let tag = this.state.tag;
+-
+-      let note = new Note(
+-        bookKey,
+-        this.props.chapter,
+-        this.props.chapterDocIndex,
+-        this.state.text,
+-        cfi,
+-        range,
+-        notes,
+-        percentage,
+-        color,
+-        tag
+-      );
+-      DatabaseService.saveRecord(note, "notes").then(async () => {
+-        this.props.handleOpenMenu(false);
+-        this.props.handleFetchNotes();
+-        this.props.handleMenuMode("");
+-        await this.props.htmlBook.rendition.createOneNote(
+-          note,
+-          this.props.handleExistingHighlightClick
+-        );
+-        postAnnotationUpsert(note, this.props.currentBook);
+-      });
+-    }
+-  }
+-  handleUpdateHighlight = () => {};
+-  handleClose = () => {
+-    if (this.props.noteKey) {
+-      DatabaseService.deleteRecord(this.props.noteKey, "notes").then(() => {
+-        postAnnotationDelete(
+-          this.state.note || {
+-            key: this.props.noteKey,
+-            bookKey: this.props.currentBook.key,
+-          },
+-          this.props.currentBook
+-        );
+-        toast.success(this.props.t("Deletion successful"));
+-        this.props.handleMenuMode("");
+-        this.props.handleFetchNotes();
+-        this.props.handleNoteKey("");
+-        if (this.props.htmlBook && this.props.htmlBook.rendition) {
+-          this.props.htmlBook.rendition.removeOneNote(
+-            this.props.noteKey,
+-            this.props.chapterDocIndex
+-          );
+-        }
+-
+-        this.props.handleOpenMenu(false);
+-        this.props.handleShowPopupNote(false);
+-      });
+-    } else {
+-      this.props.handleOpenMenu(false);
+-      this.props.handleMenuMode("");
+-      this.props.handleNoteKey("");
+-    }
++  if (!loaded) return <Dialog open label="批注" onClose={close}><Message error={!!error}>{error || '正在读取批注…'}</Message></Dialog>;
++  const {
++    draft,
++    api,
++    book
++  } = loaded;
++  const styleNames: Record<string, string> = {
++    background: '背景高亮',
++    underline: '下划线',
++    color: '文字颜色',
++    text: '文字颜色',
++    wavy: '波浪线',
++    wave: '波浪线'
+   };
+-
+-  render() {
+-    const colorOptionProps = {
+-      handleDigest: this.handleUpdateHighlight,
+-      isEdit: true,
+-      noteItem: this.state.note,
+-    };
+-    let note = this.state.note;
+-
+-    const renderNoteEditor = () => {
+-      return (
+-        <div className="note-editor">
+-          <div className="note-original-text">{this.state.text}</div>
+-          <div className="editor-box-parent">
+-            <textarea
+-              className="editor-box"
+-              onKeyDown={(event) => {
+-                if (
+-                  event.key === "Enter" &&
+-                  (event.ctrlKey || event.metaKey) &&
+-                  !(event.nativeEvent as any).isComposing
+-                ) {
+-                  event.preventDefault();
+-                  this.createNote();
+-                }
+-              }}
+-            />
+-          </div>
+-          <div className="note-editor-tools">
+-            <ColorOption {...(colorOptionProps as any)} />
+-            <div className="note-tags">
+-              <div className="note-tag-main-row">
+-                <NoteTag
+-                  {...({
+-                    handleTag: this.handleTag,
+-                    tag: this.state.tag,
+-                    isShowPopupNote: true,
+-                  } as any)}
+-                />
+-                <button
+-                  type="button"
+-                  className="note-tag-ai-button"
+-                  disabled={this.state.isSuggestingTags}
+-                  onClick={this.handleSuggestTags}
+-                >
+-                  {this.state.isSuggestingTags ? "推荐中…" : "AI 推荐"}
+-                </button>
+-              </div>
+-              {this.state.suggestedTags.length > 0 && (
+-                <div className="note-tag-suggestions" aria-label="AI 推荐标签">
+-                  {this.state.suggestedTags.map((tag) => (
+-                    <button
+-                      type="button"
+-                      key={tag}
+-                      onClick={() => this.handleSuggestedTag(tag)}
+-                    >
+-                      + {tag}
+-                    </button>
+-                  ))}
+-                </div>
+-              )}
+-              {!this.state.isSuggestingTags && this.state.suggestionMessage && (
+-                <div className="note-tag-suggestion-message">
+-                  {this.state.suggestionMessage}
+-                </div>
+-              )}
+-            </div>
+-          </div>
+-
+-          <div className="note-button-container">
+-            <span
+-              className="book-manage-title"
+-              onClick={() => {
+-                copy(this.state.text);
+-                toast.success(this.props.t("Copying successful"));
+-              }}
+-            >
+-              <Trans>Copy quotes</Trans>
+-            </span>
+-            <span
+-              className="book-manage-title"
+-              onClick={() => {
+-                this.handleClose();
+-              }}
+-            >
+-              {this.props.noteKey ? (
+-                <Trans>Delete</Trans>
+-              ) : (
+-                <Trans>Cancel</Trans>
+-              )}
+-            </span>
+-            <span
+-              className="book-manage-title"
+-              onClick={() => {
+-                this.createNote();
+-              }}
+-            >
+-              <Trans>Confirm</Trans>
+-            </span>
+-          </div>
+-        </div>
+-      );
+-    };
+-    return renderNoteEditor();
+-  }
++  return <AnnotationEditor key={`${draft.bookKey}:${draft.noteKey || 'new'}`} initialDraft={draft} sourceLabel={`${book.name} · ${draft.anchor.chapter}`} onSave={async value => {
++    await api.saveAnnotation(value);
++  }} onSaved={complete} onClose={close} onDelete={draft.noteKey ? () => api.deleteAnnotation(draft.noteKey!) : undefined} onCopy={async quote => {
++    if (navigator.clipboard?.writeText) {
++      await navigator.clipboard.writeText(quote);
++    } else if (!copy(quote)) throw new Error('复制失败，请检查剪贴板权限');
++  }} standardTags={ConfigService.getAllListConfig('noteTags') || []} onCreateTag={tag => ConfigService.setListConfig(tag, 'noteTags')} onRemoveStandardTag={tag => ConfigService.deleteListConfig(tag, 'noteTags')} onSuggest={async value => normalizeTagSuggestionResult(await requestTagSuggestions({
++    bookTitle: book.name,
++    chapter: value.anchor.chapter,
++    quote: value.quote,
++    note: value.body,
++    context: (draft as any).selectionContext || value.quote.slice(0, 1000),
++    existingTags: value.tags,
++    vaultTags: ConfigService.getAllListConfig('noteTags') || []
++  }), value.tags)} styles={KookitConfig.HighlightStyleTypes.map(item => ({
++    value: item.value,
++    label: styleNames[item.value] || props.t((item as any).label || (item as any).name || item.value)
++  }))} colors={KookitConfig.HighlightPresetColors} parseColor={value => highlightUtil.getHighlightValue(value)} formatColor={value => highlightUtil.formatHighlightValue(value)} />;
+ }
+-export default PopupNote;
+diff --git a/src/components/popups/popupNote/index.tsx b/src/components/popups/popupNote/index.tsx
+index 19610e7..4515db0 100644
+--- a/src/components/popups/popupNote/index.tsx
++++ b/src/components/popups/popupNote/index.tsx
+@@ -13,6 +13,7 @@ import PopupNote from "./component";
+ const mapStateToProps = (state: stateType) => {
+   return {
+     currentBook: state.book.currentBook,
++    isReading: state.book.isReading,
+ 
+     highlight: state.reader.highlight,
+     htmlBook: state.reader.htmlBook,
+diff --git a/src/components/popups/popupNote/interface.tsx b/src/components/popups/popupNote/interface.tsx
+index 5dc6f02..14b226a 100644
+--- a/src/components/popups/popupNote/interface.tsx
++++ b/src/components/popups/popupNote/interface.tsx
+@@ -5,6 +5,7 @@ import PluginModel from "../../../models/Plugin";
+ import { HighlightValue } from "../../../utils/common";
+ export interface PopupNoteProps {
+   currentBook: BookModel;
++  isReading?: boolean;
+ 
+   highlight: HighlightValue;
+   noteKey: string;
+diff --git a/src/pages/manager/component.tsx b/src/pages/manager/component.tsx
+index 537558a..cd795e5 100644
+--- a/src/pages/manager/component.tsx
++++ b/src/pages/manager/component.tsx
+@@ -784,17 +784,7 @@ class Manager extends React.Component<ManagerProps, ManagerState> {
+       >
+         <ProtectionOverlay />
+         <Tooltip id="my-tooltip" style={{ zIndex: 25 }} />
+-        {this.props.isShowPopupNote && (
+-          <div
+-            className="popup-box-container"
+-            style={{
+-              marginLeft: 0,
+-              height: "360px",
+-            }}
+-          >
+-            <PopupNote {...(PopupProps as any)} />
+-          </div>
+-        )}
++        {this.props.isShowPopupNote && <PopupNote {...(PopupProps as any)}/>}
+ 
+         <div
+           className={`drag-background${this.state.isDrag ? " drag-active" : ""}`}
+@@ -901,7 +891,6 @@ class Manager extends React.Component<ManagerProps, ManagerState> {
+             this.props.isOpenEditDialog ||
+             this.props.isOpenLocalFileDialog ||
+             this.props.isDetailDialog ||
+-            this.props.isShowPopupNote ||
+             this.props.isOpenAddDialog ||
+             this.props.isShowLoading ||
+             this.state.isDrag
+diff --git a/src/reader-ui/adapters/annotationCommands.test.ts b/src/reader-ui/adapters/annotationCommands.test.ts
+new file mode 100644
+index 0000000..8c7500e
+--- /dev/null
++++ b/src/reader-ui/adapters/annotationCommands.test.ts
+@@ -0,0 +1,133 @@
++import { createAnnotationCommands, AnnotationDraft } from './annotationCommands';
++import Note from '../../models/Note';
++declare const describe: any, it: any, expect: any, jest: any;
++function fixture() {
++  const records = new Map<string, Note>();
++  const events: string[] = [];
++  const old = new Note('book-a', 'Chapter', 0, 'original quote', 'cfi', 'range', 'old body', '.4', 'background-#ff0', ['one']);
++  old.key = 'note-a';
++  records.set(old.key, old);
++  const render = {
++    removeOneNote: jest.fn(async () => {
++      events.push('remove');
++    }),
++    createOneNote: jest.fn(async () => {
++      events.push('render');
++    })
++  };
++  const store = {
++    getRecord: jest.fn(async (k: string) => records.get(k)),
++    saveRecord: jest.fn(async (n: Note) => {
++      records.set(n.key, n);
++      events.push('save');
++    }),
++    updateRecord: jest.fn(async (n: Note) => {
++      records.set(n.key, n);
++      events.push('update');
++    }),
++    deleteRecord: jest.fn(async (k: string) => {
++      records.delete(k);
++      events.push('delete');
++    })
++  };
++  const publish = jest.fn(() => {
++    events.push('publish');
++  });
++  return {
++    records,
++    old,
++    store,
++    render,
++    publish,
++    events,
++    api: createAnnotationCommands({
++      bookKey: 'book-a',
++      store,
++      rendition: render,
++      publishUpsert: publish,
++      publishDelete: publish
++    })
++  };
++}
++const draft: AnnotationDraft = {
++  bookKey: 'book-a',
++  noteKey: 'note-a',
++  quote: 'original quote',
++  body: 'new body',
++  tags: ['one', 'two'],
++  color: 'underline-#ff0',
++  anchor: {
++    chapter: 'Chapter',
++    chapterIndex: 0,
++    cfi: 'cfi',
++    range: 'range',
++    percentage: '.4'
++  }
++};
++describe('annotation data and engine compatibility', () => {
++  it('updates and reopens an existing note without changing ID, source or anchor', async () => {
++    const f = fixture();
++    await f.api.saveAnnotation(draft);
++    const reopened = await f.api.load('note-a');
++    expect(reopened.body).toBe('new body');
++    expect(reopened.tags).toEqual(['one', 'two']);
++    expect(f.records.get('note-a')?.cfi).toBe('cfi');
++    expect(f.records.get('note-a')?.key).toBe('note-a');
++    expect(f.events).toEqual(['update', 'remove', 'render', 'publish']);
++  });
++  it('creates a new annotation on the captured range and publishes only after render', async () => {
++    const f = fixture();
++    const saved = await f.api.saveAnnotation({
++      ...draft,
++      noteKey: undefined
++    });
++    expect(saved.range).toBe('range');
++    expect(saved.text).toBe('original quote');
++    expect(saved.bookKey).toBe('book-a');
++    expect(f.events).toEqual(['save', 'render', 'publish']);
++  });
++  it('keeps stored data and does not publish if a save fails', async () => {
++    const f = fixture();
++    f.store.updateRecord.mockRejectedValueOnce(new Error('Disk full'));
++    await expect(f.api.saveAnnotation(draft)).rejects.toThrow('Disk full');
++    expect(f.records.get('note-a')?.notes).toBe('old body');
++    expect(f.publish).not.toHaveBeenCalled();
++  });
++  it('rolls back an existing note when the renderer rejects and keeps it retryable', async () => {
++    const f = fixture();
++    f.render.createOneNote.mockRejectedValueOnce(new Error('Closed renderer'));
++    await expect(f.api.saveAnnotation(draft)).rejects.toThrow();
++    expect(f.records.get('note-a')?.notes).toBe('old body');
++    expect(f.publish).not.toHaveBeenCalled();
++    await f.api.saveAnnotation(draft);
++    expect(f.records.get('note-a')?.notes).toBe('new body');
++  });
++  it('does not duplicate new annotations if rendering fails before a retry', async () => {
++    const f = fixture();
++    f.render.createOneNote.mockRejectedValueOnce(new Error('Closed renderer'));
++    await expect(f.api.saveAnnotation({
++      ...draft,
++      noteKey: undefined
++    })).rejects.toThrow();
++    expect(f.records.size).toBe(1);
++    expect(f.publish).not.toHaveBeenCalled();
++  });
++  it('rejects another book or a deleted note instead of writing to the wrong record', async () => {
++    const f = fixture();
++    await expect(f.api.saveAnnotation({
++      ...draft,
++      bookKey: 'book-b'
++    })).rejects.toThrow();
++    await expect(f.api.saveAnnotation({
++      ...draft,
++      noteKey: 'gone'
++    })).rejects.toThrow();
++    expect(f.events).toEqual([]);
++  });
++  it('deletes using the original annotation identity and source notification', async () => {
++    const f = fixture();
++    await f.api.deleteAnnotation('note-a');
++    expect(f.records.has('note-a')).toBe(false);
++    expect(f.events).toEqual(['delete', 'remove', 'publish']);
++  });
++});
+diff --git a/src/reader-ui/adapters/annotationCommands.ts b/src/reader-ui/adapters/annotationCommands.ts
+new file mode 100644
+index 0000000..1c8e7a4
+--- /dev/null
++++ b/src/reader-ui/adapters/annotationCommands.ts
+@@ -0,0 +1,119 @@
++import Note from '../../models/Note';
++export interface AnnotationDraft {
++  bookKey: string;
++  noteKey?: string;
++  quote: string;
++  body: string;
++  tags: string[];
++  color: string;
++  anchor: {
++    chapter: string;
++    chapterIndex: number;
++    cfi: string;
++    range: string;
++    percentage: string;
++  };
++}
++interface Store {
++  getRecord: (key: string, table: string) => Promise<any>;
++  saveRecord: (note: Note, table: string) => Promise<any>;
++  updateRecord: (note: Note, table: string) => Promise<any>;
++  deleteRecord: (key: string, table: string) => Promise<any>;
++}
++interface Context {
++  bookKey: string;
++  store: Store;
++  rendition?: {
++    removeOneNote: (key: string, index: number) => any;
++    createOneNote: (note: Note, onClick?: (event: Event) => void) => any;
++  };
++  onClick?: (event: Event) => void;
++  publishUpsert: (note: Note) => void;
++  publishDelete: (note: Note) => void;
++}
++export function createAnnotationCommands({
++  bookKey,
++  store,
++  rendition,
++  onClick,
++  publishUpsert,
++  publishDelete
++}: Context) {
++  const get = async (key: string) => {
++    const note = await store.getRecord(key, 'notes');
++    if (!note || note.bookKey !== bookKey) throw new Error('批注已不存在或不属于当前图书');
++    return (note as Note);
++  };
++  return {
++    load: async (key: string): Promise<AnnotationDraft> => {
++      const note = await get(key);
++      return {
++        bookKey,
++        noteKey: note.key,
++        quote: note.text,
++        body: note.notes,
++        tags: [...(note.tag || [])],
++        color: note.color,
++        anchor: {
++          chapter: note.chapter,
++          chapterIndex: note.chapterIndex,
++          cfi: note.cfi,
++          range: note.range,
++          percentage: note.percentage
++        }
++      };
++    },
++    saveAnnotation: async (draft: AnnotationDraft): Promise<Note> => {
++      if (draft.bookKey !== bookKey) throw new Error('图书已切换，请重新打开批注');
++      const previous = draft.noteKey ? await get(draft.noteKey) : null;
++      const note = previous ? {
++        ...previous,
++        notes: draft.body,
++        tag: [...draft.tags],
++        color: draft.color
++      } : new Note(bookKey, draft.anchor.chapter, draft.anchor.chapterIndex, draft.quote, draft.anchor.cfi, draft.anchor.range, draft.body, draft.anchor.percentage, draft.color, [...draft.tags]);
++      await (previous ? store.updateRecord(note, 'notes') : store.saveRecord(note, 'notes'));
++      try {
++        if (rendition) {
++          if (previous) await rendition.removeOneNote(previous.key, previous.chapterIndex);
++          await rendition.createOneNote(note, onClick);
++        }
++      } catch (error) {
++        if (previous) {
++          await store.updateRecord(previous, 'notes');
++          try {
++            await rendition?.createOneNote(previous, onClick);
++          } catch {/* Persisted original remains retryable even if rendition has closed. */}
++        } else await store.deleteRecord(note.key, 'notes');
++        throw error;
++      }
++      publishUpsert(note);
++      return note;
++    },
++    deleteAnnotation: async (key: string) => {
++      const note = await get(key);
++      await store.deleteRecord(key, 'notes');
++      try {
++        await rendition?.removeOneNote(key, note.chapterIndex);
++      } catch (error) {
++        await store.saveRecord(note, 'notes');
++        throw error;
++      }
++      publishDelete(note);
++    }
++  };
++}
++export async function loadAnnotationSource(noteKey: string, store: Pick<Store, 'getRecord'>) {
++  const note = await store.getRecord(noteKey, 'notes');
++  if (!note || !note.bookKey) throw new Error('批注已不存在');
++  const storedBook = await store.getRecord(note.bookKey, 'books');
++  return {
++    note: (note as Note),
++    book: storedBook || {
++      key: note.bookKey,
++      name: '来源图书已移除',
++      format: ''
++    },
++    sourceMissing: !storedBook
++  };
++}
+diff --git a/src/reader-ui/adapters/annotationSource.test.ts b/src/reader-ui/adapters/annotationSource.test.ts
+new file mode 100644
+index 0000000..075a4a6
+--- /dev/null
++++ b/src/reader-ui/adapters/annotationSource.test.ts
+@@ -0,0 +1,29 @@
++import { loadAnnotationSource } from './annotationCommands';
++declare const it: any, expect: any, jest: any;
++it('resolves the owning book from the note rather than the last-opened reader book', async () => {
++  const note = {
++    key: 'n',
++    bookKey: 'source-book',
++    text: 'quote'
++  };
++  const store = {
++    getRecord: jest.fn(async (key: string, table: string) => table === 'notes' ? note : {
++      key,
++      name: 'Actual source'
++    })
++  };
++  const source = await loadAnnotationSource('n', store);
++  expect(source.book.key).toBe('source-book');
++  expect(store.getRecord).toHaveBeenCalledWith('source-book', 'books');
++});
++it('can retain an orphaned annotation without inventing another source book', async () => {
++  const store = {
++    getRecord: jest.fn(async (_key: string, table: string) => table === 'notes' ? {
++      key: 'n',
++      bookKey: 'gone'
++    } : null)
++  };
++  const source = await loadAnnotationSource('n', store);
++  expect(source.book.key).toBe('gone');
++  expect(source.sourceMissing).toBe(true);
++});
+diff --git a/src/reader-ui/adapters/selectionSnapshot.test.ts b/src/reader-ui/adapters/selectionSnapshot.test.ts
+new file mode 100644
+index 0000000..72f9eb1
+--- /dev/null
++++ b/src/reader-ui/adapters/selectionSnapshot.test.ts
+@@ -0,0 +1,60 @@
++import { captureSelectionSnapshot } from './selectionSnapshot';
++declare const it: any, expect: any, jest: any;
++it('captures quote, source location and range before focus can clear the live selection', async () => {
++  let selected = 'original selection';
++  let finish!: (value: any) => void;
++  const coords = jest.fn(() => {
++    const captured = selected;
++    return new Promise(r => {
++      finish = () => r({
++        captured
++      });
++    });
++  });
++  const location: any = {
++    percentage: '.2',
++    chapterTitle: 'c'
++  };
++  const pending = captureSelectionSnapshot({
++    bookKey: 'a',
++    chapter: 'c',
++    chapterIndex: 1,
++    docs: [({
++      getSelection: () => ({
++        toString: () => selected,
++        anchorNode: null
++      })
++    } as any)],
++    location,
++    color: 'background-#ff0',
++    rendition: {
++      getHightlightCoords: coords
++    },
++    rawPdf: false
++  });
++  selected = '';
++  location.percentage = '.9';
++  finish({});
++  const result = await pending;
++  expect(result.quote).toBe('original selection');
++  expect(result.anchor.percentage).toBe('.2');
++  expect(result.anchor.cfi).toContain('".2"');
++  expect(result.anchor.range).toContain('original selection');
++  expect(coords).toHaveBeenCalledTimes(1);
++});
++it('refuses an empty selection rather than creating an empty new record', async () => {
++  const coords = jest.fn();
++  await expect(captureSelectionSnapshot({
++    bookKey: 'a',
++    chapter: 'c',
++    chapterIndex: 0,
++    docs: [],
++    location: {},
++    color: 'background-#ff0',
++    rendition: {
++      getHightlightCoords: coords
++    },
++    rawPdf: false
++  })).rejects.toThrow();
++  expect(coords).not.toHaveBeenCalled();
++});
+diff --git a/src/reader-ui/adapters/selectionSnapshot.ts b/src/reader-ui/adapters/selectionSnapshot.ts
+new file mode 100644
+index 0000000..f14afcf
+--- /dev/null
++++ b/src/reader-ui/adapters/selectionSnapshot.ts
+@@ -0,0 +1,57 @@
++import type { AnnotationDraft } from './annotationCommands';
++interface Options {
++  bookKey: string;
++  chapter: string;
++  chapterIndex: number;
++  docs: (Pick<Document, 'getSelection'> | null)[];
++  location: Record<string, any>;
++  color: string;
++  rawPdf: boolean;
++  rendition: {
++    getHightlightCoords: (index: number) => any;
++    getPositionByChapter?: (index: number) => any;
++  };
++}
++export function captureSelectionSnapshot(options: Options): Promise<AnnotationDraft & {
++  selectionContext: string;
++}> {
++  const {
++    bookKey,
++    chapter,
++    chapterIndex,
++    docs,
++    color,
++    rendition,
++    rawPdf
++  } = options;
++  let quote = '',
++    selectionContext = '';
++  for (const doc of docs) {
++    const selection = doc?.getSelection();
++    if (selection?.toString()) {
++      quote = selection.toString().replace(/\s\s/g, '').replace(/[\r\n\t\f]/g, '');
++      selectionContext = selection.anchorNode?.parentElement?.textContent?.slice(0, 1000) || '';
++      break;
++    }
++  }
++  if (!quote) return Promise.reject(new Error('请先选择需要批注的原文'));
++  const percentage = String(options.location.percentage || '0');
++  const cfi = JSON.stringify(rawPdf ? rendition.getPositionByChapter?.(chapterIndex) : options.location);
++  // Begin range capture synchronously; awaiting modal mounting would lose the live selection.
++  const pendingRange = rendition.getHightlightCoords(chapterIndex);
++  return Promise.resolve(pendingRange).then(range => ({
++    bookKey,
++    quote,
++    body: '',
++    tags: [],
++    color,
++    selectionContext,
++    anchor: {
++      chapter,
++      chapterIndex,
++      cfi,
++      range: JSON.stringify(range),
++      percentage
++    }
++  }));
++}
+diff --git a/src/reader-ui/annotations/AnnotationEditor.module.css b/src/reader-ui/annotations/AnnotationEditor.module.css
+new file mode 100644
+index 0000000..9e8de14
+--- /dev/null
++++ b/src/reader-ui/annotations/AnnotationEditor.module.css
+@@ -0,0 +1,7 @@
++.form { display:grid; gap:20px; min-inline-size:0; }
++.quote { margin:0; padding:12px 16px; border-inline-start:3px solid var(--ui-accent); background:var(--ui-subtle); color:var(--ui-text); line-height:1.7; max-block-size:9rem; overflow:auto; overflow-wrap:anywhere; }
++.row { display:flex; align-items:center; flex-wrap:wrap; gap:10px; min-inline-size:0; }
++.tags { display:flex; flex-wrap:wrap; gap:8px; max-block-size:10rem; overflow:auto; padding:3px; }
++.note { color:var(--ui-secondary); font-size:14px; line-height:1.5; }
++
++.swatch { display:inline-block; inline-size:14px; block-size:14px; border:1px solid var(--ui-border); border-radius:50%; }
+diff --git a/src/reader-ui/annotations/AnnotationEditor.test.tsx b/src/reader-ui/annotations/AnnotationEditor.test.tsx
+new file mode 100644
+index 0000000..ffbd3d2
+--- /dev/null
++++ b/src/reader-ui/annotations/AnnotationEditor.test.tsx
+@@ -0,0 +1,142 @@
++import React, { act } from 'react';
++import { createRoot, Root } from 'react-dom/client';
++import { Simulate } from 'react-dom/test-utils';
++import { AnnotationEditor } from './AnnotationEditor';
++import type { AnnotationDraft } from '../adapters/annotationCommands';
++declare const jest: any, describe: any, it: any, expect: any, beforeEach: any, afterEach: any;
++jest.mock('../overlays/Dialog', () => ({
++  Dialog: ({
++    open,
++    label,
++    children,
++    footer,
++    onClose
++  }: any) => open ? <section aria-label={label}><button onClick={onClose}>关闭{label}</button>{children}{footer}</section> : null
++}));
++jest.mock('../primitives/Controls', () => {
++  const React = require('react');
++  return {
++    Button: ({
++      children,
++      tone,
++      variant,
++      startIcon,
++      ...props
++    }: any) => <button {...props}>{startIcon}{children}</button>,
++    Field: ({
++      label,
++      children
++    }: any) => <label>{label}{children}</label>,
++    Input: (props: any) => <input {...props} />,
++    Textarea: React.forwardRef((props: any, ref: any) => <textarea {...props} ref={ref} />),
++    Select: () => null,
++    Message: ({
++      children,
++      error
++    }: any) => <p role={error ? 'alert' : 'status'}>{children}</p>
++  };
++});
++const initial: AnnotationDraft = {
++  bookKey: 'a',
++  noteKey: 'n',
++  quote: 'original',
++  body: 'saved',
++  tags: ['tag'],
++  color: 'background-#ff0',
++  anchor: {
++    chapter: 'c',
++    chapterIndex: 0,
++    cfi: 'cfi',
++    range: 'r',
++    percentage: '.2'
++  }
++};
++describe('annotation controlled editing', () => {
++  let host: HTMLDivElement, root: Root;
++  beforeEach(() => {
++    (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
++    host = document.createElement('div');
++    document.body.append(host);
++    root = createRoot(host);
++  });
++  afterEach(() => {
++    act(() => root.unmount());
++    host.remove();
++  });
++  const props = () => ({
++    initialDraft: initial,
++    onSave: jest.fn(async () => {}),
++    onSaved: jest.fn(),
++    onClose: jest.fn(),
++    styles: [{
++      value: 'background',
++      label: '底色'
++    }],
++    colors: {
++      background: ['#ff0']
++    },
++    parseColor: () => ({
++      styleType: 'background',
++      color: '#ff0'
++    }),
++    formatColor: (v: any) => v.styleType + '-' + v.color,
++    standardTags: ['tag']
++  });
++  const click = (label: string) => act(() => {
++    (Array.from(host.querySelectorAll('button')).find(e => e.textContent === label) as HTMLButtonElement).click();
++  });
++  const edit = (value: string) => act(() => Simulate.change(host.querySelector('textarea')!, ({
++    target: {
++      value
++    }
++  } as any)));
++  it('cancel without edits does not save or delete the stored annotation', () => {
++    const p = props();
++    act(() => root.render(<AnnotationEditor {...p} />));
++    click('取消');
++    expect(p.onSave).not.toHaveBeenCalled();
++    expect(p.onClose).toHaveBeenCalledTimes(1);
++  });
++  it('keeps draft visible after save fails and allows retry', async () => {
++    const p = props();
++    p.onSave.mockRejectedValueOnce(new Error('Disk full'));
++    act(() => root.render(<AnnotationEditor {...p} />));
++    edit('unsaved words');
++    await act(async () => click('保存'));
++    expect(host.querySelector('textarea')?.value).toBe('unsaved words');
++    expect(host.querySelector('[role="alert"]')?.textContent).toContain('Disk full');
++    expect(p.onSaved).not.toHaveBeenCalled();
++    await act(async () => click('保存'));
++    expect(p.onSaved).toHaveBeenCalledTimes(1);
++  });
++  it('asks before discarding edits and never deletes just because cancel was pressed', () => {
++    const p = props();
++    act(() => root.render(<AnnotationEditor {...p} />));
++    edit('draft');
++    click('取消');
++    expect(host.textContent).toContain('放弃未保存的修改');
++    expect(p.onClose).not.toHaveBeenCalled();
++    click('继续编辑');
++    expect(host.querySelector('textarea')?.value).toBe('draft');
++    expect(p.onSave).not.toHaveBeenCalled();
++  });
++  it('ignores completion for a previous book after a new draft is shown', async () => {
++    const p = props();
++    let finish!: () => void;
++    p.onSave = jest.fn(() => new Promise<void>(r => {
++      finish = r;
++    }));
++    act(() => root.render(<AnnotationEditor {...p} />));
++    edit('draft');
++    click('保存');
++    act(() => root.render(<AnnotationEditor {...p} initialDraft={{
++      ...initial,
++      bookKey: 'b',
++      noteKey: 'new',
++      body: 'other'
++    }} />));
++    await act(async () => finish());
++    expect(host.querySelector('textarea')?.value).toBe('other');
++    expect(p.onSaved).not.toHaveBeenCalled();
++  });
++});
+diff --git a/src/reader-ui/annotations/AnnotationEditor.tsx b/src/reader-ui/annotations/AnnotationEditor.tsx
+new file mode 100644
+index 0000000..67f93bf
+--- /dev/null
++++ b/src/reader-ui/annotations/AnnotationEditor.tsx
+@@ -0,0 +1,201 @@
++import React from 'react';
++import { Dialog } from '../overlays/Dialog';
++import { Button, Field, Input, Textarea, Select, Message } from '../primitives/Controls';
++import type { AnnotationDraft } from '../adapters/annotationCommands';
++import css from './AnnotationEditor.module.css';
++interface Props {
++  initialDraft: AnnotationDraft;
++  sourceLabel?: string;
++  onSave: (draft: AnnotationDraft) => Promise<void>;
++  onSaved: () => void;
++  onClose: () => void;
++  onDelete?: () => Promise<void>;
++  onCopy?: (quote: string) => Promise<void>;
++  standardTags: string[];
++  onCreateTag?: (tag: string) => void;
++  onRemoveStandardTag?: (tag: string) => void;
++  onSuggest?: (draft: AnnotationDraft) => Promise<{
++    tags: string[];
++    message?: string;
++  }>;
++  styles: {
++    value: string;
++    label: string;
++  }[];
++  colors: Record<string, string[]>;
++  parseColor: (value: string) => {
++    styleType: string;
++    color: string;
++  };
++  formatColor: (value: {
++    styleType: string;
++    color: string;
++  }) => string;
++}
++export function AnnotationEditor(props: Props) {
++  const {
++    initialDraft,
++    onSave,
++    onSaved,
++    onClose
++  } = props;
++  const [draft, setDraft] = React.useState(initialDraft),
++    [message, setMessage] = React.useState(''),
++    [busy, setBusy] = React.useState(false),
++    [suggesting, setSuggesting] = React.useState(false),
++    [suggestions, setSuggestions] = React.useState<string[]>([]),
++    [newTag, setNewTag] = React.useState('');
++  const [confirm, setConfirm] = React.useState<'discard' | 'delete' | null>(null),
++    [tagManager, setTagManager] = React.useState(false),
++    [standards, setStandards] = React.useState(props.standardTags);
++  const [pendingStandardDelete, setPendingStandardDelete] = React.useState<string | null>(null);
++  const lifecycle = React.useRef(0),
++    running = React.useRef(false),
++    bodyRef = React.useRef<HTMLTextAreaElement>(null);
++  React.useEffect(() => {
++    lifecycle.current++;
++    setDraft(initialDraft);
++    setMessage('');
++    setBusy(false);
++    setSuggesting(false);
++    setConfirm(null);
++    setSuggestions([]);
++    running.current = false;
++    return () => {
++      lifecycle.current++;
++    };
++  }, [initialDraft]);
++  const dirty = JSON.stringify(draft) !== JSON.stringify(initialDraft);
++  const close = () => {
++    if (busy) return;
++    if (dirty) setConfirm('discard');else onClose();
++  };
++  const run = async (job: () => Promise<void>) => {
++    if (running.current) return;
++    const generation = lifecycle.current;
++    running.current = true;
++    setBusy(true);
++    setMessage('');
++    try {
++      await job();
++      if (generation === lifecycle.current) onSaved();
++    } catch (error) {
++      if (generation === lifecycle.current) setMessage(error instanceof Error ? error.message : '保存失败，请重试');
++    } finally {
++      if (generation === lifecycle.current) {
++        setBusy(false);
++        running.current = false;
++        setConfirm(null);
++      }
++    }
++  };
++  const save = () => {
++    void run(() => onSave({
++      ...draft,
++      tags: [...draft.tags],
++      anchor: {
++        ...draft.anchor
++      }
++    }));
++  };
++  const addTag = (input: string) => {
++    const tag = input.trim().replace(/^#+/, '').slice(0, 20);
++    if (!tag) return;
++    if (draft.tags.includes(tag)) return;
++    if (draft.tags.length >= 10) {
++      setMessage('最多选择 10 个标签；已有标签不会被自动删除');
++      return;
++    }
++    props.onCreateTag?.(tag);
++    setStandards(items => Array.from(new Set([...items, tag])));
++    setDraft(value => ({
++      ...value,
++      tags: [...value.tags, tag]
++    }));
++    setSuggestions(items => items.filter(t => t !== tag));
++    setNewTag('');
++  };
++  const suggest = async () => {
++    if (!props.onSuggest || suggesting) return;
++    const generation = lifecycle.current;
++    setSuggesting(true);
++    setMessage('');
++    try {
++      const result = await props.onSuggest(draft);
++      if (generation === lifecycle.current) {
++        setSuggestions(result.tags);
++        if (result.message) setMessage(result.message);
++      }
++    } catch (error) {
++      if (generation === lifecycle.current) setMessage(error instanceof Error ? error.message : '推荐失败，请重试');
++    } finally {
++      if (generation === lifecycle.current) setSuggesting(false);
++    }
++  };
++  const highlight = props.parseColor(draft.color);
++  return <><Dialog open label={draft.noteKey ? '编辑批注' : '写批注'} description={props.sourceLabel} onClose={close} initialFocus={bodyRef} footer={<><Button disabled={busy} onClick={close}>取消</Button>{props.onDelete && <Button disabled={busy} tone="danger" onClick={() => setConfirm('delete')}>删除批注</Button>}<Button disabled={busy} variant="solid" tone="accent" onClick={save}>{busy ? '保存中…' : '保存'}</Button></>}>
++ <div className={css.form}><blockquote className={css.quote}>{draft.quote}</blockquote>
++ {props.onCopy && <Button variant="ghost" onClick={async () => {
++          try {
++            await props.onCopy!(draft.quote);
++            setMessage('已复制摘录');
++          } catch (error) {
++            setMessage(error instanceof Error ? error.message : '复制失败');
++          }
++        }}>复制摘录</Button>}
++ <Field label="我的想法"><Textarea ref={bodyRef} rows={5} value={draft.body} onChange={event => setDraft(value => ({
++            ...value,
++            body: event.target.value
++          }))} placeholder="写下你的想法" onKeyDown={event => {
++            if (event.key === 'Enter' && (event.ctrlKey || event.metaKey) && !(event.nativeEvent as any).isComposing) {
++              event.preventDefault();
++              save();
++            }
++          }} /></Field>
++ <Field label="划线样式"><Select label="划线样式" value={highlight.styleType} onChange={value => setDraft(d => ({
++            ...d,
++            color: props.formatColor({
++              styleType: value,
++              color: props.colors[value]?.[0] || highlight.color
++            })
++          }))} options={props.styles} /></Field>
++ <div className={css.row} aria-label="划线颜色">{(props.colors[highlight.styleType] || []).map((color, index) => <Button key={color} aria-label={`划线颜色 ${index + 1} ${color}`} aria-pressed={highlight.color === color} onClick={() => setDraft(d => ({
++            ...d,
++            color: props.formatColor({
++              styleType: highlight.styleType,
++              color
++            })
++          }))} startIcon={<span className={css.swatch} style={{
++            backgroundColor: color
++          }} aria-hidden="true" />}>颜色 {index + 1}{highlight.color === color ? ' · 已选' : ''}</Button>)}</div>
++ <Field label="标签"><div className={css.tags}>{draft.tags.map(tag => <Button key={tag} aria-label={`移除标签 ${tag}`} onClick={() => setDraft(value => ({
++              ...value,
++              tags: value.tags.filter(t => t !== tag)
++            }))}>{tag} · 移除</Button>)}</div><div className={css.row}><Input aria-label="添加标签" value={newTag} onChange={event => setNewTag(event.target.value)} onKeyDown={event => {
++              if (event.key === 'Enter' && !(event.nativeEvent as any).isComposing) {
++                event.preventDefault();
++                addTag(newTag);
++              }
++            }} placeholder="输入或选择标签" /><Button disabled={!newTag.trim()} onClick={() => addTag(newTag)}>添加</Button><Button variant="ghost" onClick={() => setTagManager(true)}>管理标准标签</Button></div></Field>
++ {standards.some(tag => !draft.tags.includes(tag)) && <div className={css.tags} aria-label="可用标签">{standards.filter(tag => !draft.tags.includes(tag)).map(tag => <Button key={tag} onClick={() => addTag(tag)}>{tag}</Button>)}</div>}
++ {props.onSuggest && <Button disabled={suggesting || busy} onClick={() => {
++          void suggest();
++        }}>{suggesting ? '推荐中…' : 'AI 推荐标签'}</Button>}{suggestions.length > 0 && <div className={css.tags} aria-label="AI 推荐标签">{suggestions.map(tag => <Button key={tag} onClick={() => addTag(tag)}>{tag} · 添加</Button>)}</div>}
++ {message && <Message error={!['已复制摘录'].includes(message)}>{message}</Message>}<p className={css.note}>⌘ / Ctrl + Enter 保存。取消不会删除已有批注。</p></div></Dialog>
++ <Dialog open={!!confirm} label={confirm === 'delete' ? '删除这条批注？' : '放弃未保存的修改'} onClose={() => setConfirm(null)} footer={<><Button onClick={() => setConfirm(null)}>{confirm === 'delete' ? '保留批注' : '继续编辑'}</Button><Button tone="danger" variant="solid" disabled={busy} onClick={() => {
++        if (confirm === 'delete' && props.onDelete) {
++          void run(props.onDelete);
++        } else onClose();
++      }}>{confirm === 'delete' ? '确认删除' : '放弃修改'}</Button></>}><p>{confirm === 'delete' ? '这会删除当前批注及其对应划线。' : '修改尚未保存。放弃后将保留原有批注。'}</p></Dialog>
++ <Dialog open={tagManager} label="管理标准标签" onClose={() => setTagManager(false)}><div className={css.form}>{standards.length === 0 ? <p>暂无标准标签，可在编辑器中添加。</p> : standards.map(tag => <div className={css.row} key={tag}><span>{tag}</span>{props.onRemoveStandardTag && <Button tone="danger" onClick={() => setPendingStandardDelete(tag)}>删除标准标签 {tag}</Button>}</div>)}</div></Dialog>
++ <Dialog open={!!pendingStandardDelete} label="删除标准标签？" onClose={() => setPendingStandardDelete(null)} footer={<><Button onClick={() => setPendingStandardDelete(null)}>取消删除</Button><Button tone="danger" onClick={() => {
++        const tag = pendingStandardDelete!;
++        props.onRemoveStandardTag?.(tag);
++        setStandards(items => items.filter(t => t !== tag));
++        setDraft(d => ({
++          ...d,
++          tags: d.tags.filter(t => t !== tag)
++        }));
++        setPendingStandardDelete(null);
++      }}>确认删除标签</Button></>}><p>删除标准标签“{pendingStandardDelete}”，并从当前批注中移除；其他批注的已有文字不受影响。</p></Dialog></>;
++}
+diff --git a/src/reader-ui/overlays/Dialog.tsx b/src/reader-ui/overlays/Dialog.tsx
+index b692173..534e237 100644
+--- a/src/reader-ui/overlays/Dialog.tsx
++++ b/src/reader-ui/overlays/Dialog.tsx
+@@ -4,12 +4,14 @@ import { Button } from '../primitives/Controls';
+ import { OverlayProvider, useOverlayContainer } from './OverlayProvider';
+ import { useAppearance } from '../theme/AppearanceProvider';
+ import tokens from '../theme/tokens.module.css';
++import css from './TaskSurface.module.css';
+ export type CloseReason = 'escape' | 'outside' | 'action';
+ export interface DialogProps {
+   open: boolean;
+   label: string;
+   onClose: (reason: CloseReason) => void;
+   triggerRef?: React.RefObject<HTMLElement>;
++  initialFocus?: React.RefObject<HTMLElement>;
+   children: React.ReactNode;
+   footer?: React.ReactNode;
+   description?: string;
+@@ -19,6 +21,7 @@ export function Dialog({
+   label,
+   onClose,
+   triggerRef,
++  initialFocus,
+   children,
+   footer,
+   description
+@@ -29,5 +32,5 @@ export function Dialog({
+   } = useAppearance();
+   return <BrickDialog.Root open={open} onOpenChange={(next, reason) => {
+     if (!next) onClose(reason === 'escapeKeyDown' ? 'escape' : reason === 'backdropClick' ? 'outside' : 'action');
+-  }}><BrickDialog.Portal container={container}><BrickDialog.Overlay className={tokens.scope} data-ui-mode={mode} /><BrickDialog.Content size="lg" className={tokens.scope} data-ui-mode={mode} data-reader-ui-dialog="" aria-describedby={undefined} finalFocus={triggerRef}><BrickDialog.Header><BrickDialog.Title>{label}</BrickDialog.Title>{description && <BrickDialog.Description>{description}</BrickDialog.Description>}<BrickDialog.Close asChild><Button aria-label={'关闭' + label} variant="ghost">关闭</Button></BrickDialog.Close></BrickDialog.Header><BrickDialog.Body><OverlayProvider>{children}</OverlayProvider></BrickDialog.Body>{footer && <BrickDialog.Footer>{footer}</BrickDialog.Footer>}</BrickDialog.Content></BrickDialog.Portal></BrickDialog.Root>;
++  }}><BrickDialog.Portal container={container}><BrickDialog.Overlay className={tokens.scope} data-ui-mode={mode} /><BrickDialog.Content size="lg" className={tokens.scope} data-ui-mode={mode} data-reader-ui-dialog="" aria-describedby={undefined} finalFocus={triggerRef} initialFocus={initialFocus}><BrickDialog.Header><div className={css.heading}><div className={css.headingText}><BrickDialog.Title>{label}</BrickDialog.Title>{description && <BrickDialog.Description>{description}</BrickDialog.Description>}</div><BrickDialog.Close asChild><Button aria-label={'关闭' + label} variant="ghost">关闭</Button></BrickDialog.Close></div></BrickDialog.Header><BrickDialog.Body><OverlayProvider>{children}</OverlayProvider></BrickDialog.Body>{footer && <BrickDialog.Footer>{footer}</BrickDialog.Footer>}</BrickDialog.Content></BrickDialog.Portal></BrickDialog.Root>;
+ }
+diff --git a/src/reader-ui/overlays/TaskSurface.module.css b/src/reader-ui/overlays/TaskSurface.module.css
+new file mode 100644
+index 0000000..80c5a7f
+--- /dev/null
++++ b/src/reader-ui/overlays/TaskSurface.module.css
+@@ -0,0 +1,2 @@
++.heading { display:flex; align-items:flex-start; justify-content:space-between; gap:16px; min-inline-size:0; }
++.headingText { min-inline-size:0; overflow-wrap:anywhere; }
+diff --git a/src/reader-ui/primitives/Controls.tsx b/src/reader-ui/primitives/Controls.tsx
+index 18d3efa..c8dcb90 100644
+--- a/src/reader-ui/primitives/Controls.tsx
++++ b/src/reader-ui/primitives/Controls.tsx
+@@ -2,7 +2,7 @@ import React from 'react';
+ import { useAppearance } from '../theme/AppearanceProvider';
+ import { useOverlayContainer } from '../overlays/OverlayProvider';
+ import tokens from '../theme/tokens.module.css';
+-import { Button as BrickButton, Input as BrickInput, Textarea as BrickTextarea, Select as BrickSelect } from '@flowstack-ui/brick';
++import { Button as BrickButton, Input as BrickInput, Textarea as BrickTextarea, Field as BrickField, Select as BrickSelect } from '@flowstack-ui/brick';
+ export const Button = React.forwardRef<HTMLElement, React.ComponentProps<typeof BrickButton>>((props, ref) => <BrickButton size="md" variant="outline" {...props} ref={ref} />);
+ export function IconButton({
+   label,
+@@ -25,14 +25,7 @@ export function Field({
+   children: React.ReactNode;
+   error?: string;
+ }) {
+-  return <label style={{
+-    display: 'grid',
+-    gap: 8,
+-    color: 'var(--ui-text)',
+-    fontSize: 16
+-  }}><span>{label}</span>{children}{error && <span role="alert" style={{
+-      color: 'var(--ui-danger)'
+-    }}>{error}</span>}</label>;
++  return <BrickField.Root invalid={!!error}><BrickField.Label>{label}</BrickField.Label>{children}{error && <BrickField.Error>{error}</BrickField.Error>}</BrickField.Root>;
+ }
+ export function Select({
+   label,
+-- 
+2.50.1 (Apple Git-155)
+

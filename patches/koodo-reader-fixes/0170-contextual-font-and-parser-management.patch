@@ -1,0 +1,56 @@
+diff --git a/src/components/readerSettings/dropdownList/component.tsx b/src/components/readerSettings/dropdownList/component.tsx
+--- a/src/components/readerSettings/dropdownList/component.tsx
++++ b/src/components/readerSettings/dropdownList/component.tsx
+@@ -76,8 +76,7 @@
+     }
+   };
+   handleManageFonts = () => {
+-    this.props.handleSetting(true);
+-    this.props.handleSettingMode("font");
++    window.dispatchEvent(new CustomEvent('reader-open-resources',{detail:'fonts'}));
+   };
+   handleView(event: any, option: string) {
+     const value = event.target.value;
+@@ -227,8 +226,7 @@
+             value
+           }
+         }, "txtParser")} /><Button onClick={() => {
+-          this.props.handleSetting(true);
+-          this.props.handleSettingMode("chapter");
++          window.dispatchEvent(new CustomEvent('reader-open-resources',{detail:'text'}));
+         }}>{this.props.t("Add new parser")}</Button></>}</div>;
+   }
+ }
+diff --git a/src/reader-ui/reader/AppearancePanel.tsx b/src/reader-ui/reader/AppearancePanel.tsx
+--- a/src/reader-ui/reader/AppearancePanel.tsx
++++ b/src/reader-ui/reader/AppearancePanel.tsx
+@@ -15,6 +15,8 @@
+   preferences?: React.ReactNode;
+   onReset: () => Promise<unknown>;
+ }) {
++  const [tab,setTab]=React.useState('reading');
++  React.useEffect(()=>{const open=()=>setTab('preferences');window.addEventListener('reader-open-resources',open);return()=>window.removeEventListener('reader-open-resources',open);},[]);
+   const [busy, setBusy] = React.useState(false),
+     [error, setError] = React.useState(''),
+     [status, setStatus] = React.useState(''),
+@@ -25,7 +27,7 @@
+       active.current = false;
+     };
+   }, []);
+-  return <div className={css.appearance}><Tabs.Root defaultValue="reading"><Tabs.List className={css.appearanceTabs} aria-label="阅读选项"><Tabs.Trigger value="reading">字体</Tabs.Trigger><Tabs.Trigger value="advanced">排版</Tabs.Trigger><Tabs.Trigger value="preferences">阅读</Tabs.Trigger></Tabs.List><Tabs.Content value="reading" keepMounted inset="none"><div className={css.fields}>{typography}</div></Tabs.Content><Tabs.Content value="advanced" keepMounted inset="none"><div className={css.fields}><section className={css.group}>{reading}</section>{advanced}<Button size="sm" variant="ghost" tone="neutral" disabled={busy} onClick={async () => {
++  return <div className={css.appearance}><Tabs.Root value={tab} onValueChange={setTab}><Tabs.List className={css.appearanceTabs} aria-label="阅读选项"><Tabs.Trigger value="reading">字体</Tabs.Trigger><Tabs.Trigger value="advanced">排版</Tabs.Trigger><Tabs.Trigger value="preferences">阅读</Tabs.Trigger></Tabs.List><Tabs.Content value="reading" keepMounted inset="none"><div className={css.fields}>{typography}</div></Tabs.Content><Tabs.Content value="advanced" keepMounted inset="none"><div className={css.fields}><section className={css.group}>{reading}</section>{advanced}<Button size="sm" variant="ghost" tone="neutral" disabled={busy} onClick={async () => {
+             if (busy) return;
+             setBusy(true);
+             setError('');
+diff --git a/src/reader-ui/reader/ReadingResources.tsx b/src/reader-ui/reader/ReadingResources.tsx
+--- a/src/reader-ui/reader/ReadingResources.tsx
++++ b/src/reader-ui/reader/ReadingResources.tsx
+@@ -6,5 +6,7 @@
+ import css from './AppearancePanel.module.css';
+ export function ReadingResources(){
+  const [assets,setAssets]=React.useState(false),[text,setText]=React.useState(false);
+- return <><details className={css.advancedOptions} onToggle={e=>setAssets(e.currentTarget.open)}><summary>字体与背景资源</summary>{assets&&<div><FontSetting/><BackgroundSetting/></div>}</details><details className={css.advancedOptions} onToggle={e=>setText(e.currentTarget.open)}><summary>文本处理与章节解析</summary>{text&&<div><TextSetting/><ChapterSetting/></div>}</details></>;
++ const resources=React.useRef<HTMLDivElement>(null);
++ React.useEffect(()=>{let frame=0;const open=(event:Event)=>{const kind=(event as CustomEvent).detail==='text'?'text':'fonts';if(kind==='text')setText(true);else setAssets(true);cancelAnimationFrame(frame);frame=requestAnimationFrame(()=>resources.current?.querySelector(`[data-reader-resource="${kind}"]`)?.scrollIntoView?.({block:'nearest'}));};window.addEventListener('reader-open-resources',open);return()=>{window.removeEventListener('reader-open-resources',open);cancelAnimationFrame(frame);};},[]);
++ return <div ref={resources}><details data-reader-resource="fonts" open={assets} className={css.advancedOptions} onToggle={e=>setAssets(e.currentTarget.open)}><summary>字体与背景资源</summary>{assets&&<div><FontSetting/><BackgroundSetting/></div>}</details><details data-reader-resource="text" open={text} className={css.advancedOptions} onToggle={e=>setText(e.currentTarget.open)}><summary>文本处理与章节解析</summary>{text&&<div><TextSetting/><ChapterSetting/></div>}</details></div>;
+ }

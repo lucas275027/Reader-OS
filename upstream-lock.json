@@ -1,0 +1,14 @@
+{
+  "koodoReader": {
+    "path": "vendor/koodo-reader",
+    "repository": "https://github.com/koodo-reader/koodo-reader.git",
+    "ref": "v2.4.3",
+    "sha": "97a6a0fe28c4b9c0737a575b48556cb403de6ccb"
+  },
+  "kookit": {
+    "path": "vendor/kookit",
+    "repository": "https://github.com/koodo-reader/kookit.git",
+    "ref": "dev",
+    "sha": "e903025bf0c83dfbd3c53bd55abf09ee986d3e75"
+  }
+}

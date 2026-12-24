@@ -1,0 +1,342 @@
+diff --git a/src/containers/viewer/component.tsx b/src/containers/viewer/component.tsx
+index 84d63b7..ae18d56 100644
+--- a/src/containers/viewer/component.tsx
++++ b/src/containers/viewer/component.tsx
+@@ -1,3 +1,6 @@
++import {syncLocalWeRead} from '../../utils/reader/weReadLocalNotes';
++import {prepareWeReadHighlights} from '../../utils/reader/weReadHighlightRanges';
++import toast from 'react-hot-toast';
+ import {highlightChapterIndex} from '../../reader-ui/adapters/highlightChapter';
+ import {subscribeSelectionEvents} from "../../reader-ui/adapters/selectionEvents";
+ import React from "react";
+@@ -82,7 +85,19 @@ class Viewer extends React.Component<ViewerProps, ViewerState> {
+     this.props.handleFetchNotes();
+     this.props.handleFetchBooks();
+   }
++  private weReadTimer: ReturnType<typeof setInterval>|null=null;
++  private weReadMounted=false;
++  private weReadChecked=0;
++  refreshWeRead=async(force=false)=>{
++    if(!this.weReadMounted||!this.state.rendition||(!force&&Date.now()-this.weReadChecked<60000))return;
++    this.weReadChecked=Date.now();const book=this.props.currentBook,rendition=this.state.rendition;
++    try{const result=await syncLocalWeRead(book,rendition,()=>this.weReadMounted&&this.props.currentBook.key===book.key&&this.state.rendition===rendition);if(!this.weReadMounted||this.props.currentBook.key!==book.key)return;if(result.updated){this.props.handleFetchNotes();await this.handleHighlight(rendition);}if(force)toast(`微信读书笔记已检查，更新 ${result.updated} 条${result.unlocated?`，${result.unlocated} 条待定位`:""}`);}
++    catch(error){if(this.weReadMounted)toast.error(error instanceof Error?error.message:"微信读书笔记同步失败");}
++  };
++  private weReadFocus=()=>{void this.refreshWeRead();};
++  private weReadManual=()=>{void this.refreshWeRead(true);};
+   componentDidMount() {
++    this.weReadMounted=true;this.weReadTimer=setInterval(this.weReadFocus,300000);window.addEventListener("focus",this.weReadFocus);window.addEventListener("reader-os:sync-weread",this.weReadManual);
+     this.handleRenderBook();
+     //make sure page width is always 12 times, section = Math.floor(element.clientWidth / 12), or text will be blocked
+     this.setState(
+@@ -116,6 +131,7 @@ class Viewer extends React.Component<ViewerProps, ViewerState> {
+     window.addEventListener("resize", this.resizeHandler);
+   }
+   componentWillUnmount() {
++    this.weReadMounted=false;if(this.weReadTimer)clearInterval(this.weReadTimer);window.removeEventListener("focus",this.weReadFocus);window.removeEventListener("reader-os:sync-weread",this.weReadManual);
+     this.selectionEventCleanups.forEach(cleanup => cleanup());
+     this.selectionEventCleanups = [];
+     if (this.resizeHandler) {
+@@ -155,6 +171,7 @@ class Viewer extends React.Component<ViewerProps, ViewerState> {
+     if (!highlighters) return;
+     let highlightersByChapter = highlighters.filter((item: Note) => {
+       let cfi = JSON.parse(item.cfi);
++      if(cfi.readerOsWeReadPending)return false;
+       if (cfi.cfi) {
+         // epub from 1.5.2 or older
+         return (
+@@ -181,6 +198,9 @@ class Viewer extends React.Component<ViewerProps, ViewerState> {
+         return item;
+       });
+     }
++    if(this.props.currentBook.format==="EPUB"&&highlightersByChapter.some((n:any)=>n.key.startsWith("weread-local-"))){
++      await rendition.renderHighlighters([],this.handleExistingHighlightClick);const doc=rendition.getDocument();if(doc)highlightersByChapter=prepareWeReadHighlights(highlightersByChapter,doc);
++    }
+     await rendition.renderHighlighters(
+       highlightersByChapter,
+       this.handleExistingHighlightClick
+@@ -405,7 +425,7 @@ class Viewer extends React.Component<ViewerProps, ViewerState> {
+       flattenChapters,
+       rendition: rendition,
+     });
+-    this.setState({ rendition });
++    this.setState({ rendition },()=>{void this.refreshWeRead();});
+     if (
+       this.props.currentBook.format === "PDF" &&
+       !ConfigService.getAllListConfig("convertPDFBooks").includes(
+diff --git a/src/pages/reader/component.tsx b/src/pages/reader/component.tsx
+index 3906982..c27c138 100644
+--- a/src/pages/reader/component.tsx
++++ b/src/pages/reader/component.tsx
+@@ -182,7 +182,7 @@ class Reader extends React.Component<ReaderProps, ReaderState> {
+     };
+   }
+   private stopThemeObserver: (() => void) | null = null;
+-  annotationSyncNotice = (event:Event) => {if((event as CustomEvent).detail?.bookKey===this.props.currentBook?.key)toast('其他设备的划线已同步，重新打开本书即可显示。',{id:'reader-annotation-sync'});};
++  annotationSyncNotice = (event:Event) => {if((event as CustomEvent).detail?.source==='weread')return;if((event as CustomEvent).detail?.bookKey===this.props.currentBook?.key)toast('其他设备的划线已同步，重新打开本书即可显示。',{id:'reader-annotation-sync'});};
+   componentDidMount() {
+     window.addEventListener('reader-center:annotations-updated',this.annotationSyncNotice);
+     window.addEventListener(NAV_TAB_SELECT_EVENT,this.handleNavigationRequest);
+diff --git a/src/reader-ui/adapters/navigationCommands.ts b/src/reader-ui/adapters/navigationCommands.ts
+index 5112584..61a5427 100644
+--- a/src/reader-ui/adapters/navigationCommands.ts
++++ b/src/reader-ui/adapters/navigationCommands.ts
+@@ -3,6 +3,7 @@ export function parseSavedLocation(cfi:string):any {
+  try {location=JSON.parse(cfi);}catch{
+   if(typeof cfi==='string'&&/^epubcfi\(.+\)$/.test(cfi))location={cfi};
+  }
++ if(location?.readerOsWeReadPending)throw new Error('此微信读书摘录尚未匹配本地正文，请核对图书版本或在正文中搜索摘录');
+  if(!location||typeof location!=='object'||Array.isArray(location)||!(location.cfi||location.chapterHref||Number.isFinite(location.page)||Number.isFinite(location.percentage)||Number.isFinite(location.chapterDocIndex)))throw new Error('保存的位置无效，请重新选择原文');
+  return {...location,count:Object.prototype.hasOwnProperty.call(location,'cfi')?'ignore':location.count};
+ }
+diff --git a/src/reader-ui/reader/BookmarksPanel.tsx b/src/reader-ui/reader/BookmarksPanel.tsx
+index 11009b5..ef201ac 100644
+--- a/src/reader-ui/reader/BookmarksPanel.tsx
++++ b/src/reader-ui/reader/BookmarksPanel.tsx
+@@ -12,6 +12,7 @@ import {NavigationSearchField} from './NavigationSearchSlot';
+ export function BookmarksPanel(props:NavListProps) {
+  const [records,setRecords]=React.useState<any[]>([]),[loading,setLoading]=React.useState(true),[error,setError]=React.useState(''),[query,setQuery]=React.useState(''),[revision,retry]=React.useReducer(n=>n+1,0),[confirm,setConfirm]=React.useState<any>(null),[busy,setBusy]=React.useState(false),[jumping,setJumping]=React.useState(false);
+  const mounted=React.useRef(true),live=React.useRef(props),pending=React.useRef(false),deleteTrigger=React.useRef<HTMLElement>(null);live.current=props;
++ React.useEffect(()=>{const changed=(e:Event)=>{if((e as CustomEvent).detail?.bookKey===props.currentBook.key)retry();};window.addEventListener('reader-center:annotations-updated',changed);return()=>window.removeEventListener('reader-center:annotations-updated',changed);},[props.currentBook.key]);
+  const rendition=props.htmlBook?.key===props.currentBook.key?props.htmlBook.rendition:null;
+  const index=props.currentTab==='bookmarks'?props.bookmarks:props.currentTab==='notes'?props.notes:props.highlights;
+  React.useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;};},[]);
+diff --git a/src/reader-ui/reader/NavigationWorkspace.tsx b/src/reader-ui/reader/NavigationWorkspace.tsx
+index 1036d12..7bf08ed 100644
+--- a/src/reader-ui/reader/NavigationWorkspace.tsx
++++ b/src/reader-ui/reader/NavigationWorkspace.tsx
+@@ -1,3 +1,4 @@
++import {requestWeRead} from '../weread/weReadBridge';
+ import React from 'react';
+ import {Tabs} from '@flowstack-ui/brick';
+ import type {NavigationPanelProps} from '../../containers/panels/navigationPanel/interface';
+@@ -17,6 +18,8 @@ export function getNavigationTabForKey(tab:string,key:string):string|null {
+  return key==='ArrowLeft'?NAVIGATION_TABS[(i+3)%4]:key==='ArrowRight'?NAVIGATION_TABS[(i+1)%4]:null;
+ }
+ export function NavigationWorkspace(props:NavigationPanelProps) {
++ const [weReadLinked,setWeReadLinked]=React.useState(false);
++ React.useEffect(()=>{let live=true;requestWeRead({action:'localLinks'}).then(r=>{if(live)setWeReadLinked(r.links.some((l:any)=>l.localMd5===props.currentBook.md5));},()=>{});return()=>{live=false;};},[props.currentBook.key,props.currentBook.md5]);
+  const [searchSlot,setSearchSlot]=React.useState<HTMLDivElement|null>(null);
+  const [localTab,setTab]=React.useState('contents'),[error,setError]=React.useState('');
+  const tab=props.requestedTab ?? localTab;
+@@ -29,7 +32,7 @@ export function NavigationWorkspace(props:NavigationPanelProps) {
+   searchStyle:()=>new HighlightUtil(ConfigService).buildSearchHighlightStyle(props.currentBook.format==='PDF'&&!ConfigService.getAllListConfig('convertPDFBooks').includes(props.currentBook.key),ConfigService.getReaderConfig('textOrientation')==='vertical')
+  }),[props.currentBook.key,props.currentBook.format,rendition]);
+  const tabs=[['contents','目录'],['bookmarks','书签'],['notes','笔记'],['highlights','划线'],['search','搜索']];
+- return <NavigationSearchSlot.Provider value={searchSlot}><div className={css.workspace}><div ref={setSearchSlot} className={css.searchSlot}/><div className={css.bookSummary}><div className={css.cover}><BookCover book={props.currentBook}/></div><div><h3>{props.currentBook.name}</h3><p>{props.currentBook.author || '未知作者'}</p><BookProgress value={ConfigService.getAllMapConfig('recordLocation')?.[props.currentBook.key]?.percentage} label="当前图书阅读进度"/></div></div><Tabs.Root value={tab} onValueChange={value=>{setTab(value);props.onTabChange?.(value);}}><Tabs.List className={css.tabs} aria-label="阅读导航">{tabs.map(([value,label])=><Tabs.Trigger key={value} value={value}>{label}</Tabs.Trigger>)}</Tabs.List><Tabs.Content value="contents" inset="none"><ContentList/></Tabs.Content>{['bookmarks','notes','highlights'].map(value=><Tabs.Content key={value} value={value} inset="none"><BookNavList currentTab={value}/></Tabs.Content>)}<Tabs.Content value="search" inset="none"><NavigationSearch key={props.currentBook.key} commands={commands} request={props.searchRequest}/></Tabs.Content></Tabs.Root>{error&&<Message error>{error}</Message>}<Button className={css.pinButton} size="sm" variant="ghost" tone="neutral" onClick={()=>{
++ return <NavigationSearchSlot.Provider value={searchSlot}><div className={css.workspace}><div ref={setSearchSlot} className={css.searchSlot}/><div className={css.bookSummary}><div className={css.cover}><BookCover book={props.currentBook}/></div><div><h3>{props.currentBook.name}</h3><p>{props.currentBook.author || '未知作者'}</p><BookProgress value={ConfigService.getAllMapConfig('recordLocation')?.[props.currentBook.key]?.percentage} label="当前图书阅读进度"/></div></div>{weReadLinked&&<Button size="sm" variant="ghost" onClick={()=>window.dispatchEvent(new Event('reader-os:sync-weread'))}>同步微信读书笔记</Button>}<Tabs.Root value={tab} onValueChange={value=>{setTab(value);props.onTabChange?.(value);}}><Tabs.List className={css.tabs} aria-label="阅读导航">{tabs.map(([value,label])=><Tabs.Trigger key={value} value={value}>{label}</Tabs.Trigger>)}</Tabs.List><Tabs.Content value="contents" inset="none"><ContentList/></Tabs.Content>{['bookmarks','notes','highlights'].map(value=><Tabs.Content key={value} value={value} inset="none"><BookNavList currentTab={value}/></Tabs.Content>)}<Tabs.Content value="search" inset="none"><NavigationSearch key={props.currentBook.key} commands={commands} request={props.searchRequest}/></Tabs.Content></Tabs.Root>{error&&<Message error>{error}</Message>}<Button className={css.pinButton} size="sm" variant="ghost" tone="neutral" onClick={()=>{
+   try {ConfigService.setReaderConfig('isNavLocked',props.isNavLocked?'no':'yes');props.handleNavLock(!props.isNavLocked);props.renderBookFunc();setError('');}
+   catch(reason){setError(reason instanceof Error?reason.message:'更新导航固定状态失败');}
+  }}>{props.isNavLocked?'取消固定导航布局':'固定导航布局'}</Button></div></NavigationSearchSlot.Provider>;
+diff --git a/src/utils/reader/readerStateModel.ts b/src/utils/reader/readerStateModel.ts
+index 132905e..1a62504 100644
+--- a/src/utils/reader/readerStateModel.ts
++++ b/src/utils/reader/readerStateModel.ts
+@@ -10,6 +10,7 @@ export function encodePlan(plan:ReadingPlan,books:{key:string;md5?:string}[]):Re
+ }
+ export function decodePlan(plan:ReadingPlan,books:{key:string;md5?:string}[]):ReadingPlan {validatePlan(plan);if(plan.books.some(b=>!md5Pattern.test(b.key)))throw Error('计划图书身份无效');return {...plan,books:plan.books.map(b=>({...b,key:books.find(v=>v.md5===b.key)?.key||'missing:'+b.key}))};}
+ export function validStateValue(entity:string,value:any):boolean {
++ if(/^weread-link:[a-f0-9]{32}$/.test(entity))return !!value&&Object.keys(value).length===1&&typeof value.bookId==='string'&&/^[A-Za-z0-9_-]{0,300}$/.test(value.bookId);
+  if(/^book:[a-f0-9]{32}$/.test(entity))return value&&Object.keys(value).length===1&&['active','trash','purged'].includes(value.state);
+  if(entity.startsWith('annotation:'))return validAnnotationState(entity,value);
+  if(entity!=='plan')return false;
+diff --git a/src/utils/reader/readerStateSync.ts b/src/utils/reader/readerStateSync.ts
+index 0c4aacc..cf11505 100644
+--- a/src/utils/reader/readerStateSync.ts
++++ b/src/utils/reader/readerStateSync.ts
+@@ -55,7 +55,7 @@ export async function applyReaderStates(states:StateSnapshot[],phase:'before'|'a
+    if(phase==='after'){const local=decodePlan(latestState(s.heads).value,books),text=JSON.stringify(local);if(localStorage.getItem(PLAN_KEY)!==text){localStorage.setItem(PLAN_KEY,text);window.dispatchEvent(new CustomEvent(PLAN_CHANGED,{detail:{remote:true}}));}if(s.heads.length>1)conflict=true;}
+   }else if(s.entity.startsWith('annotation:')){
+    if(phase==='after'){await applyAnnotationState(s,books);if(s.heads.length>1)conflict=true;}
+-  }else{
++  }else if(!s.entity.startsWith('weread-link:')){
+    const hash=s.entity.slice(5),state=resolveBookState(s.heads);
+    if(state==='purged')excludeVaultBook(ConfigService,hash);else allowVaultBook(ConfigService,hash);
+    for(const b of books.filter(b=>b.md5===hash)){
+@@ -122,3 +122,5 @@ async function applyAnnotationState(s:StateSnapshot,books:any[]){
+  else {if(sameValue(existing,{...value.record,bookKey:book.key}))return;await (existing?DatabaseService.updateRecord({...value.record,bookKey:book.key},'notes'):DatabaseService.saveRecord({...value.record,bookKey:book.key},'notes'));}
+  window.dispatchEvent(new CustomEvent('reader-center:annotations-updated',{detail:{bookKey:book.key}}));
+ }
++
++export function isAnnotationDeleted(book:string,id:string):boolean {const entity=annotationEntity(book,id),pending=readStateOutbox()[entity];if(pending)return !!pending.value.deleted;return !!cache()[entity]?.heads.some(h=>h.value.deleted);}
+diff --git a/src/reader-ui/weread/WeReadWorkspace.tsx b/src/reader-ui/weread/WeReadWorkspace.tsx
+--- a/src/reader-ui/weread/WeReadWorkspace.tsx
++++ b/src/reader-ui/weread/WeReadWorkspace.tsx
+@@ -1,3 +1,4 @@
++import {localEpubBooks,LocalLink} from '../../utils/reader/weReadLocalNotes';
+ import React from 'react';
+ import {Button,Input} from '../primitives/Controls';
+ import {ReaderIcon} from '../primitives/ReaderIcon';
+@@ -15,13 +16,17 @@
+  return <div ref={ref} className={css.cover}>{src?<img src={src} alt=""/>:<><ReaderIcon name="book"/><span>{book.title}</span></>}</div>;
+ }
+ export function WeReadWorkspace({request=requestWeRead}:{request?:Request}){
++ const [localBooks,setLocalBooks]=React.useState<any[]>([]),[links,setLinks]=React.useState<LocalLink[]>([]),[localMd5,setLocalMd5]=React.useState('');
++ React.useEffect(()=>{let live=true;localEpubBooks().then(books=>{if(live)setLocalBooks(books);},()=>{});request({action:'localLinks'}).then(r=>{if(live&&Array.isArray(r?.links))setLinks(r.links);},()=>{});return()=>{live=false;};},[request]);
+  const [notebooks,setNotebooks]=React.useState<WeReadBook[]>([]);
+  const [status,setStatus]=React.useState<WeReadStatus>(initial),[tab,setTab]=React.useState<'books'|'notes'>('books'),[query,setQuery]=React.useState(''),[selected,setSelected]=React.useState(''),[preview,setPreview]=React.useState<WeReadPreview|null>(null),[busy,setBusy]=React.useState(''),[message,setMessage]=React.useState(''),[error,setError]=React.useState('');
++ React.useEffect(()=>{setLocalMd5(links.find(l=>l.bookId===selected)?.localMd5||'');},[selected,links]);
+  const lifetime=React.useRef<AbortController|null>(null);
+  const workspaceRef=React.useRef<HTMLElement>(null);
+  React.useEffect(()=>{let pending=0;const report=()=>{cancelAnimationFrame(pending);pending=requestAnimationFrame(()=>{const rect=workspaceRef.current?.getBoundingClientRect();if(!rect||rect.width<1||rect.height<1)return;void request({action:'inlineLayout',bounds:{left:Math.max(0,rect.left),top:Math.max(0,rect.top),width:rect.width,height:rect.height,viewportWidth:window.innerWidth,viewportHeight:window.innerHeight}}).catch(()=>{});});};const observer=typeof ResizeObserver==='function'?new ResizeObserver(report):null;if(workspaceRef.current)observer?.observe(workspaceRef.current);window.addEventListener('resize',report);report();return()=>{cancelAnimationFrame(pending);observer?.disconnect();window.removeEventListener('resize',report);void request({action:'inlineClose'}).catch(()=>{});};},[request]);
+  React.useEffect(()=>{const controller=new AbortController();lifetime.current=controller;request({action:'status'},controller.signal).then(value=>{if(!controller.signal.aborted)setStatus(value);},e=>{if(!controller.signal.aborted)setError(e.message);});return()=>{controller.abort();};},[request]);
+  const run=async(command:WeReadCommand)=>{if(busy)return;setBusy(command.action);setError('');setMessage('');try{const value=await request(command,lifetime.current?.signal);if(lifetime.current?.signal.aborted)return;if(command.action==='syncShelf'||command.action==='disconnect'){setStatus(value);setPreview(null);if(command.action==='disconnect'){setSelected('');setNotebooks([]);}setMessage(command.action==='syncShelf'?'微信读书书架已更新。':'已断开连接。');}
++  else if(command.action==='linkLocalBook'){setLinks(old=>[...old.filter(l=>l.localMd5!==command.localMd5),...(command.bookId?[{localMd5:command.localMd5!,bookId:command.bookId}]:[])]);setMessage(command.bookId?'已关联。打开对应的本地 EPUB，即可同步笔记和恢复划线。':'已取消关联，已有笔记保留。');}
+   else if(command.action==='notebooks'){setNotebooks(value.books);setPreview(null);setMessage(`已读取 ${value.books.length} 本有笔记的图书。`);}
+   else if(command.action==='previewNotes'){setPreview(value);setMessage(value.items.length?`已读取 ${value.items.length} 条摘录与想法，尚未写入 Obsidian。`:'这本书暂无可导出的个人划线或想法。');}
+   else if(command.action==='importNotes')setMessage(`已将 ${value.annotations} 条摘录与想法更新到 Obsidian。`);
+@@ -39,6 +44,6 @@
+  {!status.cache.syncedAt&&<div className={css.empty}><ReaderIcon name="book"/><h2>把微信读书带进你的书架</h2><p>连接微信读书，查看书架与个人笔记。</p><Button variant="solid" onClick={()=>void run({action:'settings'})}>连接微信读书</Button></div>}
+  {status.cache.syncedAt>0&&tab==='books'&&<><p className={css.summary}>{status.cache.books.length} 本电子书 · {status.cache.albums.length} 个有声书{status.cache.articleCount?' · 1 个文章收藏入口':''}</p>{books.length?<div className={css.grid}>{books.map(book=><article key={book.key} className={css.card}><button className={css.bookButton} onClick={()=>{setSelected(book.bookId);void run({action:'openBook',bookId:book.bookId});}} disabled={!!busy} aria-label={`打开阅读：${book.title}`}><Cover book={book} request={request}/><h2 title={book.title}>{book.title}</h2><p title={book.author}>{book.author||'作者信息未提供'}</p></button><div className={css.cardActions}><Button size="sm" variant="ghost" disabled={!!busy} onClick={()=>{setSelected(book.bookId);void run({action:'progress',bookId:book.bookId});}} aria-label={`刷新进度：${book.title}`}>{book.progress===undefined?'查看进度':`${book.progress}%`}</Button><Button size="sm" variant="ghost" disabled={!!busy} aria-label={`查看笔记：${book.title}`} onClick={()=>notes(book.bookId)}>笔记</Button><Button size="sm" variant="ghost" disabled={!!busy||!(book.readerLink||book.deepLink)} aria-label={`在浏览器打开：${book.title}`} onClick={()=>void run({action:'openBookBrowser',bookId:book.bookId})}><ReaderIcon name="next"/></Button></div></article>)}</div>:<p className={css.empty}>没有符合搜索条件的电子书。</p>}
+  {status.cache.albums.length>0&&<section className={css.albums}><h2>有声书</h2><p>这些是专辑条目；当前不在 Reader OS 中提供音频播放。</p><ul>{status.cache.albums.map(album=><li key={album.key}><ReaderIcon name="headphones"/><div><strong>{album.title}</strong><p>{album.author}</p></div></li>)}</ul></section>}</>}
+- {status.cache.syncedAt>0&&tab==='notes'&&<section className={css.notes}><div className={css.notesTools}><Button disabled={!!busy} onClick={()=>void run({action:'notebooks'})}>{busy==='notebooks'?'同步中…':'同步笔记目录'}</Button><label>来源图书<select value={selected} disabled={!!busy} onChange={e=>{setSelected(e.target.value);setPreview(null);setMessage('');}}><option value="">选择一本书</option>{noteBooks.map(book=><option key={book.key} value={book.bookId}>{book.title}</option>)}</select></label><Button disabled={!current||!!busy} onClick={()=>void run({action:'previewNotes',bookId:selected})}>{busy==='previewNotes'?'读取中…':'预览最新笔记'}</Button></div>{current&&<h2>{current.title}</h2>}{!preview&&<p className={css.hint}>可先同步笔记目录，包含已移出书架的图书；选择一本书预览后，再导入 Obsidian。</p>}{preview&&<><div className={css.previewBar}><p>{preview.items.length} 条摘录与想法 · 尚未自动写入</p><Button variant="solid" disabled={!!busy||!preview.items.length} onClick={()=>void run({action:'importNotes',previewId:preview.id})}>{busy==='importNotes'?'导入中…':`导入这 ${preview.items.length} 条到 Obsidian`}</Button></div><div>{preview.items.map(item=><article className={css.note} key={item.id}><p className={css.noteMeta}>{item.chapter} · {new Date(item.createdAt).toLocaleDateString()}</p>{item.quote&&<blockquote>{item.quote}</blockquote>}{item.note&&<div><strong>我的想法</strong><p>{item.note}</p></div>}</article>)}</div></>}</section>}
++ {status.cache.syncedAt>0&&tab==='notes'&&<section className={css.notes}><div className={css.notesTools}><Button disabled={!!busy} onClick={()=>void run({action:'notebooks'})}>{busy==='notebooks'?'同步中…':'同步笔记目录'}</Button><label>来源图书<select value={selected} disabled={!!busy} onChange={e=>{setSelected(e.target.value);setPreview(null);setMessage('');}}><option value="">选择一本书</option>{noteBooks.map(book=><option key={book.key} value={book.bookId}>{book.title}</option>)}</select></label><Button disabled={!current||!!busy} onClick={()=>void run({action:'previewNotes',bookId:selected})}>{busy==='previewNotes'?'读取中…':'预览最新笔记'}</Button></div>{current&&<h2>{current.title}</h2>}{current&&<div className={css.notesTools}><label>关联本地 EPUB<select aria-label="关联本地 EPUB" value={localMd5} disabled={!!busy} onChange={e=>setLocalMd5(e.target.value)}><option value="">选择本地图书</option>{localBooks.map(b=><option key={b.md5} value={b.md5}>{b.name} · {b.author||'作者未知'}</option>)}</select></label><Button disabled={!localMd5||!!busy} onClick={()=>void run({action:'linkLocalBook',bookId:selected,localMd5})}>确认关联</Button>{links.some(l=>l.bookId===selected)&&<Button variant="ghost" disabled={!!busy} onClick={()=>void run({action:'linkLocalBook',bookId:'',localMd5:links.find(l=>l.bookId===selected)!.localMd5})}>取消关联</Button>}<p className={css.hint}>关联后，打开本地图书会自动检查新笔记；仅原文唯一匹配的摘录恢复正文划线。</p></div>}{!preview&&<p className={css.hint}>可先同步笔记目录，包含已移出书架的图书；选择一本书预览后，再导入 Obsidian。</p>}{preview&&<><div className={css.previewBar}><p>{preview.items.length} 条摘录与想法 · 尚未自动写入</p><Button variant="solid" disabled={!!busy||!preview.items.length} onClick={()=>void run({action:'importNotes',previewId:preview.id})}>{busy==='importNotes'?'导入中…':`导入这 ${preview.items.length} 条到 Obsidian`}</Button></div><div>{preview.items.map(item=><article className={css.note} key={item.id}><p className={css.noteMeta}>{item.chapter} · {new Date(item.createdAt).toLocaleDateString()}</p>{item.quote&&<blockquote>{item.quote}</blockquote>}{item.note&&<div><strong>我的想法</strong><p>{item.note}</p></div>}</article>)}</div></>}</section>}
+  </div></section>;
+ }
+diff --git a/src/reader-ui/weread/WeReadWorkspace.test.tsx b/src/reader-ui/weread/WeReadWorkspace.test.tsx
+--- a/src/reader-ui/weread/WeReadWorkspace.test.tsx
++++ b/src/reader-ui/weread/WeReadWorkspace.test.tsx
+@@ -1,8 +1,11 @@
+ import React,{act} from 'react';import {createRoot} from 'react-dom/client';import {WeReadWorkspace} from './WeReadWorkspace';
+ declare const jest:any,it:any,expect:any;
+ jest.mock('../primitives/Controls',()=>({Button:({children,variant,size,tone,startIcon,...p}:any)=><button {...p}>{children}</button>,Input:(p:any)=><input {...p}/>}));
++jest.mock('../../utils/reader/weReadLocalNotes',()=>({localEpubBooks:async()=>[{name:'本地图书',author:'本地作者',md5:'a'.repeat(32)}]}));
+ const cache={version:1,books:[{key:'weread:book:a',bookId:'a',title:'API 返回的真实书名',author:'作者',readerLink:'https://weread.qq.com/web/reader/x'}],albums:[{key:'weread:album:z',bookId:'z',title:'有声书',author:'演播'}],articleCount:0,syncedAt:1700000000000};
+-it('shows an actionable disconnected state without inventing books',async()=>{(globalThis as any).IS_REACT_ACT_ENVIRONMENT=true;const host=document.createElement('div'),root=createRoot(host);const request=jest.fn(async()=>({enabled:false,configured:false,cache:{...cache,books:[],albums:[],syncedAt:0}}));try{await act(async()=>root.render(<WeReadWorkspace request={request}/>));expect(host.textContent).toContain('连接微信读书');expect(host.textContent).not.toContain('API 返回的真实书名');expect(request.mock.calls.filter((args:any)=>!['inlineLayout','inlineClose'].includes(args[0].action)).map((args:any)=>args[0].action)).toEqual(['status']);}finally{act(()=>root.unmount());}});
++it('shows an actionable disconnected state without inventing books',async()=>{(globalThis as any).IS_REACT_ACT_ENVIRONMENT=true;const host=document.createElement('div'),root=createRoot(host);const request=jest.fn(async()=>({enabled:false,configured:false,cache:{...cache,books:[],albums:[],syncedAt:0}}));try{await act(async()=>root.render(<WeReadWorkspace request={request}/>));expect(host.textContent).toContain('连接微信读书');expect(host.textContent).not.toContain('API 返回的真实书名');expect(request.mock.calls.filter((args:any)=>!['inlineLayout','inlineClose','localLinks'].includes(args[0].action)).map((args:any)=>args[0].action)).toEqual(['status']);}finally{act(()=>root.unmount());}});
+ it('renders separate source books and requires a notes preview before import',async()=>{const host=document.createElement('div'),root=createRoot(host);const request=jest.fn(async(command:any)=>{if(command.action==='status'||command.action==='syncShelf')return {enabled:true,configured:true,cache};if(command.action==='previewNotes')return {id:'preview-1',bookId:'a',items:[{id:'x',quote:'划线原文',note:'个人想法',chapter:'第一章',createdAt:1700000000000}]};if(command.action==='importNotes')return {annotations:1};return {};});try{await act(async()=>root.render(<WeReadWorkspace request={request}/>));expect(host.textContent).toContain('API 返回的真实书名');expect(host.textContent).toContain('有声书');expect(request.mock.calls.some((a:any)=>a[0].action==='importNotes')).toBe(false);const noteButton=[...host.querySelectorAll('button')].find(el=>el.getAttribute('aria-label')==='查看笔记：API 返回的真实书名')!;await act(async()=>noteButton.click());expect(host.textContent).toContain('划线原文');expect(host.textContent).toContain('个人想法');expect(request.mock.calls.some((a:any)=>a[0].action==='importNotes')).toBe(false);const write=[...host.querySelectorAll('button')].find(el=>el.textContent?.includes('导入这 1 条'))!;await act(async()=>write.click());expect(request.mock.calls.some((a:any)=>a[0].action==='importNotes'&&a[0].previewId==='preview-1')).toBe(true);}finally{act(()=>root.unmount());}});
+ 
+ it('keeps connection implementation details out of the shelf',async()=>{const host=document.createElement('div'),root=createRoot(host);try{await act(async()=>root.render(<WeReadWorkspace request={async()=>({enabled:true,configured:true,cache})}/>));for(const text of ['断开 API','已配置官方 API','云端进度由微信读书管理'])expect(host.textContent).not.toContain(text);}finally{act(()=>root.unmount());}});
++
++it('requires an explicit EPUB association and publishes its fingerprint',async()=>{const host=document.createElement('div'),root=createRoot(host);const request=jest.fn(async(c:any)=>c.action==='status'?{enabled:true,configured:true,cache}:c.action==='localLinks'?{links:[]}:c.action==='previewNotes'?{id:'p',items:[]}:{linked:true});try{await act(async()=>root.render(<WeReadWorkspace request={request}/>));await act(async()=>host.querySelector<HTMLButtonElement>('[aria-label="查看笔记：API 返回的真实书名"]')!.click());expect(request.mock.calls.some((a:any)=>a[0].action==='linkLocalBook')).toBe(false);const select=host.querySelector<HTMLSelectElement>('[aria-label="关联本地 EPUB"]')!;await act(async()=>{select.value='a'.repeat(32);select.dispatchEvent(new Event('change',{bubbles:true}));});await act(async()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='确认关联')!.click());expect(request.mock.calls.some((a:any)=>a[0].action==='linkLocalBook'&&a[0].bookId==='a'&&a[0].localMd5==='a'.repeat(32))).toBe(true);}finally{act(()=>root.unmount());}});
+diff --git a/src/reader-ui/weread/weReadBridge.ts b/src/reader-ui/weread/weReadBridge.ts
+--- a/src/reader-ui/weread/weReadBridge.ts
++++ b/src/reader-ui/weread/weReadBridge.ts
+@@ -1,4 +1,4 @@
+-export interface WeReadCommand {action:'inlineLayout'|'inlineClose'|'status'|'syncShelf'|'notebooks'|'cover'|'progress'|'previewNotes'|'importNotes'|'openBook'|'openBookBrowser'|'openShelf'|'settings'|'disconnect';bookId?:string;previewId?:string;bounds?:{left:number;top:number;width:number;height:number;viewportWidth:number;viewportHeight:number};}
++export interface WeReadCommand {action:'localLinks'|'linkLocalBook'|'syncLocalNotes'|'inlineLayout'|'inlineClose'|'status'|'syncShelf'|'notebooks'|'cover'|'progress'|'previewNotes'|'importNotes'|'openBook'|'openBookBrowser'|'openShelf'|'settings'|'disconnect';bookId?:string;localMd5?:string;previewId?:string;bounds?:{left:number;top:number;width:number;height:number;viewportWidth:number;viewportHeight:number};}
+ export interface WeReadBook {key:string;bookId:string;title:string;author:string;cover?:string;readerLink?:string;deepLink?:string;progress?:number;}
+ export interface WeReadCache {books:WeReadBook[];albums:WeReadBook[];articleCount:number;syncedAt:number;}
+ export interface WeReadStatus {enabled:boolean;configured:boolean;cache:WeReadCache;}
+diff --git a/src/utils/reader/weReadLocalNotes.ts b/src/utils/reader/weReadLocalNotes.ts
+new file mode 100644
+--- /dev/null
++++ b/src/utils/reader/weReadLocalNotes.ts
+@@ -0,0 +1,54 @@
++import CryptoJS from 'crypto-js';
++import {isAnnotationDeleted} from './readerStateSync';
++import DatabaseService from '../storage/databaseService';
++import {requestWeRead} from '../../reader-ui/weread/weReadBridge';
++import {postAnnotationUpsert} from './readerCenterAnnotationBridge';
++export interface RemoteNote {id:string;quote:string;note:string;chapter:string;createdAt:number;}
++export interface LocalLink {localMd5:string;bookId:string;}
++export function weReadMarker(note:any):any {try{return JSON.parse(note.range||'{}').readerOsWeRead||null;}catch{return null;}}
++export async function projectWeReadNote(remote:RemoteNote,book:any,bookId:string,existing:any,search:(quote:string)=>Promise<any[]>){
++ const previous=weReadMarker(existing||{}),quote=remote.quote.trim();let cfi:any=null;
++ if(quote.length>=8){
++  if(existing?.text===quote&&!previous.pending&&existing?.cfi){try{cfi=JSON.parse(existing.cfi);}catch{}}
++  if(!cfi){const results=await search(quote);const matches=results.map(r=>{try{return JSON.parse(r.cfi);}catch{return null;}}).filter(p=>p&&typeof p.text==='string'&&p.text.includes(quote));if(matches.length===1&&matches[0].text.split(quote).length===2)cfi={...matches[0],text:quote,keyword:quote};}
++ }
++ const local=existing?.notes||'',oldLength=previous?.remoteNoteLength||0;
++ const prefixMatches=previous?.remoteNoteHash===CryptoJS.SHA256(local.slice(0,oldLength)).toString();
++ // Replace only the previous cloud prefix, retaining the separately edited local tail.
++ const addition=prefixMatches&&local.length===oldLength?'':prefixMatches&&local.slice(oldLength,oldLength+2)==='\n\n'?local.slice(oldLength+2):local;
++ const notes=[remote.note,addition].filter(Boolean).join('\n\n'),date=new Date(remote.createdAt),validDate=Number.isFinite(date.getTime())?date:new Date();
++ return {key:`weread-local-${book.md5}-${remote.id}`,bookKey:book.key,date:{year:validDate.getFullYear(),month:validDate.getMonth()+1,day:validDate.getDate()},chapter:cfi?.chapterTitle||remote.chapter||'全书想法',chapterIndex:Number.isInteger(cfi?.chapterDocIndex)?cfi.chapterDocIndex:0,text:quote,notes,cfi:JSON.stringify(cfi||{readerOsWeReadPending:true}),range:JSON.stringify({readerOsWeRead:{bookId,remoteId:remote.id,remoteNoteHash:CryptoJS.SHA256(remote.note).toString(),remoteNoteLength:remote.note.length,pending:!cfi}}),percentage:String(cfi?.percentage||0),color:existing?.color||'handdrawn-#E34A4A',tag:[...new Set([...(existing?.tag||[]).filter((t:string)=>t!=='微信读书/待定位'),'微信读书',...(!cfi?['微信读书/待定位']:[])])]};
++}
++export async function localEpubBooks(){return (await DatabaseService.getAllRecords('books')).filter(b=>b.format==='EPUB'&&/^[a-f0-9]{32}$/.test(b.md5||''));}
++const pending=new Map<string,Promise<{updated:number;unlocated:number}>>();
++export function syncLocalWeRead(book:any,rendition:any,isCurrent:()=>boolean=()=>true):Promise<{updated:number;unlocated:number}>{
++ if(book?.format!=='EPUB'||!book.md5||!rendition?.doSearch)return Promise.resolve({updated:0,unlocated:0});
++ const active=pending.get(book.md5);if(active)return active;
++ const task=(async()=>{
++  const {links}=await requestWeRead({action:'localLinks'});const link=(links as LocalLink[]).find(l=>l.localMd5===book.md5);if(!link)return {updated:0,unlocated:0};
++  const snapshot=await requestWeRead({action:'syncLocalNotes',localMd5:book.md5});
++  if(snapshot.bookId!==link.bookId||!Array.isArray(snapshot.items)||snapshot.items.length>10000)throw Error('微信读书笔记返回异常，已保留本地笔记。');
++  const current=await requestWeRead({action:'localLinks'});if(!current.links.some((l:LocalLink)=>l.localMd5===book.md5&&l.bookId===link.bookId))throw Error('图书关联已变化，请重新同步。');
++  if(!isCurrent())return {updated:0,unlocated:0};
++  const records=await DatabaseService.getAllRecords('notes');let updated=0,unlocated=0;
++  for(const remote of snapshot.items as RemoteNote[]){
++   if(!isCurrent())break;
++   if(!remote||typeof remote.id!=='string'||remote.id.length>100||typeof remote.quote!=='string'||remote.quote.length>20000||typeof remote.note!=='string'||remote.note.length>50000)throw Error('微信读书笔记格式异常，已停止同步。');
++   const key=`weread-local-${book.md5}-${remote.id}`,old=records.find(n=>n.key===key);
++   if(isAnnotationDeleted(book.md5,key))continue;
++   if(old&&old.bookKey!==book.key)throw Error('笔记标识冲突，已停止同步。');
++   let next=await projectWeReadNote(remote,book,link.bookId,old,q=>rendition.doSearch(q));
++   const latest=await DatabaseService.getRecord(key,'notes');
++   if(isAnnotationDeleted(book.md5,key))continue;
++   if(JSON.stringify(latest||undefined)!==JSON.stringify(old||undefined))next=await projectWeReadNote(remote,book,link.bookId,latest,async()=>weReadMarker(next).pending?[]:[{cfi:next.cfi}]);
++   if(!isCurrent())break;
++   if(next.notes.length>50000||next.cfi.length>20000||next.range.length>20000)throw Error('笔记内容超过同步长度限制，已保留本地内容，请缩短补充后重试。');
++   if(weReadMarker(next).pending)unlocated++;
++   if(JSON.stringify(old)===JSON.stringify(next))continue;
++   await (old?DatabaseService.updateRecord(next,'notes'):DatabaseService.saveRecord(next,'notes'));
++   postAnnotationUpsert(next,book);updated++;
++  }
++  if(updated)window.dispatchEvent(new CustomEvent('reader-center:annotations-updated',{detail:{bookKey:book.key,source:'weread'}}));
++  return {updated,unlocated};
++ })();pending.set(book.md5,task);void task.finally(()=>{if(pending.get(book.md5)===task)pending.delete(book.md5);}).catch(()=>{});return task;
++}
+diff --git a/src/utils/reader/weReadLocalNotes.test.ts b/src/utils/reader/weReadLocalNotes.test.ts
+new file mode 100644
+--- /dev/null
++++ b/src/utils/reader/weReadLocalNotes.test.ts
+@@ -0,0 +1,27 @@
++import {jest} from "@jest/globals";
++declare const it:any;declare const expect:any;
++import {projectWeReadNote,weReadMarker} from './weReadLocalNotes';
++jest.mock('../storage/databaseService',()=>({__esModule:true,default:{getAllRecords:require('@jest/globals').jest.fn(),getRecord:require('@jest/globals').jest.fn(),saveRecord:require('@jest/globals').jest.fn(),updateRecord:require('@jest/globals').jest.fn()}}));
++jest.mock('./readerCenterAnnotationBridge',()=>({postAnnotationUpsert:require('@jest/globals').jest.fn()}));
++jest.mock('./readerStateSync',()=>({isAnnotationDeleted:require('@jest/globals').jest.fn(()=>false)}));
++jest.mock('../../reader-ui/weread/weReadBridge',()=>({requestWeRead:require('@jest/globals').jest.fn()}));
++const book={key:'device-key',md5:'a'.repeat(32)},remote={id:'weread-123',quote:'这是需要定位的完整原文',note:'远端想法',chapter:'章节',createdAt:1700000000000};
++const location={text:'前文'+remote.quote+'后文',chapterTitle:'本地章节',chapterDocIndex:2,chapterHref:'chapter2',percentage:.2};
++it('projects a unique quote and preserves local additions when the remote thought changes',async()=>{const search=jest.fn(async()=>[{cfi:JSON.stringify(location)}]);const first=await projectWeReadNote(remote,book,'remote-book',null,search);expect(first.chapterIndex).toBe(2);expect(weReadMarker(first).pending).toBe(false);const edited={...first,notes:first.notes+'\n\n我的补充'};const next=await projectWeReadNote({...remote,note:'更新的想法'},book,'remote-book',edited,search);expect(next.notes).toBe('更新的想法\n\n我的补充');expect(next.key).toBe(first.key);expect(search).toHaveBeenCalledTimes(1);expect(await projectWeReadNote({...remote,note:'更新的想法'},book,'remote-book',next,search)).toEqual(next);});
++it('keeps repeated and absent quotes unlocated instead of painting the wrong passage',async()=>{for(const matches of [[],[{cfi:JSON.stringify(location)},{cfi:JSON.stringify(location)}],[{cfi:JSON.stringify({...location,text:remote.quote+remote.quote})}]]){const n=await projectWeReadNote(remote,book,'remote',null,async()=>matches);expect(weReadMarker(n).pending).toBe(true);expect(n.tag).toContain('微信读书/待定位');expect(n.text).toBe(remote.quote);}});
++it('does not guess short highlights or overwrite fully edited local thoughts',async()=>{const search=jest.fn(async()=>[]);const n=await projectWeReadNote({...remote,quote:'太短'},book,'r',{notes:'全部改写的本地想法',range:JSON.stringify({readerOsWeRead:{remoteNote:'旧云端想法'}})},search);expect(search).not.toHaveBeenCalled();expect(n.notes).toBe('远端想法\n\n全部改写的本地想法');});
++
++import {syncLocalWeRead} from './weReadLocalNotes';
++import DatabaseService from '../storage/databaseService';
++import {requestWeRead} from '../../reader-ui/weread/weReadBridge';
++import {isAnnotationDeleted} from './readerStateSync';
++it('updates idempotently, retains unrelated notes and honors local deletion tombstones',async()=>{
++ const localBook={...book,format:'EPUB'},db=new Map<string,any>([['local-original',{key:'local-original',bookKey:book.key,notes:'本地原生笔记'}]]);
++ (DatabaseService.getAllRecords as any).mockImplementation(async()=>[...db.values()]);(DatabaseService.getRecord as any).mockImplementation(async(k:string)=>db.get(k));
++ (DatabaseService.saveRecord as any).mockImplementation(async(n:any)=>{db.set(n.key,n);});(DatabaseService.updateRecord as any).mockImplementation(async(n:any)=>{db.set(n.key,n);});
++ let items=[remote];(requestWeRead as any).mockImplementation(async(c:any)=>c.action==='localLinks'?{links:[{localMd5:book.md5,bookId:'remote'}]}:{bookId:'remote',items});
++ const renderer={doSearch:async()=>[{cfi:JSON.stringify(location)}]};expect((await syncLocalWeRead(localBook,renderer)).updated).toBe(1);expect((await syncLocalWeRead(localBook,renderer)).updated).toBe(0);expect(db.get('local-original').notes).toBe('本地原生笔记');
++ items=[];await syncLocalWeRead(localBook,renderer);expect(db.size).toBe(2);
++ db.delete('weread-local-'+book.md5+'-'+remote.id);items=[remote];(isAnnotationDeleted as any).mockReturnValue(true);expect((await syncLocalWeRead(localBook,renderer)).updated).toBe(0);expect(db.size).toBe(1);(isAnnotationDeleted as any).mockReturnValue(false);
++});
++it('stops before writing when the reader leaves during text matching',async()=>{let active=true;const db=new Map<string,any>();(DatabaseService.getAllRecords as any).mockImplementation(async()=>[]);(DatabaseService.getRecord as any).mockImplementation(async()=>undefined);(DatabaseService.saveRecord as any).mockImplementation(async(n:any)=>{db.set(n.key,n);});(requestWeRead as any).mockImplementation(async(c:any)=>c.action==='localLinks'?{links:[{localMd5:book.md5,bookId:'remote'}]}:{bookId:'remote',items:[remote]});const result=await syncLocalWeRead({...book,format:'EPUB'},{doSearch:async()=>{active=false;return [{cfi:JSON.stringify(location)}];}},()=>active);expect(result.updated).toBe(0);expect(db.size).toBe(0);});
+diff --git a/src/utils/reader/weReadHighlightRanges.ts b/src/utils/reader/weReadHighlightRanges.ts
+new file mode 100644
+--- /dev/null
++++ b/src/utils/reader/weReadHighlightRanges.ts
+@@ -0,0 +1,15 @@
++import rangy from 'rangy/lib/rangy-core.js';
++import 'rangy/lib/rangy-textrange';
++import {weReadMarker} from './weReadLocalNotes';
++/** Resolve against the current chapter DOM, never against remote offsets or a user selection. */
++export function prepareWeReadHighlights(notes:any[],doc:Document):any[]{
++ return notes.flatMap(note=>{
++  const mark=weReadMarker(note);if(!mark)return [note];if(mark.pending||typeof note.text!=='string'||note.text.length<8)return [];
++  const scope=rangy.createRange(doc);scope.selectNodeContents(doc.body);
++  const found=scope.cloneRange();found.collapse(true);
++  if(!found.findText(note.text,{withinRange:scope,caseSensitive:true}))return [];
++  const next=found.cloneRange();next.collapse(false);
++  if(next.findText(note.text,{withinRange:scope,caseSensitive:true}))return [];
++  return [{...note,range:JSON.stringify({characterRange:found.toCharacterRange(doc.body),backward:false})}];
++ });
++}
+diff --git a/src/utils/reader/weReadHighlightRanges.test.ts b/src/utils/reader/weReadHighlightRanges.test.ts
+new file mode 100644
+--- /dev/null
++++ b/src/utils/reader/weReadHighlightRanges.test.ts
+@@ -0,0 +1,6 @@
++declare const it:any,expect:any,jest:any;
++import rangy from 'rangy/lib/rangy-core.js';
++import {prepareWeReadHighlights} from './weReadHighlightRanges';
++jest.mock('./weReadLocalNotes',()=>({weReadMarker:(n:any)=>JSON.parse(n.range||'{}').readerOsWeRead}));
++it('resolves a quote across inline markup without changing selection',()=>{document.body.innerHTML='<p style="display:block;white-space:normal">前文这是需要<b style="display:inline;white-space:normal">定位的完整</b>原文后文</p>';const selection=window.getSelection()!;const original=document.createRange();original.selectNodeContents(document.querySelector('b')!);selection.removeAllRanges();selection.addRange(original);const selected=selection.toString();const note={text:'这是需要定位的完整原文',range:JSON.stringify({readerOsWeRead:{pending:false}})};const result=prepareWeReadHighlights([note],document);expect(result).toHaveLength(1);expect(JSON.parse(result[0].range).characterRange.end).toBeGreaterThan(JSON.parse(result[0].range).characterRange.start);expect(selection.toString()).toBe(selected);rangy.getSelection(window).restoreCharacterRanges(document,[JSON.parse(result[0].range)]);expect(selection.toString()).toBe(note.text);});
++it('does not paint ambiguous, absent, or pending quotes',()=>{document.body.innerHTML='<p>这是重复出现的完整原文 这是重复出现的完整原文</p>';const marker=JSON.stringify({readerOsWeRead:{pending:false}});expect(prepareWeReadHighlights([{text:'这是重复出现的完整原文',range:marker}],document)).toEqual([]);expect(prepareWeReadHighlights([{text:'这是不存在的完整原文',range:marker}],document)).toEqual([]);expect(prepareWeReadHighlights([{text:'这是重复出现的完整原文',range:JSON.stringify({readerOsWeRead:{pending:true}})}],document)).toEqual([]);});

@@ -1,0 +1,65 @@
+/* One application palette; paper colors remain owned by the rendition. */
+:where(.reader-os-app, .viewer, .ros-reader-overlay, [data-ros-overlay-root], [data-reader-ui-theme]) {
+  color-scheme: light;
+  --ros-bg-app: #faf9f6;
+  --ros-bg-sidebar: #f4f4f0;
+  --ros-surface-0: var(--ros-bg-app);
+  --ros-surface-1: #ffffff;
+  --ros-surface-2: #efefea;
+  --ros-surface-raised: #ffffff;
+  --ros-text-primary: #202622;
+  --ros-text-secondary: #626b65;
+  --ros-text-tertiary: #646d66;
+  --ros-border-soft: rgba(18, 24, 32, .12);
+  --ros-border-strong: rgba(18, 24, 32, .22);
+  --ros-accent: #456c59;
+  --ros-accent-soft: #e7eee7;
+  --ros-focus-ring: #456c59;
+  --text-on-accent: #ffffff;
+  --interactive-accent: var(--ros-accent);
+  --interactive-accent-hover: var(--ros-accent);
+  --ros-surface-elevated: var(--ros-surface-raised);
+  --ros-control-hover: var(--ros-surface-2);
+  --ros-border-subtle: var(--ros-border-soft);
+  --background-primary: var(--ros-surface-1);
+  --background-secondary: var(--ros-surface-2);
+  --background-modifier-border: var(--ros-border-soft);
+  --background-modifier-hover: var(--ros-surface-2);
+  --text-normal: var(--ros-text-primary);
+  --text-muted: var(--ros-text-secondary);
+  --ros-shadow-sm: 0 3px 12px rgba(20, 30, 45, .06);
+  --ros-shadow-md: 0 16px 44px rgba(20, 30, 45, .18);
+  --ros-v3-bg-app: var(--ros-bg-app);
+  --ros-v3-bg-sidebar: var(--ros-bg-sidebar);
+  --ros-v3-surface: var(--ros-surface-1);
+  --ros-v3-surface-secondary: var(--ros-surface-2);
+  --ros-v3-surface-frosted: var(--ros-surface-raised);
+  --ros-v3-text-primary: var(--ros-text-primary);
+  --ros-v3-text-secondary: var(--ros-text-secondary);
+  --ros-v3-text-tertiary: var(--ros-text-tertiary);
+  --ros-v3-brand: var(--ros-accent);
+  --ros-v3-brand-soft: var(--ros-accent-soft);
+  --ros-v3-line-soft: var(--ros-border-soft);
+  --ros-v3-focus-ring: var(--ros-focus-ring);
+  --ros-v3-shadow-card: var(--ros-shadow-sm);
+  --ros-v3-shadow-hover: var(--ros-shadow-md);
+  --ros-v3-shadow-float: var(--ros-shadow-md);
+}
+:where(.reader-os-app, .viewer, .ros-reader-overlay, [data-ros-overlay-root], [data-reader-ui-theme])[data-reader-ui-theme="dark"] {
+  color-scheme: dark;
+  --ros-bg-app: #191c1b;
+  --ros-bg-sidebar: #141716;
+  --ros-surface-1: #1d211f;
+  --ros-surface-2: #262d28;
+  --ros-surface-raised: #242b26;
+  --ros-text-primary: #e9ece8;
+  --ros-text-secondary: #bdc6bf;
+  --ros-text-tertiary: #9fa9a2;
+  --ros-border-soft: rgba(255,255,255,.12);
+  --ros-border-strong: rgba(255,255,255,.24);
+  --ros-accent: #9bb9a6;
+  --ros-accent-soft: #2d4035;
+  --text-on-accent: #15251a;
+  --ros-shadow-sm: 0 3px 12px rgba(0,0,0,.18);
+  --ros-shadow-md: 0 18px 52px rgba(0,0,0,.4);
+}

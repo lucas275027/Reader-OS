@@ -1,0 +1,120 @@
+diff --git a/src/reader-ui/library/LibraryWorkspace.module.css b/src/reader-ui/library/LibraryWorkspace.module.css
+--- a/src/reader-ui/library/LibraryWorkspace.module.css
++++ b/src/reader-ui/library/LibraryWorkspace.module.css
+@@ -79,3 +79,14 @@
+ @media (hover: none), (pointer: coarse) {
+   .bookActions { opacity: 1; }
+ }
++
++/* Keep selection and keyboard focus distinct within the clipped sidebar. */
++.navigation {
++  --brick-nav-list-row-radius: 8px;
++  --brick-nav-list-link-surface-current: var(--ui-accent-soft);
++}
++.navigation.navigation a:focus-visible {
++  outline: 1px solid var(--ui-accent-text);
++  outline-offset: -2px;
++  box-shadow: none;
++}
+diff --git a/src/reader-ui/primitives/ReaderIcon.tsx b/src/reader-ui/primitives/ReaderIcon.tsx
+--- a/src/reader-ui/primitives/ReaderIcon.tsx
++++ b/src/reader-ui/primitives/ReaderIcon.tsx
+@@ -5,6 +5,7 @@
+   search: <><circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/></>,
+   fullscreen: <path d="M8 3H3v5 M16 3h5v5 M21 16v5h-5 M8 21H3v-5"/>,
+   previous: <path d="m14 5-7 7 7 7" />,
++  external: <><path d="M13 4h7v7 M20 4l-9 9"/><path d="M10 5H5v14h14v-5"/></>,
+   next: <path d="m10 5 7 7-7 7" />,
+   sun: <><circle cx="12" cy="12" r="4"/><path d="M12 2v2 M12 20v2 M2 12h2 M20 12h2 M5 5l1.5 1.5 M17.5 17.5 19 19 M5 19l1.5-1.5 M17.5 6.5 19 5"/></>,
+   moon: <path d="M21 13a9 9 0 0 1-10-10 9 9 0 1 0 10 10Z"/>,
+diff --git a/src/reader-ui/weread/WeReadWorkspace.tsx b/src/reader-ui/weread/WeReadWorkspace.tsx
+--- a/src/reader-ui/weread/WeReadWorkspace.tsx
++++ b/src/reader-ui/weread/WeReadWorkspace.tsx
+@@ -40,13 +40,13 @@
+  const books=status.cache.books.filter(book=>`${book.title} ${book.author}`.toLocaleLowerCase().includes(query.toLocaleLowerCase())),current=noteBooks.find(book=>book.bookId===selected);
+  const notes=(id:string)=>{setSelected(id);setPreview(null);setTab('notes');void run({action:'previewNotes',bookId:id});};
+  React.useEffect(()=>{const receive=(event:MessageEvent)=>{if(event.source!==window.parent||event.data?.type!=='reader-center:weread-show-notes'||!status.cache.books.some(book=>book.bookId===event.data.bookId))return;notes(event.data.bookId);};window.addEventListener('message',receive);return()=>window.removeEventListener('message',receive);},[request,status.cache.books,busy]);
+- return <section ref={workspaceRef} className={css.workspace} aria-label="微信读书来源"><header className={css.header}><div><h1>微信读书</h1></div><div className={css.actions}><Button variant="ghost" onClick={()=>void run({action:'settings'})} aria-label="微信读书设置">设置</Button><Button variant="outline" disabled={!!busy} onClick={()=>void run({action:'openShelf'})}>打开官方书架</Button><Button variant="solid" disabled={!!busy} onClick={()=>void run({action:'syncShelf'})}>{busy==='syncShelf'?'同步中…':'同步书架'}</Button></div></header>
+- <div className={css.toolbar}><div className={css.tabs} role="group" aria-label="微信读书内容"><Button aria-pressed={tab==='books'} variant={tab==='books'?'soft':'ghost'} onClick={()=>setTab('books')}>书架</Button><Button aria-pressed={tab==='notes'} variant={tab==='notes'?'soft':'ghost'} onClick={()=>setTab('notes')}>笔记</Button></div>{tab==='books'&&<Input className={css.search} value={query} aria-label="搜索微信读书" placeholder="搜索书名或作者" onChange={e=>setQuery(e.currentTarget.value)}/>}</div>
++ return <section ref={workspaceRef} className={css.workspace} aria-label="微信读书来源"><header className={css.header}><div><h1>微信读书</h1></div><div className={css.actions}><Button variant="ghost" onClick={()=>void run({action:'settings'})} aria-label="微信读书设置">设置</Button><Button variant="soft" tone="neutral" disabled={!!busy} onClick={()=>void run({action:'openShelf'})}>打开官方书架</Button><Button variant="solid" disabled={!!busy} onClick={()=>void run({action:'syncShelf'})}>{busy==='syncShelf'?'同步中…':'同步书架'}</Button></div></header>
++ <div className={css.toolbar}><div className={css.tabs} role="group" aria-label="微信读书内容"><Button aria-pressed={tab==='books'} variant="ghost" tone="neutral" onClick={()=>setTab('books')}>书架</Button><Button aria-pressed={tab==='notes'} variant="ghost" tone="neutral" onClick={()=>setTab('notes')}>笔记</Button></div>{tab==='books'&&<Input className={css.search} type="search" startAdornment={<ReaderIcon name="search"/>} value={query} aria-label="搜索微信读书" placeholder="搜索书名或作者" onChange={e=>setQuery(e.currentTarget.value)}/>}</div>
+  {error&&<div className={css.feedback} role="alert">{error}</div>}{message&&<p className={css.feedback} role="status">{message}</p>}
+  <div className={css.scroll}>
+  {!statusLoaded&&<p className={css.empty} role="status">正在读取微信读书…</p>}
+  {statusLoaded&&!status.cache.syncedAt&&<div className={css.empty}><ReaderIcon name="book"/><h2>{status.enabled&&status.configured?'同步你的微信读书书架':'把微信读书带进你的书架'}</h2><p>{status.enabled&&status.configured?'连接已就绪，同步后可查看图书与个人笔记。':'连接微信读书，查看书架与个人笔记。'}</p><Button variant="solid" disabled={!!busy} onClick={()=>void run({action:status.enabled&&status.configured?'syncShelf':'settings'})}>{status.enabled&&status.configured?(busy==='syncShelf'?'同步中…':'同步书架'):'连接微信读书'}</Button></div>}
+- {status.cache.syncedAt>0&&tab==='books'&&<><p className={css.summary}>{status.cache.books.length} 本电子书 · {status.cache.albums.length} 个有声书{status.cache.articleCount?' · 1 个文章收藏入口':''}</p>{books.length?<div className={css.grid}>{books.map(book=><article key={book.key} className={css.card}><button className={css.bookButton} onClick={()=>{setSelected(book.bookId);void run({action:'openBook',bookId:book.bookId});}} disabled={!!busy} aria-label={`打开阅读：${book.title}`}><Cover book={book} request={request}/><h2 title={book.title}>{book.title}</h2><p title={book.author}>{book.author||'作者信息未提供'}</p></button><div className={css.cardActions}><Button size="sm" variant="ghost" disabled={!!busy} onClick={()=>{setSelected(book.bookId);void run({action:'progress',bookId:book.bookId});}} aria-label={`刷新进度：${book.title}`}>{book.progress===undefined?'查看进度':`${book.progress}%`}</Button><Button size="sm" variant="ghost" disabled={!!busy} aria-label={`查看笔记：${book.title}`} onClick={()=>notes(book.bookId)}>笔记</Button><Button size="sm" variant="ghost" disabled={!!busy||!(book.readerLink||book.deepLink)} aria-label={`在浏览器打开：${book.title}`} onClick={()=>void run({action:'openBookBrowser',bookId:book.bookId})}><ReaderIcon name="next"/></Button></div></article>)}</div>:<p className={css.empty}>没有符合搜索条件的电子书。</p>}
++ {status.cache.syncedAt>0&&tab==='books'&&<><p className={css.summary}>{status.cache.books.length} 本电子书 · {status.cache.albums.length} 个有声书{status.cache.articleCount?' · 1 个文章收藏入口':''}</p>{books.length?<div className={css.grid}>{books.map(book=><article key={book.key} className={css.card}><button className={css.bookButton} onClick={()=>{setSelected(book.bookId);void run({action:'openBook',bookId:book.bookId});}} disabled={!!busy} aria-label={`打开阅读：${book.title}`}><Cover book={book} request={request}/><h2 title={book.title}>{book.title}</h2><p title={book.author}>{book.author||'作者信息未提供'}</p></button><div className={css.cardActions}><Button size="sm" variant="ghost" disabled={!!busy} onClick={()=>{setSelected(book.bookId);void run({action:'progress',bookId:book.bookId});}} aria-label={`刷新进度：${book.title}`}>{book.progress===undefined?'进度':`${book.progress}%`}</Button><Button size="sm" variant="ghost" disabled={!!busy} title="查看笔记" aria-label={`查看笔记：${book.title}`} onClick={()=>notes(book.bookId)}><ReaderIcon name="knowledge"/></Button><Button size="sm" variant="ghost" disabled={!!busy||!(book.readerLink||book.deepLink)} title="在浏览器打开" aria-label={`在浏览器打开：${book.title}`} onClick={()=>void run({action:'openBookBrowser',bookId:book.bookId})}><ReaderIcon name="external"/></Button></div></article>)}</div>:<p className={css.empty}>没有符合搜索条件的电子书。</p>}
+  {status.cache.albums.length>0&&<section className={css.albums}><h2>有声书</h2><p>这些是专辑条目；当前不在 Reader OS 中提供音频播放。</p><ul>{status.cache.albums.map(album=><li key={album.key}><ReaderIcon name="headphones"/><div><strong>{album.title}</strong><p>{album.author}</p></div></li>)}</ul></section>}</>}
+  {status.cache.syncedAt>0&&tab==='notes'&&<section className={css.notes}><div className={css.notesTools}><Button disabled={!!busy} onClick={()=>void run({action:'notebooks'})}>{busy==='notebooks'?'同步中…':'同步笔记目录'}</Button><label>来源图书<select value={selected} disabled={!!busy} onChange={e=>{setSelected(e.target.value);setPreview(null);setMessage('');}}><option value="">选择一本书</option>{noteBooks.map(book=><option key={book.key} value={book.bookId}>{book.title}</option>)}</select></label><Button disabled={!current||!!busy} onClick={()=>void run({action:'previewNotes',bookId:selected})}>{busy==='previewNotes'?'读取中…':'预览最新笔记'}</Button></div>{current&&<h2>{current.title}</h2>}{current&&<div className={css.notesTools}><label>关联本地 EPUB<select aria-label="关联本地 EPUB" value={localMd5} disabled={!!busy} onChange={e=>setLocalMd5(e.target.value)}><option value="">选择本地图书</option>{localBooks.map(b=><option key={b.md5} value={b.md5}>{b.name} · {b.author||'作者未知'}</option>)}</select></label><Button disabled={!localMd5||!!busy} onClick={()=>void run({action:'linkLocalBook',bookId:selected,localMd5})}>确认关联</Button>{links.some(l=>l.bookId===selected)&&<Button variant="ghost" disabled={!!busy} onClick={()=>void run({action:'linkLocalBook',bookId:'',localMd5:links.find(l=>l.bookId===selected)!.localMd5})}>取消关联</Button>}<p className={css.hint}>关联后，打开本地图书会自动检查新笔记；仅原文唯一匹配的摘录恢复正文划线。</p></div>}{!preview&&<p className={css.hint}>可先同步笔记目录，包含已移出书架的图书；选择一本书预览后，再导入 Obsidian。</p>}{preview&&<><div className={css.previewBar}><p>{preview.items.length} 条摘录与想法 · 尚未自动写入</p><Button variant="solid" disabled={!!busy||!preview.items.length} onClick={()=>void run({action:'importNotes',previewId:preview.id})}>{busy==='importNotes'?'导入中…':`导入这 ${preview.items.length} 条到 Obsidian`}</Button></div><div>{preview.items.map(item=><article className={css.note} key={item.id}><p className={css.noteMeta}>{item.chapter} · {new Date(item.createdAt).toLocaleDateString()}</p>{item.quote&&<blockquote>{item.quote}</blockquote>}{item.note&&<div><strong>我的想法</strong><p>{item.note}</p></div>}</article>)}</div></>}</section>}
+  </div></section>;
+diff --git a/src/reader-ui/weread/WeReadWorkspace.module.css b/src/reader-ui/weread/WeReadWorkspace.module.css
+--- a/src/reader-ui/weread/WeReadWorkspace.module.css
++++ b/src/reader-ui/weread/WeReadWorkspace.module.css
+@@ -12,3 +12,67 @@
+   .toolbar { align-items: center; }
+   .actions > button, .tabs > button { min-block-size: 40px; }
+ }
++
++.header h1 { font-weight: 600; }
++.actions > button, .tabs > button {
++  font-size: .8125rem;
++  font-weight: 500;
++  white-space: nowrap;
++  border-radius: 7px;
++}
++.actions > button:not(:last-child) { border-color: transparent; }
++.tabs {
++  padding: 3px;
++  gap: 2px;
++  background: var(--ui-subtle);
++  border-radius: 9px;
++}
++.tabs > button {
++  min-block-size: 28px;
++  padding-inline: 12px;
++  color: var(--ui-secondary);
++  border-color: transparent;
++}
++.tabs > button[aria-pressed="true"] {
++  background: var(--ui-overlay);
++  color: var(--ui-text);
++  font-weight: 600;
++  box-shadow: 0 1px 3px rgb(0 0 0 / 12%);
++}
++.search {
++  inline-size: min(100%, 232px);
++  --brick-input-border: var(--ui-border-subtle);
++  --brick-input-font-size: .8125rem;
++  --brick-input-font-weight: 400;
++}
++.summary { margin-block-end: 16px; font-size: .75rem; }
++.card { gap: 6px; }
++.card h2 { font-weight: 550; overflow-wrap: anywhere; }
++.card .bookButton > p { font-size: .75rem; }
++.cardActions {
++  justify-content: flex-start;
++  gap: 2px;
++  min-block-size: 28px;
++}
++.cardActions button {
++  flex: 0 0 auto;
++  white-space: nowrap;
++  block-size: 28px;
++  min-block-size: 28px;
++  min-inline-size: 28px;
++  padding-inline: 4px;
++  color: var(--ui-secondary);
++  border-color: transparent;
++  font-size: .75rem;
++  font-weight: 500;
++  font-variant-numeric: tabular-nums;
++}
++.cardActions button:hover:not(:disabled) {
++  background: var(--ui-subtle);
++  color: var(--ui-text);
++}
++.cardActions svg { inline-size: 15px; block-size: 15px; }
++@media (pointer: coarse) {
++  .cardActions button { min-block-size: 40px; min-inline-size: 34px; }
++  .tabs > button { min-block-size: 40px; }
++}

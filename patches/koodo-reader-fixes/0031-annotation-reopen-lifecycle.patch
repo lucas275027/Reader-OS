@@ -1,0 +1,85 @@
+From fd91c98021576299fe16003df0339177eb089598 Mon Sep 17 00:00:00 2001
+From: lucas275027 <lucas.yelei@icloud.com>
+Date: Fri, 16 Oct 2026 12:02:25 +0800
+Subject: [PATCH] fix(reader-ui): preserve chapter index when reopening EPUB
+ annotations
+
+---
+ src/containers/viewer/component.tsx                |  5 ++---
+ src/reader-ui/adapters/highlightChapter.test.ts    |  4 ++++
+ src/reader-ui/adapters/highlightChapter.ts         |  8 ++++++++
+ .../annotations/AnnotationEditor.test.tsx          | 14 ++++++++++++++
+ 4 files changed, 28 insertions(+), 3 deletions(-)
+ create mode 100644 src/reader-ui/adapters/highlightChapter.test.ts
+ create mode 100644 src/reader-ui/adapters/highlightChapter.ts
+
+diff --git a/src/containers/viewer/component.tsx b/src/containers/viewer/component.tsx
+index 948b2cd..84d63b7 100644
+--- a/src/containers/viewer/component.tsx
++++ b/src/containers/viewer/component.tsx
+@@ -1,3 +1,4 @@
++import {highlightChapterIndex} from '../../reader-ui/adapters/highlightChapter';
+ import {subscribeSelectionEvents} from "../../reader-ui/adapters/selectionEvents";
+ import React from "react";
+ import { READER_CENTER_PRODUCT } from "../../constants/readerCenterProduct";
+@@ -227,9 +228,7 @@ class Viewer extends React.Component<ViewerProps, ViewerState> {
+     const ownerDoc = target.ownerDocument;
+     const targetIframe = ownerDoc?.defaultView?.frameElement;
+     const id = targetIframe?.getAttribute("id") || "";
+-    const chapterDocIndex = id
+-      ? parseInt(id.split("-").reverse()[0])
+-      : this.state.chapterDocIndex;
++    const chapterDocIndex = highlightChapterIndex(this.props.currentBook.format, id, this.state.chapterDocIndex);
+     this.props.handleNoteKey(noteKey);
+     this.props.handleMenuMode("menu");
+     this.props.handleOpenMenu(true);
+diff --git a/src/reader-ui/adapters/highlightChapter.test.ts b/src/reader-ui/adapters/highlightChapter.test.ts
+new file mode 100644
+index 0000000..933d4ab
+--- /dev/null
++++ b/src/reader-ui/adapters/highlightChapter.test.ts
+@@ -0,0 +1,4 @@
++import {highlightChapterIndex} from './highlightChapter';
++declare const it:any,expect:any;
++it('keeps the current EPUB chapter instead of parsing the nonnumeric iframe name',()=>{expect(highlightChapterIndex('EPUB','kookit-iframe',3)).toBe(3)});
++it('reads a numeric PDF frame suffix and rejects malformed or negative values',()=>{expect(highlightChapterIndex('PDF','pdf-iframe-12',3)).toBe(12);for(const id of ['kookit-iframe','pdf-iframe-NaN','pdf-iframe--2',''])expect(highlightChapterIndex('PDF',id,3)).toBe(3)});
+diff --git a/src/reader-ui/adapters/highlightChapter.ts b/src/reader-ui/adapters/highlightChapter.ts
+new file mode 100644
+index 0000000..ba67a4e
+--- /dev/null
++++ b/src/reader-ui/adapters/highlightChapter.ts
+@@ -0,0 +1,8 @@
++/** Frame names are UI metadata, not reading anchors. Only PDF frames encode an index. */
++export function highlightChapterIndex(format:string,frameId:string,current:number):number {
++ if(format!=='PDF')return current;
++ const suffix=frameId.match(/^(?:.*[^-])-(\d+)$/)?.[1];
++ if(suffix===undefined)return current;
++ const index=Number(suffix);
++ return Number.isSafeInteger(index)?index:current;
++}
+diff --git a/src/reader-ui/annotations/AnnotationEditor.test.tsx b/src/reader-ui/annotations/AnnotationEditor.test.tsx
+index ffbd3d2..1ed16f6 100644
+--- a/src/reader-ui/annotations/AnnotationEditor.test.tsx
++++ b/src/reader-ui/annotations/AnnotationEditor.test.tsx
+@@ -139,4 +139,18 @@ describe('annotation controlled editing', () => {
+     expect(host.querySelector('textarea')?.value).toBe('other');
+     expect(p.onSaved).not.toHaveBeenCalled();
+   });
++  it('retains long quotes and all existing tags, and preserves the draft when AI tags fail', async () => {
++    const p = props();
++    const tags = Array.from({length:200}, (_,i)=>'tag-'+i);
++    const quote = 'Long quote '.repeat(1000);
++    act(()=>root.render(<AnnotationEditor {...p} initialDraft={{...initial,quote,tags}} onSuggest={async()=>{throw new Error('AI unavailable')}}/>));
++    edit('my own thinking');
++    await act(async()=>click('AI 推荐标签'));
++    expect(host.querySelector('textarea')?.value).toBe('my own thinking');
++    expect(host.textContent).toContain('AI unavailable');
++    expect(host.textContent).toContain(quote);
++    await act(async()=>click('保存'));
++    expect(p.onSave.mock.calls[0][0].tags).toEqual(tags);
++  });
++
+ });
+-- 
+2.50.1 (Apple Git-155)
+

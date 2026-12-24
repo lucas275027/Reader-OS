@@ -1,0 +1,33 @@
+@import "./readerUiReaderV3RealHost.css";
+/* Lucas Reader OS V3 · Reader focus-plane polish */
+.viewer {
+  --ros-v3-surface-frosted-strong: rgba(255, 253, 249, 0.90);
+  --ros-v3-glass: var(--ros-v3-surface-frosted);
+  --ros-v3-glass-strong: var(--ros-v3-surface-frosted-strong);
+  --ros-v3-surface-solid: var(--ros-v3-surface);
+  --ros-v3-line-strong: color-mix(in srgb, var(--ros-v3-text-primary) 16%, transparent);
+}
+
+@media (prefers-color-scheme: dark) {
+  .viewer:not([data-reader-ui-theme="light"]) {
+    --ros-v3-surface-frosted-strong: rgba(39, 37, 35, 0.88);
+  }
+}
+
+.viewer[data-reader-ui-theme="dark"] {
+  --ros-v3-surface-frosted-strong: rgba(39, 37, 35, 0.88);
+}
+
+.viewer .reader-center-context-panel {
+  background: var(--ros-v3-surface-frosted-strong) !important;
+}
+
+.viewer .reader-center-context-panel-header {
+  background: color-mix(in srgb, var(--ros-v3-surface) 86%, transparent);
+}
+
+.reader-v3-reader-visual-fixture .reader-center-quick-menu {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+}

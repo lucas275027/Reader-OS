@@ -1,0 +1,164 @@
+From fb050bb083461b33a6a06212fb520eae242a71d0 Mon Sep 17 00:00:00 2001
+From: lucas275027 <lucas.yelei@icloud.com>
+Date: Tue, 20 Oct 2026 23:05:36 +0800
+Subject: [PATCH] Refine compact contents and reading assistant presentation
+
+---
+ src/reader-ui/reader/AiPanel.module.css       | 20 +++++++++++++++++++
+ src/reader-ui/reader/AiPanel.tsx              |  7 +++----
+ src/reader-ui/reader/ContentsPanel.module.css | 18 ++++++++---------
+ src/reader-ui/reader/ContentsPanel.tsx        |  2 +-
+ src/reader-ui/reader/ReaderPanel.module.css   |  3 +++
+ src/reader-ui/reader/answerMarkdown.test.ts   |  9 +++++++++
+ src/reader-ui/reader/answerMarkdown.ts        | 15 ++++++++++++++
+ 7 files changed, 59 insertions(+), 15 deletions(-)
+ create mode 100644 src/reader-ui/reader/answerMarkdown.test.ts
+ create mode 100644 src/reader-ui/reader/answerMarkdown.ts
+
+diff --git a/src/reader-ui/reader/AiPanel.module.css b/src/reader-ui/reader/AiPanel.module.css
+index f1ab251..647bec3 100644
+--- a/src/reader-ui/reader/AiPanel.module.css
++++ b/src/reader-ui/reader/AiPanel.module.css
+@@ -33,3 +33,23 @@
+ @keyframes aiThinking{50%{opacity:.3;}}
+ @media(prefers-reduced-motion:reduce){.pulse{animation:none;}}
+ @media(max-width:480px){.assistant{padding:14px;}.user{margin-inline-start:16px;}.quickPrompts{gap:4px;}}
++/* Quiet reading conversation: content first, tools secondary. */
++.panel{gap:8px;}
++.contextRow{padding-bottom:8px;}
++.context{font-size:11px;font-weight:400;}
++.conversation{gap:14px;padding:8px 0 16px;scrollbar-width:thin;}
++.assistant{padding:18px;border-radius:16px;}
++.user{margin-inline-start:24px;padding:12px 16px;border-radius:14px 14px 4px 14px;}
++.question{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font-size:14px;line-height:1.75;font-weight:400;}
++.markdown{font-size:14px;line-height:1.85;font-weight:400;}
++.markdown strong,.markdown h1,.markdown h2,.markdown h3{font-weight:600;}
++.markdown p{margin-bottom:12px;}
++.markdown blockquote{margin:12px 0;padding-inline-start:12px;border-inline-start:2px solid var(--ui-border);color:var(--ui-secondary);}
++.answerActions{margin-top:20px;padding-top:0;gap:2px;}
++.answerActions>button{--brick-button-font-weight:400;--brick-button-font-size:12px;--brick-button-foreground:var(--ui-muted);}
++.composer{gap:10px;padding-top:8px;}
++.quickPrompts>button{--brick-button-border-color:transparent;--brick-button-background:var(--ui-subtle);--brick-button-font-weight:400;--brick-button-radius:12px;--brick-button-padding-inline:6px;min-height:36px;font-size:12px;}
++.inputRow{padding:8px 10px 8px 14px;border-radius:22px;gap:4px;}
++.inputRow textarea{font-size:14px;font-weight:400;line-height:1.7;}
++.inputRow>button{--brick-button-padding-inline:0px;inline-size:32px;min-block-size:32px;block-size:32px;margin-block-end:2px;}
++@media(max-width:480px){.assistant{padding:14px;}.user{margin-inline-start:16px;}.quickPrompts>button{font-size:11px;}}
+diff --git a/src/reader-ui/reader/AiPanel.tsx b/src/reader-ui/reader/AiPanel.tsx
+index 8fe430f..7d10e10 100644
+--- a/src/reader-ui/reader/AiPanel.tsx
++++ b/src/reader-ui/reader/AiPanel.tsx
+@@ -1,6 +1,5 @@
+ import React from 'react';
+-import DOMPurify from 'dompurify';
+-import {marked} from 'marked';
++import {answerMarkdown} from './answerMarkdown';
+ import {Button,Textarea,Select,Message} from '../primitives/Controls';
+ import {ReaderIcon} from '../primitives/ReaderIcon';
+ import {Menu} from '../overlays/Menu';
+@@ -26,7 +25,7 @@ export function AiPanel(p:Props) {
+  };
+  const send=()=>{if(!p.busy&&p.question.trim())p.onSend(p.question);};
+  const latest=p.messages.reduce((found,message,index)=>message.role==='assistant'?index:found,-1);
+- const markdown=(content:string)=><div className={css.markdown} dangerouslySetInnerHTML={{__html:DOMPurify.sanitize(String(marked.parse(content,{async:false})))}}/>;
++ const markdown=(content:string)=><div className={css.markdown} dangerouslySetInnerHTML={{__html:answerMarkdown(content)}}/>;
+  return <section className={css.panel} aria-label="AI 问书">
+   <div className={css.contextRow}><p className={css.context} title={[p.bookTitle,p.chapter].filter(Boolean).join(' · ')}>{[p.bookTitle,p.chapter].filter(Boolean).join(' · ') || '当前阅读内容'}</p><Menu trigger={<Button size="xs" variant="ghost" tone="neutral" aria-label="问书记录更多操作"><ReaderIcon name="more"/></Button>} actions={[
+    {id:'clear',label:'清空本书问答记录',danger:true,disabled:p.busy||!p.messages.length,onSelect:()=>setRemoval('all')},
+@@ -39,7 +38,7 @@ export function AiPanel(p:Props) {
+     {p.selectedText&&<section className={css.selection} aria-label="所选原文"><blockquote>{p.selectedText}</blockquote><Button size="xs" variant="ghost" tone="neutral" aria-label="移除选中文字" disabled={p.busy} onClick={p.onRemoveSelection}>×</Button></section>}
+     {!p.messages.length&&!p.busy&&<div className={css.empty}><p>读到这里，有什么想聊的？</p><span>可以围绕当前章节或划线内容提问。</span></div>}
+     {p.messages.map((message,index)=><article key={`${index}:${message.role}`} aria-label={message.role==='user'?'你的问题':'AI 回答'} className={message.role==='user'?css.user:css.assistant}>
+-     {markdown(message.content)}
++     {message.role==='user'?<p className={css.question}>{message.content}</p>:markdown(message.content)}
+      {message.role==='assistant'&&!p.busy&&<footer className={css.answerActions}>
+       {index===latest&&<><Button size="xs" variant="ghost" tone="neutral" onClick={()=>void action(p.onCopy,'回答已复制')}>复制回答</Button><Button size="xs" variant="ghost" tone="neutral" onClick={p.onPoster}>生成海报</Button></>}
+       <Menu trigger={<Button size="xs" variant="ghost" tone="neutral" aria-label={`第${index+1}条消息更多操作`}><ReaderIcon name="more"/></Button>} actions={[
+diff --git a/src/reader-ui/reader/ContentsPanel.module.css b/src/reader-ui/reader/ContentsPanel.module.css
+index cc910a2..e224bc8 100644
+--- a/src/reader-ui/reader/ContentsPanel.module.css
++++ b/src/reader-ui/reader/ContentsPanel.module.css
+@@ -1,14 +1,12 @@
+-.contents { display:grid; gap:12px; min-width:0; color:var(--ui-text); }
+-.actions { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+-.actions > span { margin-right:auto; font-size:13px; color:var(--ui-secondary); }
+-.contents [data-slot="tree-item-text"] { overflow-wrap:anywhere; white-space:normal; }
+-
++.contents{display:grid;gap:10px;min-width:0;color:var(--ui-text);}
+ .contents>input{inline-size:100%;box-sizing:border-box;}
+-.actions{gap:8px 12px;min-block-size:32px;}
++.actions{display:flex;align-items:center;gap:8px 12px;flex-wrap:wrap;min-block-size:28px;}
++.actions>span{margin-inline-end:auto;font-size:12px;color:var(--ui-muted);}
+ .expandActions{display:flex;align-items:center;gap:2px;flex-wrap:wrap;}
+ .expandActions button{font-size:12px;}
+-.contents{gap:14px;}
++.contents :global(.brick-tree){--brick-tree-padding:0px;--brick-tree-depth-indent:12px;--brick-tree-row-padding-inline:0px;--brick-tree-row-padding-block:12px;--brick-tree-row-gap:5px;--brick-tree-selected-background:transparent;--brick-tree-selected-foreground:var(--ui-accent-text);}
+ .contents [data-slot="tree-item-content"]{min-height:48px;border-bottom:1px solid var(--ui-border-subtle);border-radius:0;}
+-.contents [aria-current="location"]>[data-slot="tree-item-content"]{color:var(--ui-accent-text);font-weight:600;}
+-.contents [data-slot="tree-item-text"]{line-height:1.65;font-size:15px;}
+-.actions>span{font-size:12px;color:var(--ui-muted);}
++.contents [data-slot="tree-indicator"]{inline-size:12px;block-size:12px;}
++.contents [data-slot="tree-item-text"]{flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:13px;line-height:1.7;font-weight:400;}
++.contents [aria-current="location"]>[data-slot="tree-item-content"]{color:var(--ui-accent-text);}
++.contents [aria-current="location"]>[data-slot="tree-item-content"] [data-slot="tree-item-text"]{font-weight:600;}
+diff --git a/src/reader-ui/reader/ContentsPanel.tsx b/src/reader-ui/reader/ContentsPanel.tsx
+index 1fceebc..deb07c1 100644
+--- a/src/reader-ui/reader/ContentsPanel.tsx
++++ b/src/reader-ui/reader/ContentsPanel.tsx
+@@ -26,6 +26,6 @@ export function ContentsPanel({nodes,current,expanded,onExpandedChange,onJump}:{
+   finally{pending.current=false;if(mounted.current)setBusy(false);}
+  };
+  // Pointer hover must not invoke Tree scroll-reveal; clicks and keyboard retain its focus/navigation behavior.
+- const renderNode=(node:ContentsNode):React.ReactNode=><Tree.Item key={node.id} value={node.id} label={node.label} onPointerMove={event=>event.preventDefault()} expandable={!keyword&&!!node.children.length} aria-current={current===node.id?'location':undefined}><Tree.ItemContent><Tree.Indicator/><Tree.ItemText>{node.label}</Tree.ItemText></Tree.ItemContent>{!keyword&&!!node.children.length&&<Tree.Group>{node.children.map(renderNode)}</Tree.Group>}</Tree.Item>;
++ const renderNode=(node:ContentsNode):React.ReactNode=><Tree.Item key={node.id} value={node.id} label={node.label} onPointerMove={event=>event.preventDefault()} expandable={!keyword&&!!node.children.length} aria-current={current===node.id?'location':undefined}><Tree.ItemContent><Tree.Indicator/><Tree.ItemText title={node.label}>{node.label}</Tree.ItemText></Tree.ItemContent>{!keyword&&!!node.children.length&&<Tree.Group>{node.children.map(renderNode)}</Tree.Group>}</Tree.Item>;
+  return <section ref={contentsRef} className={css.contents} aria-label="章节浏览" onWheelCapture={keepManualPosition} onTouchMoveCapture={keepManualPosition} onPointerDownCapture={keepManualPosition}><NavigationSearchField><Input size="md" type="search" aria-label="搜索章节标题" placeholder="搜索章节标题" value={query} onChange={e=>setQuery(e.target.value)}/></NavigationSearchField><div className={css.actions}><span>{keyword?`找到 ${results.length} 个章节`:`共 ${flat.length} 个章节`}</span>{!keyword&&<div className={css.expandActions}><Button size="xs" variant="ghost" tone="neutral" onClick={()=>onExpandedChange(flat.filter(n=>n.children.length).map(n=>n.id))}>展开全部</Button><Button size="xs" variant="ghost" tone="neutral" onClick={()=>onExpandedChange([])}>收起全部</Button></div>}</div>{busy&&<Message>正在定位章节…</Message>}{error&&<Message error>{error}</Message>}{!results.length?<Message>{keyword?'没有匹配的章节':'本书暂无目录'}</Message>:<Tree.Root aria-label={keyword?'章节搜索结果':'章节目录'} value={current || null} onValueChange={value=>{void jump(value);}} expandedValue={keyword?[]:expanded} onExpandedValueChange={onExpandedChange} variant="plain" size="md">{results.map(renderNode)}</Tree.Root>}</section>;
+ }
+diff --git a/src/reader-ui/reader/ReaderPanel.module.css b/src/reader-ui/reader/ReaderPanel.module.css
+index 77c6fe4..0660e81 100644
+--- a/src/reader-ui/reader/ReaderPanel.module.css
++++ b/src/reader-ui/reader/ReaderPanel.module.css
+@@ -29,3 +29,6 @@
+ @media(max-width:759px){.panel.panel{border-radius:18px;}.header.header{padding:18px 18px 12px;}.body.body{padding:0 18px 18px;}}
+ .panel :global(.brick-input){--brick-input-background:var(--ui-subtle);--brick-input-border:transparent;--brick-input-hover-border:transparent;}
+ .panel :global(.brick-select-trigger){--brick-select-trigger-background:var(--ui-subtle);--brick-select-trigger-border:transparent;}
++.panel[data-reader-panel=wide] .header{display:grid;grid-template-columns:1fr auto 1fr;padding-bottom:4px;}
++.panel[data-reader-panel=wide] .header h2{grid-column:2;font-size:16px;font-weight:500;}
++.panel[data-reader-panel=wide] .header button{grid-column:3;justify-self:end;}
+diff --git a/src/reader-ui/reader/answerMarkdown.test.ts b/src/reader-ui/reader/answerMarkdown.test.ts
+new file mode 100644
+index 0000000..fe4f7d4
+--- /dev/null
++++ b/src/reader-ui/reader/answerMarkdown.test.ts
+@@ -0,0 +1,9 @@
++import {answerMarkdown} from './answerMarkdown';
++declare const it:any,expect:any;
++it('renders legacy spaced bold labels while preserving code and removing unsafe HTML',()=>{
++ const html=answerMarkdown('**直接回答： **具体回答。\n\n`**示例： **原样`\n\n```text\n**代码： **原样\n```\n\n<img src="x" onerror="bad()"><a href="javascript:bad()">链接</a>');
++ expect(html).toContain('<strong>直接回答：</strong>具体回答。');
++ expect(html).toContain('<code>**示例： **原样</code>');
++ expect(html).toContain('**代码： **原样');
++ expect(html).not.toContain('onerror');expect(html).not.toContain('javascript:');
++});
+diff --git a/src/reader-ui/reader/answerMarkdown.ts b/src/reader-ui/reader/answerMarkdown.ts
+new file mode 100644
+index 0000000..9666a20
+--- /dev/null
++++ b/src/reader-ui/reader/answerMarkdown.ts
+@@ -0,0 +1,15 @@
++import DOMPurify from 'dompurify';
++import {Marked} from 'marked';
++// Some stored answers contain a space before a label's closing **. An inline
++// tokenizer repairs only these short labels; fenced/inline code stays literal.
++const parser=new Marked({extensions:[{
++ name:'spacedStrongLabel',level:'inline',
++ start(source){return source.indexOf('**');},
++ tokenizer(source){
++  const match=/^\*\*([^*\n]{1,24}[:：])[ \t]+\*\*(?=\S)/.exec(source);
++  if(match)return {type:'strong',raw:match[0],text:match[1],tokens:this.lexer.inlineTokens(match[1])};
++ }
++}]});
++export function answerMarkdown(content:string):string {
++ return DOMPurify.sanitize(String(parser.parse(content,{async:false})));
++}
+-- 
+2.50.1 (Apple Git-155)
+

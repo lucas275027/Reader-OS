@@ -1,0 +1,20 @@
+import React,{act} from 'react';
+import {createRoot} from 'react-dom/client';
+import {Simulate} from 'react-dom/test-utils';
+import {AiSharePanel} from './AiSharePanel';
+import {renderReaderCenterAiPosterCanvas} from '../../utils/reader/readerCenterAiPoster';
+import {saveAs} from 'file-saver';
+declare const it:any,expect:any,jest:any;
+(globalThis as any).IS_REACT_ACT_ENVIRONMENT=true;
+jest.mock('../../utils/reader/readerCenterAiPoster',()=>({renderReaderCenterAiPosterCanvas:require('@jest/globals').jest.fn()}));
+jest.mock('file-saver',()=>({saveAs:require('@jest/globals').jest.fn()}));
+jest.mock('../overlays/Dialog',()=>({Dialog:({children,footer}:any)=><section>{children}{footer}</section>}));
+jest.mock('../primitives/Controls',()=>({Button:({children,variant,tone,...props}:any)=><button {...props}>{children}</button>,Message:({children,error}:any)=><p role={error?'alert':'status'}>{children}</p>}));
+it('reports empty PNG failures, allows retry, and preserves the full generated image filename',async()=>{
+ let calls=0;const canvas={toDataURL:()=> 'data:image/png;base64,preview',toBlob:(done:any)=>done(calls++===0?null:new Blob(['png'],{type:'image/png'}))};(renderReaderCenterAiPosterCanvas as any).mockReturnValue(canvas);
+ const el=document.createElement('div');document.body.append(el);const root=createRoot(el),poster={title:'洞察',quote:'',points:['观点'],summary:'总结',bookTitle:'测试/图书',chapter:'第一章'};
+ await act(async()=>root.render(<AiSharePanel poster={poster} onClose={()=>{}}/>));expect(el.querySelector('img')?.getAttribute('src')).toContain('data:image/png');
+ const button=()=>Array.from(el.querySelectorAll('button')).find(b=>b.textContent==='导出 PNG')!;
+ await act(async()=>Simulate.click(button()));expect(el.querySelector('[role="alert"]')?.textContent).toContain('海报生成失败');expect(saveAs).not.toHaveBeenCalled();
+ await act(async()=>Simulate.click(button()));expect(saveAs).toHaveBeenCalledWith(expect.any(Blob),'测试-图书-AI阅读洞察.png');expect(el.textContent).toContain('PNG 文件已生成');await act(async()=>root.unmount());el.remove();
+});

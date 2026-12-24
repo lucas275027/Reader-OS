@@ -1,0 +1,57 @@
+/* Knowledge Center owns layout; no chronological component CSS imports. */
+.reader-os-app.is-knowledge-center .reader-center-knowledge-center { position: relative; inset: auto; display: flex; flex-direction: column; min-width: 0; min-height: 0; width: 100%; height: 100%; color: var(--ros-text-primary); overflow: hidden; }
+.reader-knowledge-header { flex: 0 0 auto; display: flex; flex-direction: column; gap: 20px; padding: 0 0 24px; }
+.reader-knowledge-heading h1 { margin: 0; font-size: 26px; line-height: 1.3; }
+.reader-knowledge-heading p { margin: 8px 0 0; color: var(--ros-text-secondary); font-size: 13px; }
+.reader-knowledge-toolbar { position: relative; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
+.reader-center-knowledge-tabs, .reader-center-knowledge-actions, .reader-center-knowledge-layout-toggle { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.reader-center-knowledge-actions { flex-wrap: wrap; justify-content: flex-end; }
+.reader-center-knowledge-tabs button, .reader-center-knowledge-actions button { height: 36px; min-width: 36px; padding: 0 12px; border: 0; border-radius: 6px; background: transparent; color: var(--ros-text-secondary); cursor: pointer; }
+.reader-center-knowledge-tabs button.is-active, .reader-center-knowledge-actions button.is-active { background: var(--ros-accent-soft); color: var(--ros-accent); }
+.reader-center-knowledge-tabs { padding: 4px; border: 1px solid var(--ros-border-soft); border-radius: 9px; background: var(--ros-surface-1); }
+.reader-center-knowledge-search { display: flex; align-items: center; gap: 8px; width: min(320px, 100%); padding: 0 12px; border: 1px solid var(--ros-border-soft); border-radius: 8px; background: var(--ros-surface-1); height: 40px; }
+.reader-center-knowledge-search input { min-width: 0; width: 100%; padding: 0; border: 0; background: transparent; color: var(--ros-text-primary); outline: none; }
+.reader-center-knowledge-filter-surface { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); flex-basis: 100%; gap: 12px; width: 100%; padding: 16px; border: 1px solid var(--ros-border-soft); border-radius: 10px; background: var(--ros-surface-raised); }
+.reader-center-knowledge-filter-surface label { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.reader-center-knowledge-filter-surface select { width: 100%; }
+.reader-center-knowledge-scroll-frame { min-height: 0; flex: 1; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; padding: 0 0 32px; }
+.reader-center-knowledge-content { min-width: 0; width: 100%; }
+.reader-os-app.is-knowledge-center .note-list-container-parent { position: static; inset: auto; margin: 0; width: 100%; height: auto; overflow: visible; }
+.reader-os-app.is-knowledge-center .note-list-container { position: static; inset: auto; width: 100%; height: auto; padding: 0; overflow: visible; }
+.reader-os-app.is-knowledge-center .note-list-header { position: static; inset: auto; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; margin: 0 0 20px; padding: 0; height: auto; width: 100%; }
+.reader-os-app.is-knowledge-center .reader-center-knowledge-book-filter { position: static; inset: auto; width: auto; min-width: 120px; margin: 0; transform: none; }
+.reader-center-knowledge-excerpt-list { display: flex; flex-direction: column; gap: 16px; width: 100%; max-width: 100%; height: auto; overflow: visible; padding: 0; }
+.reader-center-knowledge-excerpt { display: flex; flex-direction: column; gap: 16px; padding: 22px; border: 1px solid var(--ros-border-soft); border-radius: 12px; background: var(--ros-surface-1); }
+.reader-center-knowledge-excerpt blockquote { margin: 0; padding: 0; border: 0; font-size: 16px; line-height: 1.75; overflow-wrap: anywhere; color: var(--ros-text-primary); }
+.reader-center-knowledge-excerpt-note { margin: 12px 0 0; color: var(--ros-text-secondary); }
+.reader-center-knowledge-excerpt-meta { display: flex; flex-wrap: wrap; gap: 8px 16px; margin-top: 16px; color: var(--ros-text-secondary); font-size: 12px; line-height: 1.6; }
+.reader-center-knowledge-excerpt-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+.reader-center-knowledge-excerpt-actions button { padding: 6px 12px; border: 1px solid var(--ros-border-soft); border-radius: 6px; background: var(--ros-surface-2); color: var(--ros-text-primary); cursor: pointer; }
+.reader-center-knowledge-excerpt-tags, .reader-center-knowledge-card-tags { display: flex; flex-wrap: wrap; gap: 6px; }
+.reader-center-knowledge-excerpt-tags span, .reader-center-knowledge-card-tags span { font-size: 12px; padding: 3px 6px; background: var(--ros-surface-2); border-radius: 5px; color: var(--ros-text-secondary); }
+.reader-center-knowledge-card-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); gap: 20px; align-items: stretch; }
+.reader-center-knowledge-card-tile { display: flex; flex-direction: column; min-width: 0; gap: 14px; padding: 22px; border: 1px solid var(--ros-border-soft); border-radius: 12px; background: var(--ros-surface-1); cursor: pointer; position: relative; }
+.reader-center-knowledge-card-tile:hover, .reader-center-knowledge-card-tile.is-selected { border-color: var(--ros-accent); }
+.reader-center-knowledge-card-type { font-size: 12px; line-height: 1.5; color: var(--ros-accent); padding: 4px 8px; border-radius: 5px; background: var(--ros-accent-soft); align-self: flex-start; }
+.reader-center-knowledge-card-tile h3 { margin: 0; font-size: 17px; line-height: 1.5; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.reader-center-knowledge-card-tile > p { margin: 0; color: var(--ros-text-secondary); line-height: 1.7; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 5; overflow: hidden; overflow-wrap: anywhere; }
+.reader-center-knowledge-card-tile footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; padding-top: 12px; margin-top: auto; border-top: 1px solid var(--ros-border-soft); color: var(--ros-text-secondary); font-size: 12px; }
+.reader-center-knowledge-card-hover-action { display: none; }
+.reader-center-knowledge-card-list { display: flex; flex-direction: column; gap: 12px; }
+.reader-center-knowledge-card-list-row { display: grid; grid-template-columns: 64px minmax(0, 1fr) minmax(100px, 180px) 100px; align-items: center; gap: 16px; width: 100%; padding: 16px; text-align: left; border: 1px solid var(--ros-border-soft); border-radius: 10px; background: var(--ros-surface-1); color: var(--ros-text-primary); cursor: pointer; }
+.reader-center-knowledge-card-list-copy { display: flex; flex-direction: column; min-width: 0; gap: 6px; }
+.reader-center-knowledge-card-list-copy span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--ros-text-secondary); }
+.reader-center-knowledge-card-modal-backdrop { position: fixed; inset: 0; z-index: var(--ros-layer-modal, 100); display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(0,0,0,.4); }
+.reader-center-knowledge-card-inspector { position: relative; inset: auto; width: min(760px, 100%); max-height: 100%; overflow-y: auto; background: var(--ros-surface-raised); color: var(--ros-text-primary); border: 1px solid var(--ros-border-soft); border-radius: 14px; padding: 24px; box-shadow: var(--ros-shadow-md); }
+.reader-center-knowledge-card-inspector > header { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
+.reader-center-knowledge-card-inspector h2 { margin: 12px 0; font-size: 22px; }
+.reader-center-knowledge-card-inspector section { margin-top: 24px; }
+.reader-center-knowledge-card-inspector button { border: 1px solid var(--ros-border-soft); background: var(--ros-surface-2); color: var(--ros-text-primary); border-radius: 6px; padding: 8px 12px; cursor: pointer; }
+.reader-center-knowledge-source-card { padding: 16px; background: var(--ros-surface-2); border-radius: 8px; margin: 12px 0; }
+.reader-center-knowledge-muted, .reader-center-knowledge-card-list-source, .reader-center-knowledge-card-list-row time { color: var(--ros-text-secondary); font-size: 12px; }
+.reader-center-knowledge-empty { padding: 48px 24px; text-align: center; color: var(--ros-text-secondary); }
+@container reader-os (max-width: 760px) {
+  .reader-center-knowledge-actions { width: 100%; justify-content: flex-start; }
+  .reader-center-knowledge-card-list-row { grid-template-columns: 64px minmax(0, 1fr); }
+  .reader-center-knowledge-card-list-row time, .reader-center-knowledge-card-list-source { grid-column: 2; }
+}

@@ -1,0 +1,12 @@
+diff --git a/src/utils/EventEmitter.ts b/src/utils/EventEmitter.ts
+index d440638..01c8a1c 100644
+--- a/src/utils/EventEmitter.ts
++++ b/src/utils/EventEmitter.ts
+@@ -162,7 +162,6 @@ export default class {
+               }
+             );
+           }
+-          return finalResult;
+         }
+       }
+     }, 100);

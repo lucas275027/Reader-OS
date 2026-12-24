@@ -1,0 +1,70 @@
+From 3aee1ef0469a8d96715922e6313f3fb07115f210 Mon Sep 17 00:00:00 2001
+From: lucas275027 <lucas.yelei@icloud.com>
+Date: Sat, 17 Oct 2026 08:22:38 +0800
+Subject: [PATCH] Keep AI stop action visible in constrained panels
+
+---
+ src/reader-ui/reader/AiPanel.module.css | 16 ++++++++++------
+ src/reader-ui/reader/AiPanel.test.tsx   |  6 ++++++
+ src/reader-ui/reader/AiPanel.tsx        |  2 +-
+ 3 files changed, 17 insertions(+), 7 deletions(-)
+
+diff --git a/src/reader-ui/reader/AiPanel.module.css b/src/reader-ui/reader/AiPanel.module.css
+index 2d4aa3c..578c673 100644
+--- a/src/reader-ui/reader/AiPanel.module.css
++++ b/src/reader-ui/reader/AiPanel.module.css
+@@ -1,9 +1,11 @@
+-.panel { display:grid;gap:20px;min-width:0;color:var(--ui-text); }
+-.context { display:grid;gap:6px;overflow-wrap:anywhere; }
++.panel { display:flex;flex-direction:column;gap:12px;height:100%;min-height:0;min-width:0;color:var(--ui-text); }
++.context { display:flex;gap:12px;align-items:flex-start;justify-content:space-between;flex-shrink:0; }
++.context > div { display:grid;gap:6px;min-width:0;overflow-wrap:anywhere; }
++.context > button { flex-shrink:0; }
+ .context span,.role { color:var(--ui-secondary);font-size:13px; }
+ .selection { display:grid;gap:12px;padding:16px;border:1px solid var(--ui-border-subtle);border-radius:12px;background:var(--ui-subtle); }
+-.selection blockquote { margin:0;white-space:pre-wrap;max-height:140px;overflow:auto;overflow-wrap:anywhere;line-height:1.7; }
+-.conversation { display:grid;gap:16px;max-height:max(180px,calc(100dvh - 440px));overflow-y:auto;overscroll-behavior:contain;padding:2px; }
++.selection blockquote { margin:0;white-space:pre-wrap;max-height:100px;overflow:auto;overflow-wrap:anywhere;line-height:1.7; }
++.conversation { display:grid;gap:16px;flex:1 1 auto;min-height:80px;overflow-y:auto;overscroll-behavior:contain;padding:2px; }
+ .assistant,.user { min-width:0;padding:14px;border-radius:12px;border:1px solid var(--ui-border-subtle);background:var(--ui-raised); }
+ .user { background:var(--ui-accent-soft); }
+ .role { display:block;margin-bottom:8px;font-weight:600; }
+@@ -12,6 +14,8 @@
+ .markdown pre { white-space:pre-wrap;background:var(--ui-subtle);padding:12px;border-radius:8px; }
+ .markdown img { max-width:100%;height:auto; }.markdown table { display:block;max-width:100%;overflow:auto; }
+ .markdown a { color:var(--ui-accent-text);text-decoration:underline; }
+-.actions { display:flex;flex-wrap:wrap;gap:8px;align-items:center; }
+-.composer { display:grid;gap:12px;min-width:0; }.composer textarea { min-height:96px;max-height:240px;resize:vertical; }
++.actions { flex-shrink:0;display:flex;flex-wrap:wrap;gap:8px;align-items:center; }
++.composer { flex-shrink:0;display:grid;gap:8px;min-width:0;padding-top:12px;border-top:1px solid var(--ui-border-subtle); }.composer textarea { min-height:72px;max-height:160px;resize:vertical; }
+ .label { font-size:14px;font-weight:600; }.empty { color:var(--ui-secondary);line-height:1.7; }.empty h3 { margin:0; }
++
++.selection,.feedback,.empty { flex-shrink:0; }
+diff --git a/src/reader-ui/reader/AiPanel.test.tsx b/src/reader-ui/reader/AiPanel.test.tsx
+index 0d97af3..cdc511c 100644
+--- a/src/reader-ui/reader/AiPanel.test.tsx
++++ b/src/reader-ui/reader/AiPanel.test.tsx
+@@ -21,3 +21,9 @@ it('sanitizes answers and reports copy errors without claiming success',async()=
+  await act(async()=>root.render(<AiPanel {...p}/>));expect(el.querySelector('img')?.getAttribute('onerror')).toBeNull();expect(el.querySelector('a')?.getAttribute('href')).toBeNull();expect(el.querySelector('strong')?.textContent).toBe('测试书');
+  const copy=Array.from(el.querySelectorAll('button')).find(b=>b.textContent==='复制回答')!;await act(async()=>Simulate.click(copy));expect(el.querySelector('[role="alert"]')?.textContent).toBe('剪贴板不可用');expect(el.textContent).not.toContain('回答已复制');await act(async()=>root.unmount());el.remove();
+ });
++it('keeps stop waiting in the panel header rather than below a long conversation',async()=>{
++ const el=document.createElement('div');document.body.append(el);const root=createRoot(el),p=props();
++ await act(async()=>root.render(<AiPanel {...p} busy messages={[{role:'user',content:'长问题'.repeat(1000)}]}/>));
++ const stop=Array.from(el.querySelectorAll('header button')).find(button=>button.textContent==='停止等待');expect(stop).toBeDefined();
++ await act(async()=>Simulate.click(stop!));expect(p.onStop).toHaveBeenCalledTimes(1);expect(el.querySelector('textarea')).not.toBeNull();await act(async()=>root.unmount());el.remove();
++});
+diff --git a/src/reader-ui/reader/AiPanel.tsx b/src/reader-ui/reader/AiPanel.tsx
+index e25eb8e..8462f90 100644
+--- a/src/reader-ui/reader/AiPanel.tsx
++++ b/src/reader-ui/reader/AiPanel.tsx
+@@ -19,5 +19,5 @@ export function AiPanel(p:Props) {
+  const action=async(command:()=>void|Promise<void>,success:string)=>{
+   setActionError('');setStatus('');try{await command();if(mounted.current)setStatus(success);}catch(reason){if(mounted.current)setActionError(reason instanceof Error?reason.message:'操作失败，请重试');}
+  };
+- return <section className={css.panel} aria-label="AI 问书"><header className={css.context}><strong>{p.bookTitle || '当前图书'}</strong>{p.chapter&&<span>{p.chapter}</span>}</header>{p.selectedText&&<section className={css.selection} aria-label="所选原文"><strong>选中文字</strong><blockquote>{p.selectedText}</blockquote><Button size="sm" disabled={p.busy} onClick={p.onRemoveSelection}>移除选中文字</Button></section>}{p.configured===null?<Message>正在读取 AI 问书配置…</Message>:!p.configured?<section className={css.empty}><h3>{p.configurationError?'暂时无法连接 AI 问书':'尚未配置 AI 问书'}</h3><p>{p.configurationError || (p.embedded?'请在 Obsidian 的 Reader OS 设置中配置接口地址、模型和 API Key。':'选择已配置的阅读助手服务，或前往设置添加服务。')}</p><div className={css.actions}>{p.canConfigure&&<Button onClick={p.onConfigure}>前往 AI 问书设置</Button>}<Button onClick={p.onRefresh}>重新检查配置</Button></div></section>:null}{!p.embedded&&<Select label="阅读助手服务" value={p.service} options={[{value:'',label:'请选择服务'},...p.services]} onChange={p.onService}/>}{p.configured&&<><div ref={p.conversationRef} className={css.conversation} aria-label="问书对话">{!p.messages.length&&!p.busy&&<p className={css.empty}>可以从章节摘要、概念解释或你自己的问题开始。</p>}{p.messages.map((message,index)=><article key={`${index}:${message.role}`} className={message.role==='user'?css.user:css.assistant}><span className={css.role}>{message.role==='user'?'你':'AI 问书'}</span><div className={css.markdown} dangerouslySetInnerHTML={{__html:DOMPurify.sanitize(String(marked.parse(message.content,{async:false})))}}/></article>)}{p.answer&&<article className={css.assistant}><span className={css.role}>AI 问书</span><div className={css.markdown} dangerouslySetInnerHTML={{__html:DOMPurify.sanitize(String(marked.parse(p.answer,{async:false})))}}/></article>}{p.busy&&<Message>正在结合阅读内容思考…</Message>}</div>{p.error&&<div><Message error>{p.error}</Message>{p.failedQuestion&&<Button onClick={p.onRetry}>重试上次问题</Button>}</div>}{p.hasAnswer&&!p.busy&&<div className={css.actions} aria-label="回答操作"><Button onClick={()=>void action(p.onCopy,'回答已复制')}>复制回答</Button><Button onClick={()=>p.inputRef.current?.focus()}>继续追问</Button><Button onClick={p.onPoster}>生成海报</Button></div>}<form className={css.composer} onSubmit={event=>{event.preventDefault();p.onSend(p.question);}}><div className={css.actions}>{['总结当前章节','解释核心概念','提炼关键观点'].map(question=><Button key={question} size="sm" disabled={p.busy} onClick={()=>p.onSend(question)}>{question}</Button>)}</div><Field label="你的问题"><Textarea ref={p.inputRef} aria-label="你的问题" placeholder="问问这本书…" value={p.question} onChange={event=>p.onQuestion(event.target.value)} onKeyDown={event=>{if(event.key==='Enter'&&!event.shiftKey&&!event.nativeEvent.isComposing){event.preventDefault();p.onSend(p.question);}}}/></Field><div className={css.actions}>{p.busy?<Button onClick={p.onStop}>停止等待</Button>:<Button variant="solid" tone="accent" type="submit" disabled={!p.question.trim()}>发送问题</Button>}<Button disabled={!p.messages.length||p.busy} onClick={()=>void action(p.onExport,'对话文件已生成')}>导出对话</Button></div></form></>}{actionError&&<Message error>{actionError}</Message>}{status&&<Message>{status}</Message>}</section>;
++ return <section className={css.panel} aria-label="AI 问书"><header className={css.context}><div><strong>{p.bookTitle || '当前图书'}</strong>{p.chapter&&<span>{p.chapter}</span>}</div>{p.busy&&<Button size="sm" onClick={p.onStop}>停止等待</Button>}</header>{p.selectedText&&<section className={css.selection} aria-label="所选原文"><strong>选中文字</strong><blockquote>{p.selectedText}</blockquote><Button size="sm" disabled={p.busy} onClick={p.onRemoveSelection}>移除选中文字</Button></section>}{p.configured===null?<Message>正在读取 AI 问书配置…</Message>:!p.configured?<section className={css.empty}><h3>{p.configurationError?'暂时无法连接 AI 问书':'尚未配置 AI 问书'}</h3><p>{p.configurationError || (p.embedded?'请在 Obsidian 的 Reader OS 设置中配置接口地址、模型和 API Key。':'选择已配置的阅读助手服务，或前往设置添加服务。')}</p><div className={css.actions}>{p.canConfigure&&<Button onClick={p.onConfigure}>前往 AI 问书设置</Button>}<Button onClick={p.onRefresh}>重新检查配置</Button></div></section>:null}{!p.embedded&&<Select label="阅读助手服务" value={p.service} options={[{value:'',label:'请选择服务'},...p.services]} onChange={p.onService}/>}{p.configured&&<><div ref={p.conversationRef} className={css.conversation} aria-label="问书对话">{!p.messages.length&&!p.busy&&<p className={css.empty}>可以从章节摘要、概念解释或你自己的问题开始。</p>}{p.messages.map((message,index)=><article key={`${index}:${message.role}`} className={message.role==='user'?css.user:css.assistant}><span className={css.role}>{message.role==='user'?'你':'AI 问书'}</span><div className={css.markdown} dangerouslySetInnerHTML={{__html:DOMPurify.sanitize(String(marked.parse(message.content,{async:false})))}}/></article>)}{p.answer&&<article className={css.assistant}><span className={css.role}>AI 问书</span><div className={css.markdown} dangerouslySetInnerHTML={{__html:DOMPurify.sanitize(String(marked.parse(p.answer,{async:false})))}}/></article>}{p.busy&&<Message>正在结合阅读内容思考…</Message>}</div>{p.error&&<div className={css.feedback}><Message error>{p.error}</Message>{p.failedQuestion&&<Button onClick={p.onRetry}>重试上次问题</Button>}</div>}{p.hasAnswer&&!p.busy&&<div className={css.actions} aria-label="回答操作"><Button onClick={()=>void action(p.onCopy,'回答已复制')}>复制回答</Button><Button onClick={()=>p.inputRef.current?.focus()}>继续追问</Button><Button onClick={p.onPoster}>生成海报</Button></div>}<form className={css.composer} onSubmit={event=>{event.preventDefault();p.onSend(p.question);}}><div className={css.actions}>{['总结当前章节','解释核心概念','提炼关键观点'].map(question=><Button key={question} size="sm" disabled={p.busy} onClick={()=>p.onSend(question)}>{question}</Button>)}</div><Field label="你的问题"><Textarea ref={p.inputRef} aria-label="你的问题" placeholder="问问这本书…" value={p.question} onChange={event=>p.onQuestion(event.target.value)} onKeyDown={event=>{if(event.key==='Enter'&&!event.shiftKey&&!event.nativeEvent.isComposing){event.preventDefault();p.onSend(p.question);}}}/></Field><div className={css.actions}>{!p.busy&&<Button variant="solid" tone="accent" type="submit" disabled={!p.question.trim()}>发送问题</Button>}<Button disabled={!p.messages.length||p.busy} onClick={()=>void action(p.onExport,'对话文件已生成')}>导出对话</Button></div></form></>}{actionError&&<Message error>{actionError}</Message>}{status&&<Message>{status}</Message>}</section>;
+ }
+-- 
+2.50.1 (Apple Git-155)
+

@@ -1,0 +1,122 @@
+From 034086cb98e1566ba362c94daefb3e0b19f0ddf3 Mon Sep 17 00:00:00 2001
+From: lucas275027 <lucas.yelei@icloud.com>
+Date: Tue, 20 Oct 2026 22:39:04 +0800
+Subject: [PATCH] Reveal current chapter once on contents open and slim reading
+ panels
+
+---
+ src/reader-ui/reader/ContentsPanel.test.tsx | 41 +++++++++++++++++++--
+ src/reader-ui/reader/ContentsPanel.tsx      | 11 +++++-
+ src/reader-ui/reader/ReaderPanel.module.css |  6 +--
+ 3 files changed, 51 insertions(+), 7 deletions(-)
+
+diff --git a/src/reader-ui/reader/ContentsPanel.test.tsx b/src/reader-ui/reader/ContentsPanel.test.tsx
+index 56d0ead..8209576 100644
+--- a/src/reader-ui/reader/ContentsPanel.test.tsx
++++ b/src/reader-ui/reader/ContentsPanel.test.tsx
+@@ -8,11 +8,11 @@ jest.mock('@flowstack-ui/brick',()=>{
+  const React=require('react'),Selection=React.createContext(()=>{});
+  return {Tree:{
+   Root:({children,onValueChange}:any)=><Selection.Provider value={onValueChange}><div role="tree">{children}</div></Selection.Provider>,
+-  Item:({children,value,onPointerMove}:any)=>{
++  Item:({children,value,onPointerMove,'aria-current':current}:any)=>{
+    const select=React.useContext(Selection);
+-   return <div role="treeitem" onPointerMove={event=>{onPointerMove?.(event);if(!event.defaultPrevented)mockReveal(value);}} onClick={()=>select(value)}>{children}</div>;
++   return <div role="treeitem" aria-current={current} onPointerMove={event=>{onPointerMove?.(event);if(!event.defaultPrevented)mockReveal(value);}} onClick={()=>select(value)}>{children}</div>;
+   },
+-  ItemContent:({children}:any)=><div>{children}</div>,ItemText:({children}:any)=><span>{children}</span>,Indicator:()=>null,Group:({children}:any)=><div>{children}</div>
++  ItemContent:({children}:any)=><div data-slot="tree-item-content">{children}</div>,ItemText:({children}:any)=><span>{children}</span>,Indicator:()=>null,Group:({children}:any)=><div>{children}</div>
+  }};
+ });
+ jest.mock('../primitives/Controls',()=>({Button:({children}:any)=><button>{children}</button>,Input:()=>null,Message:()=>null}));
+@@ -31,3 +31,38 @@ it('keeps pointer movement from triggering tree scroll reveal while clicks still
+   expect(jump).toHaveBeenCalledWith(node);
+  } finally {act(()=>root.unmount());}
+ });
++it('reveals the current row once on open, updates its highlight without pulling back, and reveals again on reopen',async()=>{
++ (globalThis as any).IS_REACT_ACT_ENVIRONMENT=true;
++ const original=HTMLElement.prototype.scrollIntoView,reveal=jest.fn();
++ HTMLElement.prototype.scrollIntoView=reveal;
++ const host=document.createElement('div'),root=createRoot(host);
++ const nodes=[1,2].map(i=>({id:`chapter-${i}`,label:`Chapter ${i}`,href:`${i}.xhtml`,index:i,ancestors:[],children:[]}));
++ const p={nodes,expanded:[],onExpandedChange:()=>{},onJump:async()=>{}};
++ try {
++  await act(async()=>root.render(<ContentsPanel {...p} current="chapter-1"/>));
++  expect(reveal).toHaveBeenCalledTimes(1);
++  expect(reveal.mock.instances[0]).toBe(host.querySelector('[aria-current="location"] > [data-slot="tree-item-content"]'));
++  act(()=>Simulate.wheel(host.querySelector('[role=tree]')!));
++  await act(async()=>root.render(<ContentsPanel {...p} current="chapter-2"/>));
++  expect(reveal).toHaveBeenCalledTimes(1);
++  expect(host.querySelector('[aria-current="location"]')?.textContent).toBe('Chapter 2');
++  await act(async()=>root.render(<div>Closed</div>));
++  await act(async()=>root.render(<ContentsPanel {...p} current="chapter-2"/>));
++  expect(reveal).toHaveBeenCalledTimes(2);
++ } finally {act(()=>root.unmount());HTMLElement.prototype.scrollIntoView=original;}
++});
++it('does not pull back if the user scrolls before the current chapter becomes available',async()=>{
++ (globalThis as any).IS_REACT_ACT_ENVIRONMENT=true;
++ const original=HTMLElement.prototype.scrollIntoView,reveal=jest.fn();
++ HTMLElement.prototype.scrollIntoView=reveal;
++ const host=document.createElement('div'),root=createRoot(host);
++ const node={id:'late',label:'Late',href:'late.xhtml',index:1,ancestors:[],children:[]};
++ const p={nodes:[node],expanded:[],onExpandedChange:()=>{},onJump:async()=>{}};
++ try {
++  await act(async()=>root.render(<ContentsPanel {...p}/>));
++  act(()=>Simulate.wheel(host.querySelector('[role=tree]')!));
++  await act(async()=>root.render(<ContentsPanel {...p} current="late"/>));
++  expect(reveal).not.toHaveBeenCalled();
++  expect(host.querySelector('[aria-current="location"]')?.textContent).toBe('Late');
++ } finally {act(()=>root.unmount());HTMLElement.prototype.scrollIntoView=original;}
++});
+diff --git a/src/reader-ui/reader/ContentsPanel.tsx b/src/reader-ui/reader/ContentsPanel.tsx
+index 5f420b0..1fceebc 100644
+--- a/src/reader-ui/reader/ContentsPanel.tsx
++++ b/src/reader-ui/reader/ContentsPanel.tsx
+@@ -9,6 +9,15 @@ export function ContentsPanel({nodes,current,expanded,onExpandedChange,onJump}:{
+  const mounted=React.useRef(true),pending=React.useRef(false);
+  React.useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;};},[]);
+  const flat=React.useMemo(()=>flattenContents(nodes),[nodes]);
++ const contentsRef=React.useRef<HTMLElement|null>(null),revealed=React.useRef(false);
++ const keepManualPosition=()=>{revealed.current=true;};
++ React.useLayoutEffect(()=>{
++  if(revealed.current||!current)return;
++  const row=contentsRef.current?.querySelector<HTMLElement>('[aria-current="location"] > [data-slot="tree-item-content"]');
++  if(!row)return;
++  revealed.current=true;
++  row.scrollIntoView({block:'center',inline:'nearest',behavior:'auto'});
++ },[current,expanded,nodes]);
+  const keyword=query.trim().toLocaleLowerCase(),results=keyword?flat.filter(n=>n.label.toLocaleLowerCase().includes(keyword)):nodes;
+  const jump=async(value:string|string[]|null)=>{
+   const node=flat.find(n=>n.id===value);if(!node||pending.current)return;
+@@ -18,5 +27,5 @@ export function ContentsPanel({nodes,current,expanded,onExpandedChange,onJump}:{
+  };
+  // Pointer hover must not invoke Tree scroll-reveal; clicks and keyboard retain its focus/navigation behavior.
+  const renderNode=(node:ContentsNode):React.ReactNode=><Tree.Item key={node.id} value={node.id} label={node.label} onPointerMove={event=>event.preventDefault()} expandable={!keyword&&!!node.children.length} aria-current={current===node.id?'location':undefined}><Tree.ItemContent><Tree.Indicator/><Tree.ItemText>{node.label}</Tree.ItemText></Tree.ItemContent>{!keyword&&!!node.children.length&&<Tree.Group>{node.children.map(renderNode)}</Tree.Group>}</Tree.Item>;
+- return <section className={css.contents} aria-label="章节浏览"><NavigationSearchField><Input size="md" type="search" aria-label="搜索章节标题" placeholder="搜索章节标题" value={query} onChange={e=>setQuery(e.target.value)}/></NavigationSearchField><div className={css.actions}><span>{keyword?`找到 ${results.length} 个章节`:`共 ${flat.length} 个章节`}</span>{!keyword&&<div className={css.expandActions}><Button size="xs" variant="ghost" tone="neutral" onClick={()=>onExpandedChange(flat.filter(n=>n.children.length).map(n=>n.id))}>展开全部</Button><Button size="xs" variant="ghost" tone="neutral" onClick={()=>onExpandedChange([])}>收起全部</Button></div>}</div>{busy&&<Message>正在定位章节…</Message>}{error&&<Message error>{error}</Message>}{!results.length?<Message>{keyword?'没有匹配的章节':'本书暂无目录'}</Message>:<Tree.Root aria-label={keyword?'章节搜索结果':'章节目录'} value={current || null} onValueChange={value=>{void jump(value);}} expandedValue={keyword?[]:expanded} onExpandedValueChange={onExpandedChange} variant="plain" size="md">{results.map(renderNode)}</Tree.Root>}</section>;
++ return <section ref={contentsRef} className={css.contents} aria-label="章节浏览" onWheelCapture={keepManualPosition} onTouchMoveCapture={keepManualPosition} onPointerDownCapture={keepManualPosition}><NavigationSearchField><Input size="md" type="search" aria-label="搜索章节标题" placeholder="搜索章节标题" value={query} onChange={e=>setQuery(e.target.value)}/></NavigationSearchField><div className={css.actions}><span>{keyword?`找到 ${results.length} 个章节`:`共 ${flat.length} 个章节`}</span>{!keyword&&<div className={css.expandActions}><Button size="xs" variant="ghost" tone="neutral" onClick={()=>onExpandedChange(flat.filter(n=>n.children.length).map(n=>n.id))}>展开全部</Button><Button size="xs" variant="ghost" tone="neutral" onClick={()=>onExpandedChange([])}>收起全部</Button></div>}</div>{busy&&<Message>正在定位章节…</Message>}{error&&<Message error>{error}</Message>}{!results.length?<Message>{keyword?'没有匹配的章节':'本书暂无目录'}</Message>:<Tree.Root aria-label={keyword?'章节搜索结果':'章节目录'} value={current || null} onValueChange={value=>{void jump(value);}} expandedValue={keyword?[]:expanded} onExpandedValueChange={onExpandedChange} variant="plain" size="md">{results.map(renderNode)}</Tree.Root>}</section>;
+ }
+diff --git a/src/reader-ui/reader/ReaderPanel.module.css b/src/reader-ui/reader/ReaderPanel.module.css
+index ab088d8..77c6fe4 100644
+--- a/src/reader-ui/reader/ReaderPanel.module.css
++++ b/src/reader-ui/reader/ReaderPanel.module.css
+@@ -1,5 +1,5 @@
+ /* Application-owned geometry aligns the public Drawer surface to the reading page. */
+-.panel.panel { inset-block:var(--reader-center-shell-top,64px) var(--reader-center-shell-bottom,40px); inset-inline:auto var(--reader-center-shell-margin,72px); block-size:auto; inline-size:min(clamp(380px,30vw,580px),calc(100vw - 2 * var(--reader-center-shell-margin,72px))); border:0; border-radius:18px; background:var(--ui-base); box-shadow:-12px 0 48px rgba(0,0,0,.08); }
++.panel.panel { inset-block:var(--reader-center-shell-top,64px) var(--reader-center-shell-bottom,40px); inset-inline:auto var(--reader-center-shell-margin,72px); block-size:auto; inline-size:min(clamp(340px,26vw,460px),calc(100vw - 2 * var(--reader-center-shell-margin,72px))); border:0; border-radius:18px; background:var(--ui-base); box-shadow:-12px 0 48px rgba(0,0,0,.08); }
+ .panel[data-reader-panel=wide] { inline-size:min(clamp(440px,38vw,740px),calc(100vw - 2 * var(--reader-center-shell-margin,72px))); }
+ .header.header { display:flex; align-items:center; justify-content:space-between; gap:16px; padding:20px 24px 16px; }
+ .header h2 { font-size:18px; margin:0; }
+@@ -19,8 +19,8 @@
+ }
+ @media(prefers-reduced-motion:reduce){.panel.panel[data-state]{animation:none;}}
+ /* A single elevated reading-tool surface, shared by contents, notes, AI, audio and typography. */
+-.panel.panel{border-radius:22px;box-shadow:0 18px 64px rgba(0,0,0,.16),0 3px 12px rgba(0,0,0,.06);border:1px solid var(--ui-border-subtle);}
+-.panel.panel[data-reader-ui-theme=dark]{--ui-base:#242426;--ui-subtle:#2e2e31;--ui-raised:#333336;--ui-border:#45454a;--ui-border-subtle:#303034;box-shadow:0 20px 70px rgba(0,0,0,.4),0 2px 10px rgba(0,0,0,.2);}
++.panel.panel{border-radius:22px;box-shadow:0 16px 48px rgba(0,0,0,.18),0 2px 10px rgba(0,0,0,.07);border:1px solid var(--ui-border-subtle);}
++.panel.panel[data-reader-ui-theme=dark]{--ui-base:#242426;--ui-subtle:#2e2e31;--ui-raised:#333336;--ui-border:#45454a;--ui-border-subtle:#303034;box-shadow:0 18px 56px rgba(0,0,0,.55),0 2px 10px rgba(0,0,0,.24);}
+ .header.header{padding:22px 26px 12px;}
+ .header h2{font-size:16px;font-weight:600;letter-spacing:.02em;}
+ .body.body{padding:0 26px 24px;}
+-- 
+2.50.1 (Apple Git-155)
+

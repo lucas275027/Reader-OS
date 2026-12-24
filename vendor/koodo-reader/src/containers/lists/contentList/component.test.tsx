@@ -1,0 +1,54 @@
+import React,{act} from 'react';
+import {createRoot} from 'react-dom/client';
+import {Simulate} from 'react-dom/test-utils';
+import ContentList from './component';
+import {ConfigService} from '../../../assets/lib/kookit-extra-browser.min';
+declare const it:any,expect:any,jest:any;
+(globalThis as any).IS_REACT_ACT_ENVIRONMENT=true;
+jest.mock('../../../assets/lib/kookit-extra-browser.min',()=>({ConfigService:{getReaderConfig:()=>'',setReaderConfig:require('@jest/globals').jest.fn()}}));
+jest.mock('../../../reader-ui/primitives/Controls',()=>({Button:({children,size,...props}:any)=><button {...props}>{children}</button>,Input:(props:any)=><input {...props}/>,Message:({children,error}:any)=><p role={error?'alert':'status'}>{children}</p>}));
+jest.mock('@flowstack-ui/brick',()=>{
+ const React=require('react'),Ctx=React.createContext({} as any);
+ const Pass=({children}:any)=><div>{children}</div>;
+ return {Tree:{Root:({children,onValueChange,expandedValue,...props}:any)=><Ctx.Provider value={{onValueChange,expandedValue}}><div role="tree" aria-label={props['aria-label']}>{children}</div></Ctx.Provider>,Item:({children,value,...props}:any)=>{const ctx=React.useContext(Ctx);return <div role="treeitem" aria-current={props['aria-current']} data-id={value}><button onClick={()=>ctx.onValueChange(value)}>{props.label}</button>{children}</div>;},ItemContent:()=>null,Indicator:()=>null,ItemText:Pass,Group:Pass}};
+});
+it('keeps hierarchy and current location, searches duplicate titles and retains errors for retry',async()=>{
+ const el=document.createElement('div');document.body.append(el);const root=createRoot(el),callbacks:any={base:{rendered:[], 'page-changed':[]}};
+ const rendition={getPosition:()=>({chapterHref:'two',chapterDocIndex:2}),callbacks,on:(name:string,fn:any)=>callbacks.base[name].push(fn),goToChapter:jest.fn().mockRejectedValueOnce(new Error('章节加载失败')).mockResolvedValue(undefined)};
+ const props:any={currentBook:{key:'a'},htmlBook:{key:'a',rendition,chapters:[{label:'PART ONE',href:'part',index:1,subitems:[{label:'第二章',href:'two',index:2}]}]},handleJumpPosition:jest.fn(),handleCurrentChapter:jest.fn(),handleCurrentChapterIndex:jest.fn()};
+ await act(async()=>root.render(<ContentList {...props}/>));
+ expect(el.querySelector('[role="tree"]')?.getAttribute('aria-label')).toBe('章节目录');
+ expect(el.querySelector('[aria-current="location"]')?.textContent).toContain('第二章');
+ expect(el.querySelector('[role="treeitem"] [role="treeitem"]')).not.toBeNull();
+ const search=el.querySelector('input')!;
+ await act(async()=>Simulate.change(search,{target:{value:'第二'}} as any));
+ expect(el.querySelectorAll('[role="treeitem"]').length).toBe(1);
+ await act(async()=>Simulate.click(el.querySelector('[role="treeitem"] button')!));
+ expect(el.querySelector('[role="alert"]')?.textContent).toBe('章节加载失败');expect(props.handleCurrentChapter).not.toHaveBeenCalled();
+ await act(async()=>Simulate.click(el.querySelector('[role="treeitem"] button')!));
+ expect(rendition.goToChapter).toHaveBeenLastCalledWith(2,'two','第二章');expect(props.handleCurrentChapter).toHaveBeenCalledWith('第二章');
+ expect(el.querySelector('[role="alert"]')).toBeNull();
+ await act(async()=>root.unmount());expect(callbacks.base.rendered.length).toBe(0);expect(callbacks.base['page-changed'].length).toBe(0);el.remove();
+});
+it('preserves other subscribers through unmount and reopen, and persists expansion preference',async()=>{
+ const el=document.createElement('div');document.body.append(el);let root=createRoot(el);const other=()=>{};
+ const callbacks:any={base:{rendered:[other],'page-changed':[other]}},rendition={callbacks,on:(name:string,fn:any)=>callbacks.base[name].push(fn),getPosition:()=>({})};
+ const props:any={currentBook:{key:'a'},htmlBook:{key:'a',rendition,chapters:[{label:'部分',href:'part',index:0,subitems:[{label:'章节',href:'one',index:1}]}]}};
+ await act(async()=>root.render(<ContentList {...props}/>));
+ await act(async()=>Simulate.click(Array.from(el.querySelectorAll('button')).find(b=>b.textContent==='展开全部')!));
+ expect(ConfigService.setReaderConfig).toHaveBeenCalledWith('isExpandContent','yes');
+ await act(async()=>root.unmount());expect(callbacks.base.rendered).toEqual([other]);
+ root=createRoot(el);await act(async()=>root.render(<ContentList {...props}/>));expect(callbacks.base.rendered.length).toBe(2);
+ await act(async()=>root.unmount());expect(callbacks.base.rendered).toEqual([other]);el.remove();
+});
+it('does not expose chapter jumps while the opening location is still restoring',async()=>{
+ const el=document.createElement('div');document.body.append(el);const root=createRoot(el);
+ const rendition={callbacks:{base:{rendered:[],'page-changed':[]}},on:jest.fn(),getPosition:()=>({chapterHref:'copyright',chapterDocIndex:0}),goToChapter:jest.fn().mockResolvedValue(undefined)};
+ const props:any={isReading:false,currentBook:{key:'a'},htmlBook:{key:'a',rendition,chapters:[{label:'第一章',href:'one',index:1}]},handleJumpPosition:jest.fn(),handleCurrentChapter:jest.fn(),handleCurrentChapterIndex:jest.fn()};
+ await act(async()=>root.render(<ContentList {...props}/>));
+ expect(el.querySelector('[role="tree"]')).toBeNull();expect(el.textContent).toContain('正在准备章节目录');
+ await act(async()=>root.render(<ContentList {...props} isReading/>));
+ await act(async()=>Simulate.click(el.querySelector('[role="treeitem"] button')!));
+ expect(rendition.goToChapter).toHaveBeenCalledTimes(1);expect(rendition.goToChapter).toHaveBeenCalledWith(1,'one','第一章');
+ await act(async()=>root.unmount());el.remove();
+});

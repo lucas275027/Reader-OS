@@ -1,0 +1,67 @@
+/* Reader OS 0148 · real-host Select polish.
+ * Flowstack keeps interaction ownership; Reader OS only owns presentation. */
+
+.reader-center-library-status-menu.brick-select-content,
+.reader-center-library-status-menu {
+  min-width: 118px;
+  max-height: 220px;
+  box-sizing: border-box;
+  padding: 4px;
+  overflow: hidden;
+  border: 1px solid var(--ros-border-soft, rgba(127, 127, 127, 0.22));
+  border-radius: 10px;
+  background: var(--ros-surface-1, var(--background-primary, #fff));
+  color: var(--ros-text-primary, var(--text-normal, #1f1f1f));
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.16);
+}
+
+.reader-center-library-status-viewport {
+  padding: 0;
+  overflow: hidden;
+}
+
+.reader-center-library-status-item {
+  min-height: 32px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 10px;
+  border-radius: 7px;
+  outline: none;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.reader-center-library-status-item[data-highlighted],
+.reader-center-library-status-item:focus-visible {
+  background: var(--ros-surface-2, var(--background-modifier-hover, rgba(127, 127, 127, 0.12)));
+  box-shadow: none;
+}
+
+.reader-center-library-status-item[data-state="checked"] {
+  color: var(--ros-accent, var(--interactive-accent, #c72b23));
+  font-weight: 600;
+}
+
+.reader-center-library-status-menu [data-radix-select-scroll-up-button],
+.reader-center-library-status-menu [data-radix-select-scroll-down-button] {
+  display: none;
+}
+
+.reader-center-library-status-menu svg {
+  flex: 0 0 auto;
+}
+
+@media (prefers-color-scheme: dark) {
+  .reader-center-library-status-menu {
+    background: var(--ros-surface-1, var(--background-primary, #202020));
+    color: var(--ros-text-primary, var(--text-normal, #f2f2f2));
+    box-shadow: 0 12px 34px rgba(0, 0, 0, 0.42);
+  }
+}
+
+/* The icon-only shelf selector is visually retired while its shelf model remains intact. */
+.reader-center-library-shelf-trigger {
+  display: none !important;
+}

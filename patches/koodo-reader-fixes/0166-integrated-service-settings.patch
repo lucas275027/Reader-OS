@@ -1,0 +1,44 @@
+diff --git a/src/components/dialogs/settingDialog/component.tsx b/src/components/dialogs/settingDialog/component.tsx
+--- a/src/components/dialogs/settingDialog/component.tsx
++++ b/src/components/dialogs/settingDialog/component.tsx
+@@ -1,4 +1,6 @@
+ import React from 'react';
++import {openReaderCenterServiceSettings} from '../../../utils/reader/readerCenterHostBridge';
++import {Button} from '../../../reader-ui/primitives/Controls';
+ import VaultShelfControls from '../../vaultShelfControls';
+ import { SettingInfoProps } from './interface';
+ import ReadingSetting from '../../../containers/settings/readingSetting';
+@@ -27,6 +29,14 @@
+     label: '快捷键',
+     content: <ShortcutSetting />
+   }, {
++    id: 'services',
++    label: '连接与服务',
++    content: <div className={css.fields}>
++      <section className={css.section}><h3>微信读书</h3><p className={css.help}>连接官方 API，设置书架和笔记同步。</p><Button variant="soft" onClick={()=>openReaderCenterServiceSettings('weread')}>配置微信读书</Button></section>
++      <section className={css.section}><h3>AI 服务</h3><p className={css.help}>设置 AI 问书、阅读计划、分类与标签推荐的服务和模型。</p><Button variant="soft" onClick={()=>openReaderCenterServiceSettings('ai')}>配置 AI 服务</Button></section>
++      <section className={css.section}><h3>朗读服务</h3><p className={css.help}>配置豆包语音、管理音色与朗读缓存。阅读中的声音和语速可在朗读菜单中调整。</p><Button variant="soft" onClick={()=>openReaderCenterServiceSettings('speech')}>配置朗读服务</Button></section>
++    </div>
++  }, {
+     id: 'advanced',
+     label: '高级',
+     content: <><ReaderOsLanguageControl /><ReaderOsAdvancedSetting /></>
+@@ -36,6 +46,5 @@
+   }, [p.settingMode]);
+   return <SettingsWorkspace sections={sections} active={p.settingMode} onActive={p.handleSettingMode} onClose={() => {
+     p.handleSetting(false);
+-    p.handleSettingMode('reading');
+   }} />;
+ }
+diff --git a/src/utils/reader/readerCenterHostBridge.ts b/src/utils/reader/readerCenterHostBridge.ts
+--- a/src/utils/reader/readerCenterHostBridge.ts
++++ b/src/utils/reader/readerCenterHostBridge.ts
+@@ -175,3 +175,8 @@
+     });
+   });
+ }
++
++
++export function openReaderCenterServiceSettings(section: 'weread' | 'ai' | 'speech'): void {
++  window.parent.postMessage({type:'reader-center:open-ai-settings', section}, '*');
++}

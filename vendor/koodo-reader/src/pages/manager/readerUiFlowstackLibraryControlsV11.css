@@ -1,0 +1,87 @@
+/* Reader OS 0132 · Flowstack-owned Library controls.
+ * Brick owns focus, dismissal, collision and portal layering. Application CSS
+ * only owns stable Reader OS sizing and content presentation hooks. */
+
+.reader-center-library-shelf-surface.brick-popover {
+  width: min(280px, calc(100vw - 32px));
+  max-height: min(520px, calc(100vh - 32px));
+  overflow: auto;
+}
+
+.reader-center-library-shelf-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.reader-center-library-shelf-option {
+  appearance: none;
+  width: 100%;
+  min-height: 36px;
+  display: flex;
+  align-items: center;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.reader-center-library-shelf-option:hover,
+.reader-center-library-shelf-option:focus-visible {
+  background: var(--brick-color-surface-hover, rgba(127, 127, 127, 0.12));
+}
+
+.reader-center-library-shelf-option:focus-visible {
+  outline: 2px solid var(--brick-color-focus, currentColor);
+  outline-offset: 1px;
+}
+
+.reader-center-library-shelf-option.is-active {
+  background: var(--brick-color-accent-soft, rgba(75, 126, 180, 0.12));
+  color: var(--brick-color-accent, inherit);
+  font-weight: 650;
+}
+
+.reader-center-library-shelf-option.is-secondary {
+  margin-top: 4px;
+  border-top: 1px solid var(--brick-color-border, rgba(127, 127, 127, 0.2));
+  border-radius: 0 0 8px 8px;
+}
+
+.reader-center-library-more-surface.brick-dropdown-menu__content {
+  width: min(236px, calc(100vw - 32px));
+}
+
+.reader-center-library-more-surface .reader-center-library-more-item {
+  width: 100%;
+  min-height: 36px;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.reader-center-library-more-surface .reader-center-library-maintenance {
+  padding: 8px 8px 4px;
+}
+
+.reader-center-library-more-surface .reader-center-library-maintenance-title {
+  padding-inline: 8px;
+}
+
+.book-list-header-right .brick-select-trigger.lang-setting-dropdown {
+  min-width: 112px;
+  width: auto;
+  margin: 0;
+}
+
+@media (max-width: 1240px) {
+  .book-list-header-right .brick-select-trigger.lang-setting-dropdown {
+    min-width: 104px;
+  }
+}

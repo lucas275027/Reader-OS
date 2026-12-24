@@ -1,0 +1,124 @@
+diff --git a/src/reader-ui/reader/ReaderChrome.module.css b/src/reader-ui/reader/ReaderChrome.module.css
+--- a/src/reader-ui/reader/ReaderChrome.module.css
++++ b/src/reader-ui/reader/ReaderChrome.module.css
+@@ -230,3 +230,40 @@
+ @media (forced-colors:active) {
+  .pagePosition > span { background:CanvasText; opacity:1; }
+ }
++
++.pagePosition input[type="range"] {
++ appearance:none;
++ writing-mode:vertical-lr;
++ direction:ltr;
++ display:block;
++ inline-size:100%;
++ block-size:100%;
++ margin:0;
++ padding:0;
++ border:0;
++ border-radius:6px;
++ background:transparent;
++ box-shadow:none;
++ cursor:ns-resize;
++ touch-action:none;
++}
++.pagePosition input::-webkit-slider-runnable-track { background:transparent; }
++.pagePosition input::-webkit-slider-thumb {
++ appearance:none;
++ width:4px;
++ height:36px;
++ border:0;
++ border-radius:999px;
++ background:var(--ui-secondary);
++ opacity:.15;
++}
++.pagePosition[data-active="true"] input::-webkit-slider-thumb { opacity:.48; }
++.pagePosition input:is(:hover, :focus-visible)::-webkit-slider-thumb { opacity:.64; }
++.pagePosition input:active::-webkit-slider-thumb { opacity:.85; }
++.pagePosition input:focus-visible { outline:1px solid var(--ui-accent-text); outline-offset:2px; }
++@media (prefers-reduced-motion: no-preference) {
++ .pagePosition input::-webkit-slider-thumb { transition:opacity 180ms ease-out; }
++}
++@media (forced-colors:active) {
++ .pagePosition input::-webkit-slider-thumb { background:CanvasText; opacity:1; }
++}
+diff --git a/src/reader-ui/reader/ReadingFooter.tsx b/src/reader-ui/reader/ReadingFooter.tsx
+--- a/src/reader-ui/reader/ReadingFooter.tsx
++++ b/src/reader-ui/reader/ReadingFooter.tsx
+@@ -74,18 +74,44 @@
+   catch(reason){if(owned.current&&token===generation.current)setError(reason instanceof Error?reason.message:'定位失败，请重试');}
+   finally{if(owned.current&&token===generation.current){inFlight.current=false;session.current=null;setBusy(false);setDraft(null);wake();}}
+  };
++ const stageValue=(values:number|number[])=>{
++  session.current??={ready:availableReady,max:availableMax,map:rendition?.bookPageMap};
++  setDraft(Array.isArray(values)?values[0]:values);
++  wake();
++ };
++ const cancelDraft=()=>{
++  session.current=null;
++  setDraft(null);
++ };
++ const valueText=(target:number)=>ready?`第 ${Math.round(target)} / ${max} 页`:`${Math.round(target)}%`;
+  const pagedEpub=p.currentBook.format==='EPUB' && p.readerMode!=='scroll';
+- const position=ready && max>1 ? (value-1)/(max-1) : value/100;
++ const position=ready?(max>1?(value-1)/(max-1):0):value/100;
++ const edgeInput=React.useRef<HTMLInputElement>(null);
++ const edgeCommit=React.useRef(jump);
++ edgeCommit.current=jump;
++ const draggable=Boolean(pagedEpub && p.readerMode==='double' && rendition && !p.blocked);
++ React.useEffect(()=>{
++  const input=edgeInput.current;
++  if(!draggable || !input)return;
++  // The browser dispatches input while the thumb moves and change on release.
++  const commit=()=>{void edgeCommit.current(input.valueAsNumber);};
++  input.addEventListener('change',commit);
++  return()=>input.removeEventListener('change',commit);
++ },[draggable]);
+  return <>{pagedEpub && rendition && !p.blocked && <div
+   className={css.pagePosition}
+-  aria-hidden="true"
++  aria-hidden={draggable?undefined:true}
+   data-active={active||draft!==null||busy}
+   style={{'--reader-page-position':Math.max(0,Math.min(1,position))} as React.CSSProperties}
+- ><span/></div>}
++ >{draggable?<input type="range" ref={edgeInput} aria-label="书页滚动条" aria-orientation="vertical"
++    aria-valuetext={valueText(value)} min={ready?1:0} max={max} step={1} value={value}
++    disabled={busy||max<=1} onChange={event=>stageValue(event.currentTarget.valueAsNumber)}
++    onPointerCancel={cancelDraft} onBlur={()=>{if(!inFlight.current)cancelDraft();}}
++   />:<span aria-hidden="true"/>}</div>}
+  <div ref={root} className={css.readingFooter} hidden={p.blocked} data-active={active||info||draft!==null||busy} onPointerEnter={()=>{hovering.current=true;wake();}} onPointerLeave={()=>{hovering.current=false;wake();}} onFocusCapture={wake} onKeyDown={event=>{if(event.key==='Escape')setInfo(false);}}>
+-  <div className={css.footerScrubber} onPointerCancel={()=>{session.current=null;setDraft(null);}}>
++  <div className={css.footerScrubber} onPointerCancel={cancelDraft}>
+    {draft!==null&&<div className={css.scrubPreview} role="status">{preview&&<strong>{preview}</strong>}<span>{ready?`第 ${draft} / ${max} 页`:`${Math.round(draft)}% · 页码计算中`}</span></div>}
+-   <Slider.Root aria-label="阅读位置" ariaValueText={value=>ready?`第 ${Math.round(value)} / ${max} 页`:`${Math.round(value)}%`} value={[value]} min={ready?1:0} max={max} step={1} readOnly={!rendition||busy} onValueChange={values=>{session.current??={ready:availableReady,max:availableMax,map:rendition?.bookPageMap};setDraft(Array.isArray(values)?values[0]:values);wake();}} onValueCommit={values=>{void jump(Array.isArray(values)?values[0]:values);}}>
++   <Slider.Root aria-label="阅读位置" ariaValueText={valueText} value={[value]} min={ready?1:0} max={max} step={1} readOnly={!rendition||busy} onValueChange={stageValue} onValueCommit={values=>{void jump(Array.isArray(values)?values[0]:values);}}>
+     <Slider.Track><Slider.Range/><Slider.Thumb index={0}/></Slider.Track></Slider.Root>
+   </div>
+   <div className={css.footerMeta}>
+diff --git a/src/reader-ui/reader/ReadingFooter.test.tsx b/src/reader-ui/reader/ReadingFooter.test.tsx
+--- a/src/reader-ui/reader/ReadingFooter.test.tsx
++++ b/src/reader-ui/reader/ReadingFooter.test.tsx
+@@ -93,3 +93,23 @@
+   expect(host.contains(indicator)).toBe(false);
+  } finally {await act(async()=>root.unmount());}
+ });
++
++it('uses the double-page edge scrollbar to preview while dragging and jump once on release',async()=>{
++ const host=document.createElement('div'),root=createRoot(host),f=fixture();
++ try {
++  await act(async()=>root.render(<ReadingFooter {...f.props} readerMode="double"/>));
++  const edge=host.querySelector<HTMLInputElement>('input[type="range"]')!;
++  const setValue=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')!.set!;
++  expect(edge.getAttribute('aria-orientation')).toBe('vertical');
++  expect(edge.valueAsNumber).toBe(2);
++  await act(async()=>{
++   setValue.call(edge,'7');
++   edge.dispatchEvent(new Event('input',{bubbles:true}));
++  });
++  expect(host.querySelector('[role="status"]')?.textContent).toContain('第 7 / 10 页');
++  expect(f.rendition.goToBookPage).not.toHaveBeenCalled();
++  await act(async()=>edge.dispatchEvent(new Event('change',{bubbles:true})));
++  expect(f.rendition.goToBookPage).toHaveBeenCalledTimes(1);
++  expect(f.rendition.goToBookPage).toHaveBeenCalledWith(7);
++ } finally {await act(async()=>root.unmount());}
++});

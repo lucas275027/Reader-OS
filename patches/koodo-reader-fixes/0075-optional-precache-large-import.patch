@@ -1,0 +1,161 @@
+From 83c0425e4519089df1ab87a43bdc5438b3d3714f Mon Sep 17 00:00:00 2001
+From: lucas275027 <lucas.yelei@icloud.com>
+Date: Tue, 20 Oct 2026 21:03:38 +0800
+Subject: [PATCH] Make whole-book pre-cache optional after import and skip
+ large files
+
+---
+ src/components/importLocal/component.test.tsx | 43 +++++++++++++++++++
+ src/components/importLocal/component.tsx      | 29 ++++++++-----
+ src/reader-ui/adapters/importStage.ts         |  2 +-
+ src/reader-ui/imports/ImportWorkspace.tsx     |  6 ++-
+ 4 files changed, 67 insertions(+), 13 deletions(-)
+
+diff --git a/src/components/importLocal/component.test.tsx b/src/components/importLocal/component.test.tsx
+index df5398e..4c6d4be 100644
+--- a/src/components/importLocal/component.test.tsx
++++ b/src/components/importLocal/component.test.tsx
+@@ -261,3 +261,46 @@ it('rejects a stuck metadata parser, releases the import queue and never writes
+     expect(DatabaseService.saveRecord).toHaveBeenCalledWith(book, 'books');
+   } finally { (window as any).FileReader = OriginalReader; jest.useRealTimers(); }
+ }, 3000);
++
++describe('optional import pre-cache', () => {
++  let config: any;
++  beforeEach(() => {
++    jest.clearAllMocks();
++    config = jest.spyOn(ConfigService, 'getReaderConfig').mockImplementation((key: string) => key === 'isPrecacheBook' ? 'yes' : '');
++    (calculateFileMD5 as any).mockResolvedValue('hash');
++    (BookUtil.getBookByMd5 as any).mockResolvedValue(null);
++    (BookHelper.generateBook as any).mockResolvedValue(book);
++    (DatabaseService.saveRecord as any).mockResolvedValue(undefined);
++  });
++  it('imports the 32 MB book without starting a full-book pre-cache', async () => {
++    const preCache = jest.fn().mockRejectedValue(Error('large pre-cache must not run'));
++    (BookHelper.getRendition as any).mockReturnValue({preCache});
++    const file = makeFile(true);
++    Object.defineProperty(file, 'size', {value: 33403760});
++    try {
++      await makeImporter().getMd5WithBrowser(file);
++      expect(preCache).not.toHaveBeenCalled();
++      expect(DatabaseService.saveRecord).toHaveBeenCalledWith(book, 'books');
++    } finally { config.mockRestore(); }
++  });
++  it('persists the book first and keeps it imported when optional cache generation fails', async () => {
++    const preCache = jest.fn(async () => {
++      expect(DatabaseService.saveRecord).toHaveBeenCalledWith(book, 'books');
++      throw Error('cache failed');
++    });
++    (BookHelper.getRendition as any).mockReturnValue({preCache});
++    try {
++      await makeImporter().getMd5WithBrowser(makeFile(true));
++      expect(preCache).toHaveBeenCalledTimes(1);
++      expect(BookUtil.addBook).toHaveBeenCalledTimes(1);
++    } finally { config.mockRestore(); }
++  });
++  it('does not persist an error sentinel as a cache file', async () => {
++    (BookHelper.getRendition as any).mockReturnValue({preCache: async () => 'err'});
++    try {
++      await makeImporter().getMd5WithBrowser(makeFile(true));
++      expect(BookUtil.addBook).toHaveBeenCalledTimes(1);
++      expect(BookUtil.addBook).toHaveBeenCalledWith(book.key, 'epub', expect.any(ArrayBuffer));
++    } finally { config.mockRestore(); }
++  });
++});
+diff --git a/src/components/importLocal/component.tsx b/src/components/importLocal/component.tsx
+index aff50b7..1db8743 100644
+--- a/src/components/importLocal/component.tsx
++++ b/src/components/importLocal/component.tsx
+@@ -301,8 +301,9 @@ export class ImportLocal extends React.Component<ImportLocalProps, ImportLocalSt
+           reader.onabort = () => reject(new Error("Book read aborted"));
+           reader.onload = async (event) => {
+             const file_content = (event.target as any).result;
++            let rendition: any;
+             try {
+-              let rendition = BookHelper.getRendition(
++              rendition = BookHelper.getRendition(
+                 file_content,
+                 {
+                   format: extension.toUpperCase(),
+@@ -338,15 +339,6 @@ export class ImportLocal extends React.Component<ImportLocalProps, ImportLocalSt
+                 rendition
+               ));
+ 
+-              if (
+-                ConfigService.getReaderConfig("isPrecacheBook") === "yes" &&
+-                extension !== "pdf"
+-              ) {
+-                let cache = await runImportStage<any>(file, "生成阅读缓存", () => rendition.preCache(file_content));
+-                if (cache !== "err" || cache) {
+-                  await BookUtil.addBook("cache-" + result.key, "zip", cache);
+-                }
+-              }
+             } catch (error) {
+               if (file.readerCenterImportSource === "vault-sync" || file.readerCenterImportSource === "ui-task")
+                 return reject(error);
+@@ -381,6 +373,23 @@ export class ImportLocal extends React.Component<ImportLocalProps, ImportLocalSt
+             } catch (error) {
+               return reject(error);
+             }
++            if (ConfigService.getReaderConfig("isPrecacheBook") === "yes" && extension !== "pdf") {
++              // Whole-book caching expands every chapter; keep large imports on the normal on-demand reader path.
++              if (file.size > 16 * 1024 * 1024) {
++                file.readerCenterImportProgress?.("大文件已跳过全书预缓存，可直接打开阅读。", true);
++              } else {
++                try {
++                  const cache = await runImportStage<ArrayBuffer | string>(file, "生成阅读缓存", () => rendition.preCache(file_content));
++                  if (cache instanceof ArrayBuffer && cache.byteLength > 0) {
++                    await BookUtil.addBook("cache-" + result.key, "zip", cache);
++                  } else {
++                    file.readerCenterImportProgress?.("预缓存未生成，图书已导入，可直接打开阅读。", true);
++                  }
++                } catch {
++                  file.readerCenterImportProgress?.("预缓存未完成，图书已导入，可直接打开阅读。", true);
++                }
++              }
++            }
+             return resolve();
+           };
+           reader.readAsArrayBuffer(file);
+diff --git a/src/reader-ui/adapters/importStage.ts b/src/reader-ui/adapters/importStage.ts
+index fed9ff3..5084274 100644
+--- a/src/reader-ui/adapters/importStage.ts
++++ b/src/reader-ui/adapters/importStage.ts
+@@ -1,4 +1,4 @@
+-export type ImportProgress = (stage: string) => void;
++export type ImportProgress = (stage: string, notice?: boolean) => void;
+ 
+ // Only wrap pre-write work: a late parser result must never start persisting a book.
+ export async function runImportStage<T>(file: File & {readerCenterImportProgress?: ImportProgress}, stage: string, work: () => Promise<T>): Promise<T> {
+diff --git a/src/reader-ui/imports/ImportWorkspace.tsx b/src/reader-ui/imports/ImportWorkspace.tsx
+index b714042..ecfcfdb 100644
+--- a/src/reader-ui/imports/ImportWorkspace.tsx
++++ b/src/reader-ui/imports/ImportWorkspace.tsx
+@@ -45,6 +45,7 @@ function ImportTaskPanel(p: Services & {
+     setStatus('');
+     try {
+       let count = 0;
++      const notices: string[] = [];
+       if (p.mode === 'url') {
+         const controller = new AbortController();
+         abort.current = controller;
+@@ -54,13 +55,14 @@ function ImportTaskPanel(p: Services & {
+         });
+         count = 1;
+       } else {
+-        const completed = await importFileBatch(files, file => p.onFile(file, stage => {
++        const completed = await importFileBatch(files, file => p.onFile(file, (stage, notice) => {
++          if (notice && !notices.includes(stage)) notices.push(stage);
+           if (active.current) setStatus(`${file.name} · ${stage}`);
+         }));
+         count = completed.length;
+         if (active.current) setFiles([]);
+       }
+-      if (active.current) setStatus(p.mode === 'url' ? '链接内容已处理。' : `已处理 ${count} 本图书。已有图书会保留原记录。`);
++      if (active.current) setStatus(p.mode === 'url' ? '链接内容已处理。' : `已处理 ${count} 本图书。已有图书会保留原记录。${notices.join(" ")}`);
+       try {
+         await p.onAfterImport();
+       } catch (reason) {
+-- 
+2.50.1 (Apple Git-155)
+

@@ -1,0 +1,82 @@
+import BookModel from "../../models/Book";
+import NoteModel from "../../models/Note";
+import { RouteComponentProps } from "react-router";
+import type {
+  ReaderKnowledgeLayout,
+  ReaderKnowledgeSubview,
+} from "../../components/readerKnowledgeCenter/types";
+import type { KnowledgeCardSummary } from "../../components/readerKnowledgeCenter/CreateCardPanel";
+export interface ManagerProps extends RouteComponentProps<any> {
+  books: BookModel[];
+  notes: NoteModel[];
+  highlights: NoteModel[];
+  mode: string;
+  shelfTitle: string;
+  isOpenEditDialog: boolean;
+  isOpenDeleteDialog: boolean;
+  isDetailDialog: boolean;
+  isOpenAddDialog: boolean;
+  isOpenImportDialog: boolean;
+  isSortDisplay: boolean;
+  isSettingOpen: boolean;
+  isShowPopupNote: boolean;
+  isAboutOpen: boolean;
+  isShowLoading: boolean;
+  isShowNew: boolean;
+  isShowSupport: boolean;
+  isAuthed: boolean;
+  isOpenSortShelfDialog: boolean;
+  isOpenLocalFileDialog: boolean;
+  isOpenOPDSDialog: boolean;
+  importBookFunc: (file: any) => Promise<void>;
+  handleFetchBooks: () => void;
+  handleFetchPlugins: () => void;
+  handleFetchNotes: () => void;
+  handleFetchBookmarks: () => void;
+  handleFetchBookSortCode: () => void;
+  handleFetchNoteSortCode: () => void;
+  handleFetchViewMode: () => void;
+  handleEditDialog: (isOpenEditDialog: boolean) => void;
+  handleDeleteDialog: (isOpenDeleteDialog: boolean) => void;
+  handleAddDialog: (isOpenAddDialog: boolean) => void;
+  handleDetailDialog: (isDetailDialog: boolean) => void;
+  handleLoadingDialog: (isShowLoading: boolean) => void;
+  handleNewDialog: (isShowNew: boolean) => void;
+  handleShowSupport: (isShowSupport: boolean) => void;
+  handleLocalFileDialog: (isOpenLocalFileDialog: boolean) => void;
+  handleImportDialog: (isOpenImportDialog: boolean) => void;
+  handleOPDSDialog: (isOpen: boolean) => void;
+  handleReadingState: (isReading: boolean) => void;
+  handleSetting: (isSettingOpen: boolean) => void;
+  handleShelf: (shelfTitle: string) => void;
+  handleMode: (mode: string) => void;
+  handleShowPopupNote: (isShowPopupNote: boolean) => void;
+  handleSortShelfDialog: (isOpenSortShelfDialog: boolean) => void;
+  cloudSyncFunc: () => Promise<void>;
+  t: (title: string) => string;
+}
+
+export interface ManagerState {
+  totalBooks: number;
+  favoriteBooks: number;
+  isAuthed: boolean;
+  isError: boolean;
+  isCopied: boolean;
+  isUpdated: boolean;
+  isDrag: boolean;
+  token: string;
+  isShelfSurfaceOpen: boolean;
+  isMoreOpen: boolean;
+  isInternalBookDrag: boolean;
+  knowledgeSubview: ReaderKnowledgeSubview;
+  knowledgeSearch: string;
+  knowledgeLayout: ReaderKnowledgeLayout;
+  knowledgeCards: KnowledgeCardSummary[];
+  knowledgeCardsLoading: boolean;
+  knowledgeCardsError: string;
+  selectedKnowledgeCardId: string;
+  knowledgeTypeFilter: string;
+  knowledgeSourceFilter: string;
+  knowledgeTagFilter: string;
+  knowledgeLinkFilter: string;
+}

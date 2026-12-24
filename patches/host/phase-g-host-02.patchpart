@@ -1,0 +1,85 @@
++      .setDesc("填写 OpenAI 兼容服务的 API 根地址，例如 https://api.openai.com/v1。")
++      .addText((text) =>
++        text
++          .setPlaceholder("https://api.openai.com/v1")
++          .setValue(aiReader.endpoint)
++          .onChange((value) =>
++            this.host.updateAiReaderSettings({ endpoint: value.trim() }),
++          ),
++      );
++    new Setting(containerEl)
++      .setName("模型")
++      .setDesc("填写阅读助手使用的模型 ID。与 AI 标签推荐配置相互独立。")
++      .addText((text) =>
++        text
++          .setPlaceholder("gpt-4.1-mini")
++          .setValue(aiReader.model)
++          .onChange((value) =>
++            this.host.updateAiReaderSettings({ model: value.trim() }),
++          ),
++      );
++    new Setting(containerEl)
++      .setName("API Key")
++      .setDesc("本地无鉴权服务可以留空；密钥不会发送到阅读器 iframe。")
++      .addText((text) => {
++        text.inputEl.type = "password";
++        text
++          .setPlaceholder("API Key")
++          .setValue(this.host.getAiReaderApiKey() ?? "")
++          .onChange((value) => this.host.setAiReaderApiKey(value));
++      });
++    new Setting(containerEl)
++      .setName("测试连接")
++      .setDesc("用当前配置发送一条极短的测试请求。")
++      .addButton((button) =>
++        button.setButtonText("测试").onClick(async () => {
++          button.setDisabled(true);
++          try {
++            await this.host.testAiReaderConnection();
++            new Notice("AI问书连接成功");
++          } catch (error) {
++            new Notice(
++              error instanceof Error ? error.message : "AI问书连接失败",
++              8_000,
++            );
++          } finally {
++            button.setDisabled(false);
++          }
++        }),
++      );
++
+     new Setting(containerEl).setName("AI 标签推荐").setHeading();
+     containerEl.createEl("p", {
+       text: "用于摘录弹窗中的 AI 推荐标签。支持 OpenAI 兼容接口；API Key 仅保存在 Obsidian 密钥库。",
+diff --git a/src/views/ReaderCenterView.ts b/src/views/ReaderCenterView.ts
+index dffc49b..d3dbe17 100644
+--- a/src/views/ReaderCenterView.ts
++++ b/src/views/ReaderCenterView.ts
+@@ -10,6 +10,7 @@ import { isReaderActivelyUsed, ReaderViewHost } from "./ReaderViewHost";
+ import type { TtsProvider } from "../tts/TtsProvider";
+ import type { ReaderPlaybackCoordinator } from "../playback/ReaderPlaybackCoordinator";
+ import type {
++  ReaderCenterAiReadingQuery,
+   ReaderCenterAiTagRequest,
+   ReaderCenterAiTagResult,
+ } from "../runtime/ReaderCenterProtocol";
+@@ -45,6 +46,15 @@ export class ReaderCenterView extends ItemView {
+     ) => Promise<ReaderCenterAiTagResult> = async () => {
+       throw new Error("AI 标签推荐未配置");
+     },
++    private readonly aiReaderAssistant: (
++      request: ReaderCenterAiReadingQuery,
++    ) => Promise<string> = async () => {
++      throw new Error("AI问书未配置");
++    },
++    private readonly getAiReaderStatus: () => { configured: boolean } = () => ({
++      configured: false,
++    }),
++    private readonly openAiSettings: () => void = () => undefined,
+   ) {
+     super(leaf);
+     this.bookSync = new VaultInventorySync(
+@@ -95,6 +105,9 @@ export class ReaderCenterView extends ItemView {
+         await this.bookStore.saveBooks(files);
+       },
+       onAiTagSuggest: this.aiTagSuggester,

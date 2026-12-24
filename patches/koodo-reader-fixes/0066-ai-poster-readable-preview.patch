@@ -1,0 +1,45 @@
+From bb9067f983406b61782d18964b25be0edb718b61 Mon Sep 17 00:00:00 2001
+From: lucas275027 <lucas.yelei@icloud.com>
+Date: Sun, 18 Oct 2026 19:22:53 +0800
+Subject: [PATCH] feat(reader-ui): allow readable zoom for long AI posters
+
+---
+ src/reader-ui/reader/AiSharePanel.module.css | 4 ++++
+ src/reader-ui/reader/AiSharePanel.tsx        | 4 +++-
+ 2 files changed, 7 insertions(+), 1 deletion(-)
+ create mode 100644 src/reader-ui/reader/AiSharePanel.module.css
+
+diff --git a/src/reader-ui/reader/AiSharePanel.module.css b/src/reader-ui/reader/AiSharePanel.module.css
+new file mode 100644
+index 0000000..6fe473d
+--- /dev/null
++++ b/src/reader-ui/reader/AiSharePanel.module.css
+@@ -0,0 +1,4 @@
++.zoomed.zoomed{display:block;max-block-size:min(54vh,560px);overflow:auto;}
++.zoomed.zoomed img{inline-size:100%;max-inline-size:100%;block-size:auto;max-block-size:none;}
++.previewTools{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;}
++.previewTools p{margin:0;font-size:13px;color:var(--ui-secondary);}
+diff --git a/src/reader-ui/reader/AiSharePanel.tsx b/src/reader-ui/reader/AiSharePanel.tsx
+index c0474de..502a520 100644
+--- a/src/reader-ui/reader/AiSharePanel.tsx
++++ b/src/reader-ui/reader/AiSharePanel.tsx
+@@ -4,7 +4,9 @@ import {Dialog} from '../overlays/Dialog';
+ import {Button,Message} from '../primitives/Controls';
+ import {ReaderCenterAiPosterContent,renderReaderCenterAiPosterCanvas} from '../../utils/reader/readerCenterAiPoster';
+ import css from '../knowledge/KnowledgeSharePanel.module.css';
++import styles from './AiSharePanel.module.css';
+ export function AiSharePanel({poster,onClose}:{poster:ReaderCenterAiPosterContent;onClose:()=>void}) {
++ const [zoom,setZoom]=React.useState(false);
+  const [preview,setPreview]=React.useState(''),[error,setError]=React.useState(''),[status,setStatus]=React.useState(''),[busy,setBusy]=React.useState(false);
+  const cached=React.useRef<HTMLCanvasElement|null>(null);
+  const generation=React.useRef(0),pending=React.useRef(false);
+@@ -20,5 +22,5 @@ export function AiSharePanel({poster,onClose}:{poster:ReaderCenterAiPosterConten
+   }catch(reason){if(token===generation.current)setError(reason instanceof Error?reason.message:'操作失败，请重试');}
+   finally{if(token===generation.current){pending.current=false;setBusy(false);}}
+  };
+- return <Dialog open label="AI 阅读洞察预览" onClose={()=>{if(!busy)onClose();}} footer={<div className={css.actions}><Button disabled={busy||!preview} onClick={()=>void run(true)}>复制图片</Button><Button disabled={busy||!preview} variant="solid" tone="accent" onClick={()=>void run(false)}>{busy?'处理中…':'导出 PNG'}</Button></div>}><div className={css.content}><p>预览完整海报，再选择导出方式。</p><div className={css.preview}>{preview&&<img src={preview} alt="AI 阅读洞察海报预览"/>}</div>{error&&<Message error>{error}</Message>}{status&&<Message>{status}</Message>}</div></Dialog>;
++ return <Dialog open label="AI 阅读洞察预览" onClose={()=>{if(!busy)onClose();}} footer={<div className={css.actions}><Button disabled={busy||!preview} onClick={()=>void run(true)}>复制图片</Button><Button disabled={busy||!preview} variant="solid" tone="accent" onClick={()=>void run(false)}>{busy?'处理中…':'导出 PNG'}</Button></div>}><div className={css.content}><div className={styles.previewTools}><p>预览海报，长内容可放大后滚动查看。</p><Button size="sm" variant="ghost" tone="neutral" aria-pressed={zoom} onClick={()=>setZoom(old=>!old)}>{zoom?'查看全图':'放大阅读'}</Button></div><div className={`${css.preview}${zoom?' '+styles.zoomed:''}`}>{preview&&<img src={preview} alt="AI 阅读洞察海报预览"/>}</div>{error&&<Message error>{error}</Message>}{status&&<Message>{status}</Message>}</div></Dialog>;
+ }
+-- 
+2.50.1 (Apple Git-155)
+

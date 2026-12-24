@@ -1,0 +1,2442 @@
+From 823ee88efa850fa188de9c9a13ce9f1e59a84072 Mon Sep 17 00:00:00 2001
+From: lucas275027 <lucas.yelei@icloud.com>
+Date: Sat, 17 Oct 2026 00:01:13 +0800
+Subject: [PATCH] Replace reader navigation with independent contents marks and
+ search
+
+---
+ .../lists/contentList/component.test.tsx      | 106 ++--
+ .../lists/contentList/component.tsx           | 442 +-------------
+ src/containers/lists/navList/component.tsx    | 414 +------------
+ src/containers/lists/navList/index.tsx        |   7 +-
+ src/containers/lists/navList/interface.tsx    |   3 +-
+ .../panels/navigationPanel/component.tsx      | 565 +-----------------
+ .../panels/navigationPanel/index.tsx          |   3 +-
+ .../panels/navigationPanel/interface.tsx      |   4 +
+ src/pages/reader/component.test.tsx           |  26 +-
+ src/pages/reader/component.tsx                |  38 +-
+ src/pages/reader/interface.tsx                |   2 +
+ .../adapters/contentsCommands.test.ts         |  30 +
+ src/reader-ui/adapters/contentsCommands.ts    |  42 ++
+ .../adapters/navigationCommands.test.ts       |  22 +
+ src/reader-ui/adapters/navigationCommands.ts  |  27 +
+ src/reader-ui/adapters/searchResults.ts       |  61 ++
+ src/reader-ui/primitives/Controls.tsx         |   2 +-
+ src/reader-ui/primitives/Select.test.tsx      |  17 +
+ src/reader-ui/reader/BookmarksPanel.test.tsx  |  24 +
+ src/reader-ui/reader/BookmarksPanel.tsx       |  48 ++
+ src/reader-ui/reader/ContentsPanel.module.css |   4 +
+ src/reader-ui/reader/ContentsPanel.tsx        |  20 +
+ src/reader-ui/reader/ContentsWorkspace.tsx    |  30 +
+ .../reader/NavigationSearch.test.tsx          |  29 +
+ src/reader-ui/reader/NavigationSearch.tsx     |  24 +
+ .../reader/NavigationWorkspace.module.css     |   9 +
+ src/reader-ui/reader/NavigationWorkspace.tsx  |  33 +
+ .../reader/NumericPreference.test.tsx         |   5 +-
+ src/reader-ui/reader/NumericPreference.tsx    |   4 +-
+ src/utils/reader/mouseEvent.ts                |  24 +-
+ 30 files changed, 540 insertions(+), 1525 deletions(-)
+ create mode 100644 src/reader-ui/adapters/contentsCommands.test.ts
+ create mode 100644 src/reader-ui/adapters/contentsCommands.ts
+ create mode 100644 src/reader-ui/adapters/navigationCommands.test.ts
+ create mode 100644 src/reader-ui/adapters/navigationCommands.ts
+ create mode 100644 src/reader-ui/adapters/searchResults.ts
+ create mode 100644 src/reader-ui/primitives/Select.test.tsx
+ create mode 100644 src/reader-ui/reader/BookmarksPanel.test.tsx
+ create mode 100644 src/reader-ui/reader/BookmarksPanel.tsx
+ create mode 100644 src/reader-ui/reader/ContentsPanel.module.css
+ create mode 100644 src/reader-ui/reader/ContentsPanel.tsx
+ create mode 100644 src/reader-ui/reader/ContentsWorkspace.tsx
+ create mode 100644 src/reader-ui/reader/NavigationSearch.test.tsx
+ create mode 100644 src/reader-ui/reader/NavigationSearch.tsx
+ create mode 100644 src/reader-ui/reader/NavigationWorkspace.module.css
+ create mode 100644 src/reader-ui/reader/NavigationWorkspace.tsx
+
+diff --git a/src/containers/lists/contentList/component.test.tsx b/src/containers/lists/contentList/component.test.tsx
+index 22caf2b..e0feedb 100644
+--- a/src/containers/lists/contentList/component.test.tsx
++++ b/src/containers/lists/contentList/component.test.tsx
+@@ -1,67 +1,43 @@
+-import React from "react";
+-import { renderToStaticMarkup } from "react-dom/server";
+-import ContentList from "./component";
+-
+-declare const jest: any;
+-declare const describe: any;
+-declare const it: any;
+-declare const expect: any;
+-
+-jest.mock("../../../assets/lib/kookit-extra-browser.min", () => {
+-  const { jest: jestGlobals } = require("@jest/globals");
+-  return {
+-    ConfigService: {
+-      getReaderConfig: jestGlobals.fn(() => ""),
+-      setReaderConfig: jestGlobals.fn(),
+-      getObjectConfig: jestGlobals.fn(() => ({})),
+-    },
+-  };
++import React,{act} from 'react';
++import {createRoot} from 'react-dom/client';
++import {Simulate} from 'react-dom/test-utils';
++import ContentList from './component';
++import {ConfigService} from '../../../assets/lib/kookit-extra-browser.min';
++declare const it:any,expect:any,jest:any;
++(globalThis as any).IS_REACT_ACT_ENVIRONMENT=true;
++jest.mock('../../../assets/lib/kookit-extra-browser.min',()=>({ConfigService:{getReaderConfig:()=>'',setReaderConfig:require('@jest/globals').jest.fn()}}));
++jest.mock('../../../reader-ui/primitives/Controls',()=>({Button:({children,size,...props}:any)=><button {...props}>{children}</button>,Input:(props:any)=><input {...props}/>,Message:({children,error}:any)=><p role={error?'alert':'status'}>{children}</p>}));
++jest.mock('@flowstack-ui/brick',()=>{
++ const React=require('react'),Ctx=React.createContext({} as any);
++ const Pass=({children}:any)=><div>{children}</div>;
++ return {Tree:{Root:({children,onValueChange,expandedValue,...props}:any)=><Ctx.Provider value={{onValueChange,expandedValue}}><div role="tree" aria-label={props['aria-label']}>{children}</div></Ctx.Provider>,Item:({children,value,...props}:any)=>{const ctx=React.useContext(Ctx);return <div role="treeitem" aria-current={props['aria-current']} data-id={value}><button onClick={()=>ctx.onValueChange(value)}>{props.label}</button>{children}</div>;},ItemContent:()=>null,Indicator:()=>null,ItemText:Pass,Group:Pass}};
+ });
+-jest.mock("../../../utils/common", () => ({
+-  scrollContents: require("@jest/globals").jest.fn(),
+-}));
+-jest.mock("react-i18next", () => ({
+-  Trans: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+-}));
+-jest.mock("../../../i18n", () => ({
+-  __esModule: true,
+-  default: { t: (value: string) => value },
+-}));
+-
+-describe("Reader Center contents list", () => {
+-  it("marks the current chapter and exposes nested chapter levels", () => {
+-    const list = new (ContentList as any)({
+-      currentBook: { key: "book-1" },
+-      currentChapter: "第二章",
+-      currentChapterIndex: 2,
+-      htmlBook: {
+-        flattenChapters: [{ label: "第二章", index: 2 }],
+-      },
+-      handleJumpPosition: jest.fn(),
+-      handleCurrentChapter: jest.fn(),
+-      handleCurrentChapterIndex: jest.fn(),
+-    });
+-    list.state = {
+-      ...list.state,
+-      chapters: [
+-        {
+-          label: "PART ONE",
+-          href: "part-one",
+-          index: 1,
+-          subitems: [
+-            { label: "第二章", href: "chapter-2", index: 2, subitems: [] },
+-          ],
+-        },
+-      ],
+-      expandedItems: new Set(["0"]),
+-    };
+-
+-    const dom = document.createElement("div");
+-    dom.innerHTML = renderToStaticMarkup(list.render());
+-
+-    expect(dom.querySelector('[data-level="2"]')).not.toBeNull();
+-    const current = dom.querySelector('[aria-current="location"]');
+-    expect(current?.textContent).toContain("第二章");
+-    expect(current?.classList.contains("is-current")).toBe(true);
+-  });
++it('keeps hierarchy and current location, searches duplicate titles and retains errors for retry',async()=>{
++ const el=document.createElement('div');document.body.append(el);const root=createRoot(el),callbacks:any={base:{rendered:[], 'page-changed':[]}};
++ const rendition={getPosition:()=>({chapterHref:'two',chapterDocIndex:2}),callbacks,on:(name:string,fn:any)=>callbacks.base[name].push(fn),goToChapter:jest.fn().mockRejectedValueOnce(new Error('章节加载失败')).mockResolvedValue(undefined)};
++ const props:any={currentBook:{key:'a'},htmlBook:{key:'a',rendition,chapters:[{label:'PART ONE',href:'part',index:1,subitems:[{label:'第二章',href:'two',index:2}]}]},handleJumpPosition:jest.fn(),handleCurrentChapter:jest.fn(),handleCurrentChapterIndex:jest.fn()};
++ await act(async()=>root.render(<ContentList {...props}/>));
++ expect(el.querySelector('[role="tree"]')?.getAttribute('aria-label')).toBe('章节目录');
++ expect(el.querySelector('[aria-current="location"]')?.textContent).toContain('第二章');
++ expect(el.querySelector('[role="treeitem"] [role="treeitem"]')).not.toBeNull();
++ const search=el.querySelector('input')!;
++ await act(async()=>Simulate.change(search,{target:{value:'第二'}} as any));
++ expect(el.querySelectorAll('[role="treeitem"]').length).toBe(1);
++ await act(async()=>Simulate.click(el.querySelector('[role="treeitem"] button')!));
++ expect(el.querySelector('[role="alert"]')?.textContent).toBe('章节加载失败');expect(props.handleCurrentChapter).not.toHaveBeenCalled();
++ await act(async()=>Simulate.click(el.querySelector('[role="treeitem"] button')!));
++ expect(rendition.goToChapter).toHaveBeenLastCalledWith(2,'two','第二章');expect(props.handleCurrentChapter).toHaveBeenCalledWith('第二章');
++ expect(el.querySelector('[role="alert"]')).toBeNull();
++ await act(async()=>root.unmount());expect(callbacks.base.rendered.length).toBe(0);expect(callbacks.base['page-changed'].length).toBe(0);el.remove();
++});
++it('preserves other subscribers through unmount and reopen, and persists expansion preference',async()=>{
++ const el=document.createElement('div');document.body.append(el);let root=createRoot(el);const other=()=>{};
++ const callbacks:any={base:{rendered:[other],'page-changed':[other]}},rendition={callbacks,on:(name:string,fn:any)=>callbacks.base[name].push(fn),getPosition:()=>({})};
++ const props:any={currentBook:{key:'a'},htmlBook:{key:'a',rendition,chapters:[{label:'部分',href:'part',index:0,subitems:[{label:'章节',href:'one',index:1}]}]}};
++ await act(async()=>root.render(<ContentList {...props}/>));
++ await act(async()=>Simulate.click(Array.from(el.querySelectorAll('button')).find(b=>b.textContent==='展开全部')!));
++ expect(ConfigService.setReaderConfig).toHaveBeenCalledWith('isExpandContent','yes');
++ await act(async()=>root.unmount());expect(callbacks.base.rendered).toEqual([other]);
++ root=createRoot(el);await act(async()=>root.render(<ContentList {...props}/>));expect(callbacks.base.rendered.length).toBe(2);
++ await act(async()=>root.unmount());expect(callbacks.base.rendered).toEqual([other]);el.remove();
+ });
+diff --git a/src/containers/lists/contentList/component.tsx b/src/containers/lists/contentList/component.tsx
+index fac3905..2ec384d 100644
+--- a/src/containers/lists/contentList/component.tsx
++++ b/src/containers/lists/contentList/component.tsx
+@@ -1,441 +1 @@
+-import React from "react";
+-import "./contentList.css";
+-import { ContentListProps, ContentListState } from "./interface";
+-import { ConfigService } from "../../../assets/lib/kookit-extra-browser.min";
+-import { scrollContents } from "../../../utils/common";
+-import { Trans } from "react-i18next";
+-import i18n from "../../../i18n";
+-import _ from "underscore";
+-
+-interface FlatChapterItem {
+-  item: any;
+-  level: number;
+-  path: string;
+-}
+-
+-class ContentList extends React.Component<ContentListProps, ContentListState> {
+-  private searchInputRef: React.RefObject<HTMLInputElement>;
+-
+-  constructor(props: ContentListProps) {
+-    super(props);
+-    this.state = {
+-      chapters: [],
+-      isCollapsed: true,
+-      currentIndex: -1,
+-      currentChapterIndex: 0,
+-      expandedItems: new Set<string>(), // 存储展开的项目路径
+-      isExpandContent:
+-        ConfigService.getReaderConfig("isExpandContent") === "yes",
+-      isSearchOpen: false,
+-      searchKeyword: "",
+-      isComposing: false,
+-    };
+-    this.handleJump = this.handleJump.bind(this);
+-    this.searchInputRef = React.createRef<HTMLInputElement>();
+-  }
+-
+-  // 查找包含当前章节的路径并自动展开
+-  findAndExpandCurrentChapter = (
+-    chapters: any[],
+-    bookLocation: any,
+-    parentPath: string = ""
+-  ): Set<string> => {
+-    const expandedPaths = new Set<string>();
+-
+-    const findInChapters = (items: any[], currentParentPath: string) => {
+-      items.forEach((item, index) => {
+-        const currentPath = currentParentPath
+-          ? `${currentParentPath}-${index}`
+-          : `${index}`;
+-
+-        // 检查当前项是否匹配当前章节
+-        const isCurrentChapter =
+-          item.href === bookLocation.chapterHref ||
+-          (bookLocation.chapterHref &&
+-            bookLocation.chapterHref.includes(item.href.split("#")[0]));
+-
+-        if (isCurrentChapter) {
+-          // 如果找到当前章节，展开其所有父路径
+-          const pathParts = currentPath.split("-");
+-          for (let i = 0; i < pathParts.length - 1; i++) {
+-            const parentPath = pathParts.slice(0, i + 1).join("-");
+-            expandedPaths.add(parentPath);
+-          }
+-        }
+-
+-        // 检查子项中是否包含当前章节
+-        if (item.subitems && item.subitems.length > 0) {
+-          const hasCurrentChapterInSubitems = item.subitems.some(
+-            (subitem: any) =>
+-              this.checkIfContainsCurrentChapter(subitem, bookLocation)
+-          );
+-
+-          if (hasCurrentChapterInSubitems) {
+-            expandedPaths.add(currentPath);
+-          }
+-
+-          findInChapters(item.subitems, currentPath);
+-        }
+-      });
+-    };
+-
+-    findInChapters(chapters, parentPath);
+-    return expandedPaths;
+-  };
+-
+-  // 递归检查是否包含当前章节
+-  checkIfContainsCurrentChapter = (item: any, bookLocation: any): boolean => {
+-    const isCurrentChapter =
+-      item.href === bookLocation.chapterHref ||
+-      (bookLocation.chapterHref &&
+-        bookLocation.chapterHref.includes(item.href.split("#")[0]));
+-
+-    if (isCurrentChapter) return true;
+-
+-    if (item.subitems && item.subitems.length > 0) {
+-      return item.subitems.some((subitem: any) =>
+-        this.checkIfContainsCurrentChapter(subitem, bookLocation)
+-      );
+-    }
+-
+-    return false;
+-  };
+-
+-  flattenChaptersWithLevel = (
+-    items: any[],
+-    level: number = 1,
+-    parentPath: string = ""
+-  ): FlatChapterItem[] => {
+-    const result: FlatChapterItem[] = [];
+-    items.forEach((item, index) => {
+-      const currentPath = parentPath ? `${parentPath}-${index}` : `${index}`;
+-      result.push({ item, level, path: currentPath });
+-      if (item.subitems && item.subitems.length > 0) {
+-        result.push(
+-          ...this.flattenChaptersWithLevel(
+-            item.subitems,
+-            level + 1,
+-            currentPath
+-          )
+-        );
+-      }
+-    });
+-    return result;
+-  };
+-
+-  getSearchResults = (): FlatChapterItem[] => {
+-    const keyword = this.state.searchKeyword.trim().toLowerCase();
+-    if (!keyword) {
+-      return [];
+-    }
+-    return this.flattenChaptersWithLevel(this.state.chapters).filter(
+-      ({ item }) => item.label.toLowerCase().includes(keyword)
+-    );
+-  };
+-
+-  toggleSearch = () => {
+-    const isSearchOpen = !this.state.isSearchOpen;
+-    this.setState(
+-      {
+-        isSearchOpen,
+-        searchKeyword: isSearchOpen ? this.state.searchKeyword : "",
+-        isComposing: false,
+-      },
+-      () => {
+-        if (isSearchOpen) {
+-          this.searchInputRef.current?.focus();
+-        }
+-      }
+-    );
+-  };
+-
+-  handleSearchChange = (event: React.ChangeEvent<HTMLInputElement>) => {
+-    this.setState({ searchKeyword: event.target.value });
+-  };
+-
+-  handleCompositionStart = () => {
+-    this.setState({ isComposing: true });
+-    ConfigService.setReaderConfig("isTempLocked", "yes");
+-    ConfigService.setReaderConfig("isNavLocked", "yes");
+-  };
+-
+-  handleCompositionEnd = (event: React.CompositionEvent<HTMLInputElement>) => {
+-    this.setState({
+-      isComposing: false,
+-      searchKeyword: event.currentTarget.value,
+-    });
+-    if (ConfigService.getReaderConfig("isTempLocked") === "yes") {
+-      ConfigService.setReaderConfig("isNavLocked", "");
+-      ConfigService.setReaderConfig("isTempLocked", "");
+-    }
+-  };
+-
+-  handleSearchJump = async (item: any) => {
+-    await this.handleJump(item);
+-  };
+-
+-  async handleScrollToChapter(htmlBook: any) {
+-    this.setState(
+-      {
+-        chapters: htmlBook.chapters,
+-      },
+-      () => {
+-        let bookLocation: {
+-          text: string;
+-          chapterTitle: string;
+-          chapterDocIndex: string;
+-          chapterHref: string;
+-        } = ConfigService.getObjectConfig(
+-          this.props.currentBook.key,
+-          "recordLocation",
+-          {}
+-        );
+-
+-        // 自动展开包含当前章节的路径
+-        if (bookLocation.chapterHref) {
+-          const expandedPaths = this.findAndExpandCurrentChapter(
+-            htmlBook.chapters,
+-            bookLocation
+-          );
+-          this.setState({ expandedItems: expandedPaths }, () => {
+-            let chapter =
+-              bookLocation.chapterTitle ||
+-              (htmlBook && htmlBook.flattenChapters[0]
+-                ? ""
+-                : "Unknown chapter");
+-            scrollContents(chapter, bookLocation.chapterHref);
+-          });
+-          return;
+-        }
+-      }
+-    );
+-  }
+-  async handleJump(item: any) {
+-    const prevPosition = ConfigService.getObjectConfig(
+-      this.props.currentBook.key,
+-      "recordLocation",
+-      {}
+-    );
+-    this.props.handleJumpPosition(prevPosition);
+-    await this.props.htmlBook.rendition.goToChapter(
+-      item.index,
+-      item.href,
+-      item.label
+-    );
+-    this.props.handleCurrentChapter(item.label);
+-    this.props.handleCurrentChapterIndex(item.index);
+-    scrollContents(item.label, item.href);
+-  }
+-  componentDidMount() {
+-    if (this.props.htmlBook) {
+-      this.handleScrollToChapter(this.props.htmlBook);
+-    }
+-  }
+-  UNSAFE_componentWillReceiveProps(nextProps: ContentListProps) {
+-    if (nextProps.htmlBook !== this.props.htmlBook && nextProps.htmlBook) {
+-      this.handleScrollToChapter(nextProps.htmlBook);
+-    }
+-    if (
+-      nextProps.currentChapterIndex !== this.props.currentChapterIndex &&
+-      this.props.htmlBook
+-    ) {
+-      let chapter = _.find(nextProps.htmlBook.flattenChapters, {
+-        label: nextProps.currentChapter,
+-        index: nextProps.currentChapterIndex,
+-      });
+-      if (!chapter || !chapter.href) {
+-        return;
+-      }
+-      // scrollContents(chapter.label, chapter.href);
+-      let bookLocation: {
+-        text: string;
+-        chapterTitle: string;
+-        chapterDocIndex: number;
+-        chapterHref: string;
+-      } = {
+-        text: "",
+-        chapterTitle: chapter.label,
+-        chapterDocIndex: chapter.index,
+-        chapterHref: chapter.href,
+-      };
+-      const expandedPaths = this.findAndExpandCurrentChapter(
+-        this.props.htmlBook.chapters,
+-        bookLocation
+-      );
+-      this.setState({ expandedItems: expandedPaths }, () => {
+-        scrollContents(chapter.label, bookLocation.chapterHref);
+-      });
+-    }
+-  }
+-  render() {
+-    const renderContentList = (
+-      items: any,
+-      level: number,
+-      parentPath: string = ""
+-    ) => {
+-      return items.map((item: any, index: number) => {
+-        const currentPath = parentPath ? `${parentPath}-${index}` : `${index}`;
+-        const isExpanded = this.state.expandedItems.has(currentPath);
+-        const hasChildren = item.subitems && item.subitems.length > 0;
+-        const isCurrentChapter =
+-          item.index === this.props.currentChapterIndex &&
+-          item.label === this.props.currentChapter;
+-
+-        return (
+-          <li
+-            key={currentPath}
+-            className={
+-              hasChildren
+-                ? "book-content-list has-children"
+-                : "book-content-list"
+-            }
+-            data-level={level}
+-          >
+-            {hasChildren && !this.state.isExpandContent && (
+-              <button
+-                type="button"
+-                className="content-dropdown"
+-                aria-label={isExpanded ? "收起章节" : "展开章节"}
+-                aria-expanded={isExpanded}
+-                onClick={() => {
+-                  const newExpandedItems = new Set(this.state.expandedItems);
+-                  if (isExpanded) {
+-                    newExpandedItems.delete(currentPath);
+-                  } else {
+-                    newExpandedItems.add(currentPath);
+-                  }
+-                  this.setState({
+-                    expandedItems: newExpandedItems,
+-                  });
+-                }}
+-              >
+-                <span
+-                  className="icon-dropdown"
+-                  style={isExpanded ? {} : { transform: "rotate(-90deg)" }}
+-                ></span>
+-              </button>
+-            )}
+-
+-            <button
+-              type="button"
+-              onClick={() => {
+-                this.handleJump(item);
+-              }}
+-              className={
+-                isCurrentChapter
+-                  ? "book-content-name is-current"
+-                  : "book-content-name"
+-              }
+-              data-href={item.href}
+-              aria-current={isCurrentChapter ? "location" : undefined}
+-            >
+-              {item.label}
+-            </button>
+-            {hasChildren && (isExpanded || this.state.isExpandContent) ? (
+-              <ul className="book-content-children">
+-                {renderContentList(item.subitems, level + 1, currentPath)}
+-              </ul>
+-            ) : null}
+-          </li>
+-        );
+-      });
+-    };
+-    const searchResults = this.getSearchResults();
+-    const isSearching =
+-      this.state.searchKeyword.trim().length > 0 && !this.state.isComposing;
+-
+-    const renderSearchResults = () => {
+-      if (searchResults.length === 0) {
+-        return (
+-          <li className="book-content-list book-content-search-empty">
+-            <Trans>No results found</Trans>
+-          </li>
+-        );
+-      }
+-      return searchResults.map(({ item, level, path }) => (
+-        <li key={path} className="book-content-list" data-level={level}>
+-          <button
+-            type="button"
+-            onClick={() => {
+-              this.handleSearchJump(item);
+-            }}
+-            className="book-content-name"
+-            data-href={item.href}
+-          >
+-            {item.label}
+-          </button>
+-        </li>
+-      ));
+-    };
+-
+-    return (
+-      <div className="book-content-container">
+-        {this.props.htmlBook && (
+-          <div className="book-content-header">
+-            <div>
+-              <Trans>Total chapters</Trans>:
+-              {this.props.htmlBook.flattenChapters.length}
+-            </div>
+-            <div style={{ display: "flex", gap: "0px" }}>
+-              <button
+-                type="button"
+-                onClick={this.toggleSearch}
+-                className="book-content-expand"
+-                aria-pressed={this.state.isSearchOpen}
+-              >
+-                <span
+-                  className="icon-search"
+-                  style={{ paddingRight: "5px" }}
+-                ></span>
+-                <Trans>{this.state.isSearchOpen ? "Cancel" : "Search"}</Trans>
+-              </button>
+-              <button
+-                type="button"
+-                onClick={() => {
+-                  ConfigService.setReaderConfig(
+-                    "isExpandContent",
+-                    this.state.isExpandContent ? "no" : "yes"
+-                  );
+-                  this.setState({
+-                    isExpandContent: !this.state.isExpandContent,
+-                  });
+-                }}
+-                className="book-content-expand"
+-                aria-pressed={this.state.isExpandContent}
+-              >
+-                <span className="icon-collapse"></span>
+-                {this.state.isExpandContent ? (
+-                  <Trans>Collapse</Trans>
+-                ) : (
+-                  <Trans>Expand</Trans>
+-                )}
+-              </button>
+-            </div>
+-          </div>
+-        )}
+-        {this.state.isSearchOpen && (
+-          <div className="book-content-search">
+-            <input
+-              ref={this.searchInputRef}
+-              className="book-content-search-input"
+-              value={this.state.searchKeyword}
+-              onChange={this.handleSearchChange}
+-              onCompositionStart={this.handleCompositionStart}
+-              onCompositionEnd={this.handleCompositionEnd}
+-              placeholder={i18n.t("Search chapters...")}
+-              aria-label={i18n.t("Search chapters...")}
+-            />
+-          </div>
+-        )}
+-        <ul className="book-content">
+-          {isSearching
+-            ? renderSearchResults()
+-            : this.state.chapters &&
+-              renderContentList(this.state.chapters, 1, "")}
+-        </ul>
+-      </div>
+-    );
+-  }
+-}
+-
+-export default ContentList;
++export { ContentsWorkspace as default } from '../../../reader-ui/reader/ContentsWorkspace';
+diff --git a/src/containers/lists/navList/component.tsx b/src/containers/lists/navList/component.tsx
+index fa82281..78c5724 100644
+--- a/src/containers/lists/navList/component.tsx
++++ b/src/containers/lists/navList/component.tsx
+@@ -1,413 +1 @@
+-import React from "react";
+-import "./navList.css";
+-import { Trans } from "react-i18next";
+-import { NavListProps, NavListState } from "./interface";
+-import DeleteIcon from "../../../components/deleteIcon";
+-import toast from "react-hot-toast";
+-import {
+-  ConfigService,
+-  HighlightUtil,
+-} from "../../../assets/lib/kookit-extra-browser.min";
+-import DatabaseService from "../../../utils/storage/databaseService";
+-import ConfigUtil from "../../../utils/file/configUtil";
+-import Book from "../../../models/Book";
+-import Bookmark from "../../../models/Bookmark";
+-import Note from "../../../models/Note";
+-
+-class NavList extends React.Component<NavListProps, NavListState> {
+-  private searchInputRef: React.RefObject<HTMLInputElement>;
+-  highlightUtil: any;
+-
+-  constructor(props: NavListProps) {
+-    super(props);
+-    this.highlightUtil = new HighlightUtil(ConfigService);
+-    this.state = {
+-      deleteIndex: -1,
+-      currentData: [],
+-      isSearchOpen: false,
+-      searchKeyword: "",
+-      searchResults: [],
+-      isComposing: false,
+-    };
+-    this.searchInputRef = React.createRef<HTMLInputElement>();
+-  }
+-  componentDidMount() {
+-    this.props.htmlBook.rendition.on("rendered", () => {
+-      this.handleDisplayBookmark();
+-    });
+-    this.handleCurrentDataUpdate(
+-      this.props.currentTab,
+-      this.props.currentBook,
+-      this.props.bookmarks,
+-      this.props.notes,
+-      this.props.highlights
+-    );
+-  }
+-  UNSAFE_componentWillReceiveProps(
+-    nextProps: Readonly<NavListProps>,
+-    nextContext: any
+-  ): void {
+-    const tabOrBookChanged =
+-      nextProps.currentTab !== this.props.currentTab ||
+-      nextProps.currentBook.key !== this.props.currentBook.key;
+-
+-    if (tabOrBookChanged) {
+-      this.setState({
+-        isSearchOpen: false,
+-        searchKeyword: "",
+-        searchResults: [],
+-        isComposing: false,
+-      });
+-    }
+-
+-    if (
+-      tabOrBookChanged ||
+-      nextProps.bookmarks !== this.props.bookmarks ||
+-      nextProps.notes !== this.props.notes ||
+-      nextProps.highlights !== this.props.highlights
+-    ) {
+-      this.handleCurrentDataUpdate(
+-        nextProps.currentTab,
+-        nextProps.currentBook,
+-        nextProps.bookmarks,
+-        nextProps.notes,
+-        nextProps.highlights
+-      );
+-    }
+-  }
+-
+-  toggleSearch = () => {
+-    const isSearchOpen = !this.state.isSearchOpen;
+-    this.setState(
+-      {
+-        isSearchOpen,
+-        searchKeyword: isSearchOpen ? this.state.searchKeyword : "",
+-        searchResults: isSearchOpen ? this.state.searchResults : [],
+-        isComposing: false,
+-      },
+-      () => {
+-        if (isSearchOpen) {
+-          this.searchInputRef.current?.focus();
+-        }
+-      }
+-    );
+-  };
+-
+-  getSearchPlaceholder = () => {
+-    if (this.props.currentTab === "bookmarks") {
+-      return this.props.t("Search bookmarks...");
+-    }
+-    if (this.props.currentTab === "notes") {
+-      return this.props.t("Search notes...");
+-    }
+-    return this.props.t("Search highlights...");
+-  };
+-
+-  handleSearch = async (keyword: string) => {
+-    const trimmedKeyword = keyword.trim();
+-    if (!trimmedKeyword) {
+-      this.setState({ searchResults: [] });
+-      return;
+-    }
+-    const { currentTab, currentBook } = this.props;
+-    let results: any[] = [];
+-    if (currentTab === "bookmarks") {
+-      results = await ConfigUtil.searchBookmarksByKeyword(
+-        trimmedKeyword,
+-        currentBook.key
+-      );
+-    } else if (currentTab === "notes") {
+-      results = await ConfigUtil.searchNotesByKeyword(
+-        trimmedKeyword,
+-        currentBook.key,
+-        "note"
+-      );
+-    } else {
+-      results = await ConfigUtil.searchNotesByKeyword(
+-        trimmedKeyword,
+-        currentBook.key,
+-        "highlight"
+-      );
+-    }
+-    this.setState({ searchResults: results || [] });
+-  };
+-
+-  handleSearchChange = (event: React.ChangeEvent<HTMLInputElement>) => {
+-    const keyword = event.target.value;
+-    this.setState({ searchKeyword: keyword }, () => {
+-      if (!this.state.isComposing) {
+-        this.handleSearch(keyword);
+-      }
+-    });
+-  };
+-
+-  handleCompositionStart = () => {
+-    this.setState({ isComposing: true });
+-  };
+-
+-  handleCompositionEnd = (event: React.CompositionEvent<HTMLInputElement>) => {
+-    const keyword = event.currentTarget.value;
+-    this.setState({ isComposing: false, searchKeyword: keyword }, () => {
+-      this.handleSearch(keyword);
+-    });
+-  };
+-
+-  async handleJump(cfi: string) {
+-    //bookmark redirect
+-    if (!cfi) {
+-      toast(this.props.t("Wrong bookmark"));
+-      return;
+-    }
+-    let bookLocation;
+-    try {
+-      bookLocation = JSON.parse(cfi) || {};
+-    } catch (error) {
+-      bookLocation = {
+-        cfi: cfi,
+-      };
+-    }
+-    const prevPosition = ConfigService.getObjectConfig(
+-      this.props.currentBook.key,
+-      "recordLocation",
+-      {}
+-    );
+-    this.props.handleJumpPosition(prevPosition);
+-    await this.props.htmlBook.rendition.goToPosition(
+-      JSON.stringify({
+-        text: bookLocation.text,
+-        chapterTitle: bookLocation.chapterTitle,
+-        chapterDocIndex: bookLocation.chapterDocIndex,
+-        chapterHref: bookLocation.chapterHref,
+-        count: bookLocation.hasOwnProperty("cfi")
+-          ? "ignore"
+-          : bookLocation.count,
+-        percentage: bookLocation.percentage,
+-        cfi: bookLocation.cfi,
+-        page: bookLocation.page,
+-      })
+-    );
+-  }
+-  async handleCurrentDataUpdate(
+-    currentTab: string,
+-    currentBook: Book,
+-    bookmarks: Bookmark[],
+-    notes: Note[],
+-    highlights: Note[]
+-  ) {
+-    if (currentTab === "bookmarks") {
+-      this.setState(
+-        {
+-          currentData: bookmarks
+-            .filter((item) => item.bookKey === currentBook.key)
+-            .reverse(),
+-        },
+-        () => {
+-          if (this.state.searchKeyword.trim()) {
+-            this.handleSearch(this.state.searchKeyword);
+-          }
+-        }
+-      );
+-    } else if (currentTab === "notes") {
+-      let noteList = notes.filter((item) => item.bookKey === currentBook.key);
+-      let fullNotes: any[] = [];
+-      for (let i = 0; i < noteList.length; i++) {
+-        let note = await DatabaseService.getRecord(noteList[i].key, "notes");
+-        if (note) {
+-          fullNotes.push(note);
+-        }
+-      }
+-      this.setState({ currentData: fullNotes }, () => {
+-        if (this.state.searchKeyword.trim()) {
+-          this.handleSearch(this.state.searchKeyword);
+-        }
+-      });
+-    } else {
+-      let highlightList = highlights.filter(
+-        (item) => item.bookKey === currentBook.key
+-      );
+-      let fullHighlights: any[] = [];
+-      for (let i = 0; i < highlightList.length; i++) {
+-        let highlight = await DatabaseService.getRecord(
+-          highlightList[i].key,
+-          "notes"
+-        );
+-        if (highlight) {
+-          fullHighlights.push(highlight);
+-        }
+-      }
+-      this.setState({ currentData: fullHighlights }, () => {
+-        if (this.state.searchKeyword.trim()) {
+-          this.handleSearch(this.state.searchKeyword);
+-        }
+-      });
+-    }
+-  }
+-  async handleDisplayBookmark() {
+-    this.props.handleShowBookmark(false);
+-    let bookLocation: {
+-      text: string;
+-      count: string;
+-      chapterTitle: string;
+-      chapterDocIndex: string;
+-      chapterHref: string;
+-      percentage: string;
+-      cfi: string;
+-    } = ConfigService.getObjectConfig(
+-      this.props.currentBook.key,
+-      "recordLocation",
+-      {}
+-    );
+-    let bookmarks = await DatabaseService.getRecordsByBookKey(
+-      this.props.currentBook.key,
+-      "bookmarks"
+-    );
+-    for (let i = 0; i < bookmarks.length; i++) {
+-      if (bookmarks[i].cfi === JSON.stringify(bookLocation)) {
+-        this.props.handleShowBookmark(true);
+-      }
+-    }
+-  }
+-  handleShowDelete = (index: number) => {
+-    this.setState({ deleteIndex: index });
+-  };
+-  getHighlightPreviewStyle = (colorCode: string) => {
+-    let styleType = "background";
+-    let color = "#FEF3CD";
+-    if (typeof colorCode === "number") {
+-      let highlightValue =
+-        this.highlightUtil.convertNumberToHighlightValue(colorCode);
+-      styleType = highlightValue.styleType;
+-      color = highlightValue.color;
+-    } else {
+-      [styleType, color] = colorCode.split("-");
+-    }
+-
+-    return this.highlightUtil.buildHighlightPreviewStyle(styleType, color);
+-  };
+-  renderBookNavList = (displayData: (Bookmark | Note)[]) => {
+-    return displayData.map((item: any, index: number) => {
+-      const bookmarkProps = {
+-        itemKey: item.key,
+-        mode: this.props.currentTab === "bookmarks" ? "bookmarks" : "notes",
+-      };
+-      return (
+-        <li
+-          className="book-bookmark-list"
+-          key={item.key}
+-          onMouseEnter={() => {
+-            this.handleShowDelete(index);
+-          }}
+-          onMouseLeave={() => {
+-            this.handleShowDelete(-1);
+-          }}
+-        >
+-          <div
+-            className="book-bookmark-main"
+-            role="button"
+-            tabIndex={0}
+-            onClick={async () => {
+-              await this.handleJump(item.cfi);
+-            }}
+-            onKeyDown={async (event) => {
+-              if (event.key === "Enter" || event.key === " ") {
+-                event.preventDefault();
+-                await this.handleJump(item.cfi);
+-              }
+-            }}
+-          >
+-            <p
+-              className="book-bookmark-digest"
+-              style={
+-                this.props.currentTab === "highlights" && item.color
+-                  ? this.getHighlightPreviewStyle(item.color)
+-                  : {}
+-              }
+-            >
+-              {this.props.currentTab === "bookmarks" ? item.label : item.text}
+-            </p>
+-            {this.props.currentTab === "notes" && item.notes ? (
+-              <div className="book-bookmark-note">{item.notes}</div>
+-            ) : null}
+-          </div>
+-
+-          <div
+-            className="book-bookmark-meta"
+-            role="button"
+-            tabIndex={0}
+-            onClick={async () => {
+-              await this.handleJump(item.cfi);
+-            }}
+-            onKeyDown={async (event) => {
+-              if (event.key === "Enter" || event.key === " ") {
+-                event.preventDefault();
+-                await this.handleJump(item.cfi);
+-              }
+-            }}
+-          >
+-            <span className="bookmark-page-list-item-title">
+-              <Trans>{item.chapter}</Trans>
+-            </span>
+-            <span className="book-bookmark-progress">
+-              {Math.floor(item.percentage * 100)}%
+-            </span>
+-          </div>
+-          {this.state.deleteIndex === index ? (
+-            <DeleteIcon {...(bookmarkProps as any)} />
+-          ) : null}
+-        </li>
+-      );
+-    });
+-  };
+-  render() {
+-    const isSearching =
+-      this.state.searchKeyword.trim().length > 0 && !this.state.isComposing;
+-    const displayData = isSearching
+-      ? this.state.searchResults
+-      : this.state.currentData;
+-
+-    return (
+-      <div className="book-bookmark-container">
+-        <div className="book-nav-header">
+-          <div>
+-            <Trans>Total</Trans>: {this.state.currentData.length}
+-          </div>
+-          <button type="button" onClick={this.toggleSearch} className="book-nav-expand">
+-            <span
+-              className="icon-search"
+-              aria-hidden="true"
+-            ></span>
+-            <Trans>{this.state.isSearchOpen ? "Cancel" : "Search"}</Trans>
+-          </button>
+-        </div>
+-        {this.state.isSearchOpen && (
+-          <div className="book-nav-search">
+-            <input
+-              ref={this.searchInputRef}
+-              className="book-nav-search-input"
+-              value={this.state.searchKeyword}
+-              onChange={this.handleSearchChange}
+-              onCompositionStart={this.handleCompositionStart}
+-              onCompositionEnd={this.handleCompositionEnd}
+-              placeholder={this.getSearchPlaceholder()}
+-            />
+-          </div>
+-        )}
+-        {isSearching && displayData.length === 0 ? (
+-          <div className="book-nav-search-empty">
+-            <Trans>No results found</Trans>
+-          </div>
+-        ) : displayData.length === 0 ? (
+-          <div className="navigation-panel-empty-bookmark">
+-            <Trans>Empty</Trans>
+-          </div>
+-        ) : (
+-          <ul className="book-bookmark">
+-            {this.renderBookNavList(displayData)}
+-          </ul>
+-        )}
+-      </div>
+-    );
+-  }
+-}
+-
+-export default NavList;
++export {BookmarksPanel as default} from '../../../reader-ui/reader/BookmarksPanel';
+diff --git a/src/containers/lists/navList/index.tsx b/src/containers/lists/navList/index.tsx
+index 4663698..6236f66 100644
+--- a/src/containers/lists/navList/index.tsx
++++ b/src/containers/lists/navList/index.tsx
+@@ -1,7 +1,6 @@
+ import { connect } from "react-redux";
+ import { stateType } from "../../../store";
+-import { withTranslation } from "react-i18next";
+-import { handleShowBookmark, handleJumpPosition } from "../../../store/actions";
++import { handleShowBookmark, handleJumpPosition,handleFetchNotes,handleFetchBookmarks } from "../../../store/actions";
+ import NavList from "./component";
+ const mapStateToProps = (state: stateType) => {
+   return {
+@@ -12,8 +11,8 @@ const mapStateToProps = (state: stateType) => {
+     notes: state.reader.notes,
+   };
+ };
+-const actionCreator = { handleShowBookmark, handleJumpPosition };
++const actionCreator = { handleShowBookmark, handleJumpPosition,handleFetchNotes,handleFetchBookmarks };
+ export default connect(
+   mapStateToProps,
+   actionCreator
+-)(withTranslation()(NavList as any) as any);
++)(NavList);
+diff --git a/src/containers/lists/navList/interface.tsx b/src/containers/lists/navList/interface.tsx
+index cecc0c3..3c6d137 100644
+--- a/src/containers/lists/navList/interface.tsx
++++ b/src/containers/lists/navList/interface.tsx
+@@ -4,12 +4,13 @@ import HtmlBookModel from "../../../models/HtmlBook";
+ import NoteModel from "../../../models/Note";
+ export interface NavListProps {
+   currentBook: BookModel;
++  handleFetchNotes: ()=>void;
++  handleFetchBookmarks: ()=>void;
+   bookmarks: BookmarkModel[];
+   notes: NoteModel[];
+   highlights: NoteModel[];
+   htmlBook: HtmlBookModel;
+   currentTab: string;
+-  t: (title: string) => string;
+   handleShowBookmark: (isShowBookmark: boolean) => void;
+   handleJumpPosition: (jumpPosition: object | null) => void;
+ }
+diff --git a/src/containers/panels/navigationPanel/component.tsx b/src/containers/panels/navigationPanel/component.tsx
+index 1613d49..ea08bd5 100644
+--- a/src/containers/panels/navigationPanel/component.tsx
++++ b/src/containers/panels/navigationPanel/component.tsx
+@@ -1,563 +1,2 @@
+-import React from "react";
+-import "./navigationPanel.css";
+-import ContentList from "../../lists/contentList";
+-import BookNavList from "../../lists/navList";
+-import { Trans } from "react-i18next";
+-import { NavigationPanelProps, NavigationPanelState } from "./interface";
+-import SearchBox from "../../../components/searchBox";
+-import Parser from "html-react-parser";
+-import DOMPurify from "dompurify";
+-import EmptyCover from "../../../components/emptyCover";
+-import {
+-  ConfigService,
+-  HighlightUtil,
+-} from "../../../assets/lib/kookit-extra-browser.min";
+-import CoverUtil from "../../../utils/file/coverUtil";
+-import {
+-  NAV_TAB_SELECT_EVENT,
+-  NAV_TAB_TOGGLE_EVENT,
+-  openReadingPanel,
+-  READING_PANEL_TOGGLE_EVENT,
+-} from "../../../utils/reader/mouseEvent";
+-
+-export interface SearchItemWithKey {
+-  key: string;
+-  item: any;
+-  index: number;
+-}
+-
+-export interface SearchResultGroup {
+-  docIndex: number;
+-  title: string;
+-  items: SearchItemWithKey[];
+-}
+-
+-export const NAVIGATION_TABS = [
+-  "contents",
+-  "bookmarks",
+-  "notes",
+-  "highlights",
+-] as const;
+-
+-export const getNavigationTabForKey = (
+-  currentTab: string,
+-  key: string
+-): string | null => {
+-  const currentIndex = NAVIGATION_TABS.indexOf(currentTab as any);
+-  if (currentIndex < 0) return null;
+-  if (key === "Home") return NAVIGATION_TABS[0];
+-  if (key === "End") return NAVIGATION_TABS[NAVIGATION_TABS.length - 1];
+-  if (key !== "ArrowLeft" && key !== "ArrowRight") return null;
+-  const direction = key === "ArrowRight" ? 1 : -1;
+-  return NAVIGATION_TABS[
+-    (currentIndex + direction + NAVIGATION_TABS.length) %
+-      NAVIGATION_TABS.length
+-  ];
+-};
+-
+-// 解析单条 search item 的 cfi（JSON 字符串），安全容错
+-const parseLocation = (
+-  item: any
+-): { chapterTitle: string; chapterDocIndex: number } => {
+-  let bookLocation: any = {};
+-  try {
+-    bookLocation = JSON.parse(item.cfi) || {};
+-  } catch {
+-    bookLocation = {};
+-  }
+-  const rawIndex = bookLocation.chapterDocIndex;
+-  const docIndex =
+-    typeof rawIndex === "number" ? rawIndex : parseInt(rawIndex, 10);
+-  return {
+-    chapterTitle: bookLocation.chapterTitle || "",
+-    chapterDocIndex: Number.isFinite(docIndex) ? docIndex : 0,
+-  };
+-};
+-
+-// 生成稳定 key：同章同位置可能 cfi 重复，追加 index 兜底保证唯一
+-export const buildSearchItemKey = (item: any, index: number): string => {
+-  const { chapterDocIndex } = parseLocation(item);
+-  return `${chapterDocIndex}:${item.cfi}:${index}`;
+-};
+-
+-// 按 chapterDocIndex 升序分组，组内保留搜索返回顺序
+-export const groupSearchResults = (searchList: any[]): SearchResultGroup[] => {
+-  const map = new Map<number, SearchResultGroup>();
+-  for (let i = 0; i < searchList.length; i++) {
+-    const item = searchList[i];
+-    const { chapterDocIndex, chapterTitle } = parseLocation(item);
+-    let group = map.get(chapterDocIndex);
+-    if (!group) {
+-      group = {
+-        docIndex: chapterDocIndex,
+-        title: chapterTitle,
+-        items: [],
+-      };
+-      map.set(chapterDocIndex, group);
+-    }
+-    group.items.push({
+-      key: buildSearchItemKey(item, i),
+-      item,
+-      index: i,
+-    });
+-  }
+-  return Array.from(map.values()).sort((a, b) => a.docIndex - b.docIndex);
+-};
+-
+-class NavigationPanel extends React.Component<
+-  NavigationPanelProps,
+-  NavigationPanelState
+-> {
+-  highlightUtil: any;
+-  constructor(props: NavigationPanelProps) {
+-    super(props);
+-    this.highlightUtil = new HighlightUtil(ConfigService);
+-    this.state = {
+-      currentTab: "contents",
+-      chapters: [],
+-      searchState: "",
+-      searchList: null,
+-      cover: "",
+-      isCoverExist: false,
+-      activeSearchKey: null,
+-      collapsedChapters: new Set<number>(),
+-    };
+-  }
+-  handleNavSearchState = (state: string) => {
+-    this.setState({ searchState: state });
+-    if (state === "searching") {
+-      this.resetSearchState();
+-    }
+-    if (state) {
+-      this.props.handleSearch(true);
+-    } else {
+-      if (ConfigService.getReaderConfig("isNavLocked") !== "yes") {
+-        this.props.handleSearch(false);
+-      }
+-    }
+-  };
+-  handleSearchList = (searchList: any) => {
+-    if (searchList === null) {
+-      this.resetSearchState();
+-    } else {
+-      this.setState({ searchList });
+-    }
+-  };
+-  resetSearchState = () => {
+-    this.setState({
+-      searchList: null,
+-      activeSearchKey: null,
+-      collapsedChapters: new Set<number>(),
+-    });
+-  };
+-  async UNSAFE_componentWillReceiveProps(nextProps: NavigationPanelProps) {
+-    if (nextProps.currentBook.key !== this.props.currentBook.key) {
+-      let cover = await CoverUtil.getCover(nextProps.currentBook);
+-      let isCoverExist = await CoverUtil.isCoverExist(nextProps.currentBook);
+-      this.setState({
+-        cover,
+-        isCoverExist,
+-      });
+-    }
+-  }
+-  componentDidMount() {
+-    this.props.handleFetchBookmarks();
+-    window.addEventListener(NAV_TAB_TOGGLE_EVENT, this.handleNavTabToggle);
+-    window.addEventListener(NAV_TAB_SELECT_EVENT, this.handleNavTabSelect);
+-  }
+-
+-  componentWillUnmount() {
+-    window.removeEventListener(NAV_TAB_TOGGLE_EVENT, this.handleNavTabToggle);
+-    window.removeEventListener(NAV_TAB_SELECT_EVENT, this.handleNavTabSelect);
+-  }
+-
+-  isNavigationPanelOpen = () => {
+-    const el = document.querySelector(
+-      ".reader-center-context-panel .navigation-panel, .navigation-panel-container"
+-    ) as HTMLElement | null;
+-    if (!el) return false;
+-    if (el.closest(".reader-center-context-panel")) return true;
+-    return !el.style.transform;
+-  };
+-
+-  handleNavTabSelect = (event: Event) => {
+-    const tab = (event as CustomEvent<{ tab: string }>).detail?.tab;
+-    if (!tab) return;
+-    if (this.state.searchState) {
+-      this.handleNavSearchState("");
+-      this.props.handleSearch(false);
+-      this.resetSearchState();
+-    }
+-    if (!this.isNavigationPanelOpen()) {
+-      openReadingPanel("left");
+-    }
+-    this.handleChangeTab(tab);
+-  };
+-  handleNavTabToggle = (event: Event) => {
+-    const tab = (event as CustomEvent<{ tab: string }>).detail?.tab;
+-    if (!tab) return;
+-    if (this.state.searchState) {
+-      this.handleNavSearchState("");
+-      this.props.handleSearch(false);
+-      this.resetSearchState();
+-    }
+-    if (this.isNavigationPanelOpen() && this.state.currentTab === tab) {
+-      window.dispatchEvent(
+-        new CustomEvent(READING_PANEL_TOGGLE_EVENT, {
+-          detail: { position: "left" },
+-        })
+-      );
+-      return;
+-    }
+-    if (!this.isNavigationPanelOpen()) {
+-      openReadingPanel("left");
+-    }
+-    this.handleChangeTab(tab);
+-  };
+-
+-  handleChangeTab = (currentTab: string) => {
+-    this.setState({ currentTab });
+-  };
+-  handleNavigationTabKeyDown = (
+-    event: React.KeyboardEvent<HTMLButtonElement>
+-  ) => {
+-    const nextTab = getNavigationTabForKey(
+-      this.state.currentTab,
+-      event.key
+-    );
+-    if (!nextTab) return;
+-    event.preventDefault();
+-    this.setState({ currentTab: nextTab }, () => {
+-      const nextButton = document.querySelector(
+-        `[data-navigation-tab="${nextTab}"]`
+-      ) as HTMLButtonElement | null;
+-      nextButton?.focus();
+-    });
+-  };
+-  handleLock = () => {
+-    this.props.handleNavLock(!this.props.isNavLocked);
+-    ConfigService.setReaderConfig(
+-      "isNavLocked",
+-      !this.props.isNavLocked ? "yes" : "no"
+-    );
+-    setTimeout(() => {
+-      this.props.renderBookFunc();
+-    }, 300);
+-  };
+-  toggleChapter = (docIndex: number) => {
+-    this.setState((prevState) => {
+-      const next = new Set(prevState.collapsedChapters);
+-      if (next.has(docIndex)) {
+-        next.delete(docIndex);
+-      } else {
+-        next.add(docIndex);
+-      }
+-      return { collapsedChapters: next };
+-    });
+-  };
+-  handleSearchItemClick = async (item: any) => {
+-    let bookLocation = JSON.parse(item.cfi) || {};
+-    await this.props.htmlBook.rendition.goToPosition(
+-      JSON.stringify({
+-        text: bookLocation.text,
+-        chapterTitle: bookLocation.chapterTitle,
+-        chapterDocIndex: bookLocation.chapterDocIndex,
+-        chapterHref: bookLocation.chapterHref,
+-        count: bookLocation.hasOwnProperty("cfi")
+-          ? "ignore"
+-          : bookLocation.count,
+-        percentage: bookLocation.percentage,
+-        cfi: bookLocation.cfi,
+-        page: bookLocation.page,
+-      })
+-    );
+-    let style = this.highlightUtil.buildSearchHighlightStyle(
+-      this.props.currentBook.format === "PDF" &&
+-        !ConfigService.getAllListConfig("convertPDFBooks").includes(
+-          this.props.currentBook.key
+-        ),
+-      ConfigService.getReaderConfig("textOrientation") === "vertical"
+-    );
+-    this.props.htmlBook.rendition.highlightSearchNode(
+-      bookLocation.keyword,
+-      style
+-    );
+-  };
+-  renderSearchList = () => {
+-    if (!this.state.searchList[0]) {
+-      return (
+-        <div className="navigation-panel-empty-bookmark">
+-          <Trans>Empty</Trans>
+-        </div>
+-      );
+-    }
+-    const groups: SearchResultGroup[] = groupSearchResults(
+-      this.state.searchList
+-    );
+-    return groups.map((group: SearchResultGroup) => {
+-      const collapsed = this.state.collapsedChapters.has(group.docIndex);
+-      return (
+-        <li className="nav-search-group" key={`group-${group.docIndex}`}>
+-          <div
+-            className="nav-search-group-title"
+-            onClick={() => {
+-              this.toggleChapter(group.docIndex);
+-            }}
+-          >
+-            <span
+-              className="icon-dropdown font-featured-family-icon"
+-              style={!collapsed ? { transform: "rotate(180deg)" } : {}}
+-            ></span>
+-            <span className="nav-search-group-name">{group.title}</span>
+-            <span className="nav-search-group-count">
+-              ({group.items.length})
+-            </span>
+-          </div>
+-          {!collapsed && (
+-            <ul className="nav-search-group-items">
+-              {group.items.map((entry) => {
+-                const isActive = this.state.activeSearchKey === entry.key;
+-                return (
+-                  <li
+-                    className={
+-                      isActive
+-                        ? "nav-search-list-item nav-search-list-item-active"
+-                        : "nav-search-list-item"
+-                    }
+-                    key={entry.key}
+-                    onClick={() => {
+-                      this.setState({ activeSearchKey: entry.key });
+-                      this.handleSearchItemClick(entry.item);
+-                    }}
+-                  >
+-                    <div>{Parser(DOMPurify.sanitize(entry.item.excerpt))}</div>
+-                  </li>
+-                );
+-              })}
+-            </ul>
+-          )}
+-        </li>
+-      );
+-    });
+-  };
+-  render() {
+-    const searchProps = {
+-      mode: this.state.searchState ? "" : "nav",
+-      width: "100px",
+-      height: "35px",
+-      isNavSearch: this.state.searchState,
+-      handleNavSearchState: this.handleNavSearchState,
+-      handleSearchList: this.handleSearchList,
+-    };
+-    return (
+-      <div
+-        className={[
+-          "navigation-panel",
+-          this.props.embedded ? "reader-center-navigation-embedded" : "",
+-          this.state.searchState ? "is-searching" : "",
+-        ]
+-          .filter(Boolean)
+-          .join(" ")}
+-        style={this.props.embedded ? { backgroundColor: "transparent", color: "inherit" } : {
+-          backgroundColor: this.props.isNavLocked ? this.props.backgroundColor : "",
+-          color: this.props.isNavLocked ? ConfigService.getReaderConfig("textColor") : "",
+-        }}
+-        onMouseLeave={(event) => {
+-          if (this.state.searchState && this.state.searchState !== "done") {
+-            event.preventDefault();
+-            event.stopPropagation();
+-          }
+-        }}
+-      >
+-        {this.state.searchState ? (
+-          <>
+-            <div
+-              className="nav-close-icon"
+-              onClick={() => {
+-                this.handleNavSearchState("");
+-                this.props.handleSearch(false);
+-                this.resetSearchState();
+-              }}
+-            >
+-              <span className="icon-close theme-color-delete"></span>
+-            </div>
+-
+-            <div className="header-search-container">
+-              <div
+-                className="navigation-search-title"
+-                style={{ height: "20px", margin: "0px 25px 13px" }}
+-              >
+-                <Trans>Search in the Book</Trans>
+-              </div>
+-              <SearchBox {...(searchProps as any)} />
+-            </div>
+-            <ul className="nav-search-list">
+-              {this.state.searchState === "searching" ? (
+-                <div className="loading-animation search-animation">
+-                  <div className="loader"></div>
+-                </div>
+-              ) : this.state.searchList ? (
+-                this.renderSearchList()
+-              ) : null}
+-            </ul>
+-          </>
+-        ) : (
+-          <>
+-            <div
+-              className={[
+-                "navigation-header",
+-                "reader-center-navigation-header",
+-                this.props.embedded
+-                  ? "reader-center-navigation-compact-header"
+-                  : "",
+-              ]
+-                .filter(Boolean)
+-                .join(" ")}
+-            >
+-              {!this.props.embedded && (
+-                <>
+-                  {this.state.isCoverExist ? (
+-                    <img className="book-cover" src={this.state.cover} alt="" />
+-                  ) : (
+-                    <div className="book-cover">
+-                      <EmptyCover
+-                        {...{
+-                          format: this.props.currentBook.format,
+-                          title: this.props.currentBook.name,
+-                          scale: 0.86,
+-                        }}
+-                      />
+-                    </div>
+-                  )}
+-
+-                  <p className="book-title">{this.props.currentBook.name}</p>
+-                  <p className="book-arthur">
+-                    <Trans>Author</Trans>:{" "}
+-                    <Trans>
+-                      {this.props.currentBook.author || "Unknown author"}
+-                    </Trans>
+-                  </p>
+-                  <span className="reading-duration">
+-                    <Trans>Reading time</Trans>:{" "}
+-                    {Math.floor(this.props.totalDuration / 60)}
+-                    &nbsp; min
+-                  </span>
+-                </>
+-              )}
+-              {this.state.currentTab === "contents" && (
+-                <div className="navigation-search-box">
+-                  <SearchBox {...(searchProps as any)} />
+-                </div>
+-              )}
+-
+-              <div
+-                className="navigation-navigation"
+-                role="tablist"
+-                aria-label="阅读导航"
+-              >
+-                <button
+-                  type="button"
+-                  role="tab"
+-                  id="reader-center-navigation-tab-contents"
+-                  data-navigation-tab="contents"
+-                  className={
+-                    this.state.currentTab === "contents"
+-                      ? "book-bookmark-title is-active"
+-                      : "book-bookmark-title"
+-                  }
+-                  aria-selected={this.state.currentTab === "contents"}
+-                  aria-controls="reader-center-navigation-panel"
+-                  tabIndex={this.state.currentTab === "contents" ? 0 : -1}
+-                  onKeyDown={this.handleNavigationTabKeyDown}
+-                  onClick={() => {
+-                    this.handleChangeTab("contents");
+-                  }}
+-                >
+-                  <Trans>Content</Trans>
+-                </button>
+-                <button
+-                  type="button"
+-                  role="tab"
+-                  id="reader-center-navigation-tab-bookmarks"
+-                  data-navigation-tab="bookmarks"
+-                  className={
+-                    this.state.currentTab === "bookmarks"
+-                      ? "book-bookmark-title is-active"
+-                      : "book-bookmark-title"
+-                  }
+-                  aria-selected={this.state.currentTab === "bookmarks"}
+-                  aria-controls="reader-center-navigation-panel"
+-                  tabIndex={this.state.currentTab === "bookmarks" ? 0 : -1}
+-                  onKeyDown={this.handleNavigationTabKeyDown}
+-                  onClick={() => {
+-                    this.handleChangeTab("bookmarks");
+-                  }}
+-                >
+-                  <Trans>Bookmark</Trans>
+-                </button>
+-                <button
+-                  type="button"
+-                  role="tab"
+-                  id="reader-center-navigation-tab-notes"
+-                  data-navigation-tab="notes"
+-                  className={
+-                    this.state.currentTab === "notes"
+-                      ? "book-bookmark-title is-active"
+-                      : "book-bookmark-title"
+-                  }
+-                  aria-selected={this.state.currentTab === "notes"}
+-                  aria-controls="reader-center-navigation-panel"
+-                  tabIndex={this.state.currentTab === "notes" ? 0 : -1}
+-                  onKeyDown={this.handleNavigationTabKeyDown}
+-                  onClick={() => {
+-                    this.handleChangeTab("notes");
+-                  }}
+-                >
+-                  <Trans>Note</Trans>
+-                </button>
+-                <button
+-                  type="button"
+-                  role="tab"
+-                  id="reader-center-navigation-tab-highlights"
+-                  data-navigation-tab="highlights"
+-                  className={
+-                    this.state.currentTab === "highlights"
+-                      ? "book-bookmark-title is-active"
+-                      : "book-bookmark-title"
+-                  }
+-                  aria-selected={this.state.currentTab === "highlights"}
+-                  aria-controls="reader-center-navigation-panel"
+-                  tabIndex={this.state.currentTab === "highlights" ? 0 : -1}
+-                  onKeyDown={this.handleNavigationTabKeyDown}
+-                  onClick={() => {
+-                    this.handleChangeTab("highlights");
+-                  }}
+-                >
+-                  <Trans>Highlight</Trans>
+-                </button>
+-              </div>
+-            </div>
+-            <div className="navigation-body-parent">
+-              <div
+-                className="navigation-body"
+-                id="reader-center-navigation-panel"
+-                role="tabpanel"
+-                aria-labelledby={`reader-center-navigation-tab-${this.state.currentTab}`}
+-              >
+-                {this.state.currentTab === "contents" ? (
+-                  <ContentList />
+-                ) : (
+-                  <BookNavList
+-                    {...({ currentTab: this.state.currentTab } as any)}
+-                  />
+-                )}
+-              </div>
+-            </div>
+-          </>
+-        )}
+-      </div>
+-    );
+-  }
+-}
+-
+-export default NavigationPanel;
++export {NavigationWorkspace as default,getNavigationTabForKey,NAVIGATION_TABS} from '../../../reader-ui/reader/NavigationWorkspace';
++export {buildSearchItemKey,groupSearchResults} from '../../../reader-ui/adapters/searchResults';
+diff --git a/src/containers/panels/navigationPanel/index.tsx b/src/containers/panels/navigationPanel/index.tsx
+index 47a7778..0d146de 100644
+--- a/src/containers/panels/navigationPanel/index.tsx
++++ b/src/containers/panels/navigationPanel/index.tsx
+@@ -1,6 +1,7 @@
+ import { connect } from "react-redux";
+ import {
+   handleFetchBookmarks,
++  handleJumpPosition,
+   handleSearch,
+   handleNavLock,
+ } from "../../../store/actions";
+@@ -18,7 +19,7 @@ const mapStateToProps = (state: stateType) => {
+     renderBookFunc: state.book.renderBookFunc,
+   };
+ };
+-const actionCreator = { handleFetchBookmarks, handleSearch, handleNavLock };
++const actionCreator = { handleJumpPosition,handleFetchBookmarks, handleSearch, handleNavLock };
+ export default connect(
+   mapStateToProps,
+   actionCreator
+diff --git a/src/containers/panels/navigationPanel/interface.tsx b/src/containers/panels/navigationPanel/interface.tsx
+index e78b517..304d208 100644
+--- a/src/containers/panels/navigationPanel/interface.tsx
++++ b/src/containers/panels/navigationPanel/interface.tsx
+@@ -3,6 +3,10 @@ import HtmlBookModel from "../../../models/HtmlBook";
+ 
+ export interface NavigationPanelProps {
+   embedded?: boolean;
++  requestedTab?: string;
++  searchRequest?: {keyword:string;run:boolean;id:number}|null;
++  onTabChange?: (tab:string)=>void;
++  handleJumpPosition: (position:any)=>void;
+   currentBook: BookModel;
+   htmlBook: HtmlBookModel;
+ 
+diff --git a/src/pages/reader/component.test.tsx b/src/pages/reader/component.test.tsx
+index c082ac8..0e45d07 100644
+--- a/src/pages/reader/component.test.tsx
++++ b/src/pages/reader/component.test.tsx
+@@ -50,7 +50,8 @@ jest.mock("../../utils/reader/discordRPC", () => ({
+ jest.mock("../../utils/reader/mouseEvent", () => ({
+   READER_CENTER_OPEN_AI_EVENT: "reader-center:open-ai",
+   READING_PANEL_TOGGLE_EVENT: "reader-center:toggle-panels",
+-  selectNavTab: require("@jest/globals").jest.fn(),
++  NAV_TAB_SELECT_EVENT: "reader-center:select-nav",
++  NAV_TAB_TOGGLE_EVENT: "reader-center:toggle-nav",
+ }));
+ jest.mock("../../utils/common", () => ({
+   throttle: (callback: (...args: unknown[]) => unknown) => callback,
+@@ -514,4 +515,27 @@ describe("Reader panel visibility", () => {
+     expect(style["--reader-center-stage-background"]).toBe("var(--ui-canvas)");
+   });
+ 
++  it("opens requested navigation tabs from shortcuts even when the drawer was unmounted",()=>{
++    const reader=createReader();
++    reader.handleNavigationRequest(new CustomEvent('select',{detail:{tab:'bookmarks'}}));
++    expect(reader.state.activeReadingMenuItem).toBe('contents');
++    expect(reader.state.readerNavigationTab).toBe('bookmarks');
++    reader.handleNavigationRequest(new CustomEvent('select',{detail:{tab:'search',keyword:'选中的原文',run:true}}));
++    expect(reader.state.readerSearchRequest).toMatchObject({keyword:'选中的原文',run:true});
++    reader.handleNavigationToggle(new CustomEvent('toggle',{detail:{tab:'notes'}}));
++    expect(reader.state.activeReadingMenuItem).toBe('notes');
++    expect(reader.state.readerNavigationTab).toBe('notes');
++    reader.handleNavigationToggle(new CustomEvent('toggle',{detail:{tab:'notes'}}));
++    expect(reader.state.activeReadingMenuItem).toBeNull();
++    reader.handleNavigationRequest(new CustomEvent('select',{detail:{tab:'invalid'}}));
++    expect(reader.state.activeReadingMenuItem).toBeNull();
++  });
++  it("uses the independent drawer for directory and notes and passes the requested tab",()=>{
++    const reader=createReader();reader.handleReadingMenuItem('notes');
++    const dom=document.createElement('div');dom.innerHTML=renderToStaticMarkup(<AppearanceProvider>{reader.render()}</AppearanceProvider>);
++    expect(dom.querySelector('[data-testid="reader-owned-drawer"]')).not.toBeNull();
++    expect(dom.querySelector('.reader-center-context-panel--notes')).toBeNull();
++    expect(reader.state.readerNavigationTab).toBe('notes');
++  });
++
+ });
+diff --git a/src/pages/reader/component.tsx b/src/pages/reader/component.tsx
+index 36a2a1f..6f0de16 100644
+--- a/src/pages/reader/component.tsx
++++ b/src/pages/reader/component.tsx
+@@ -49,7 +49,8 @@ import {
+ import {
+   READER_CENTER_OPEN_AI_EVENT,
+   READING_PANEL_TOGGLE_EVENT,
+-  selectNavTab,
++  NAV_TAB_SELECT_EVENT,
++  NAV_TAB_TOGGLE_EVENT,
+ } from "../../utils/reader/mouseEvent";
+ import { throttle } from "../../utils/common";
+ import { postExistingBookAnnotations } from "../../utils/reader/readerCenterAnnotationBridge";
+@@ -173,10 +174,14 @@ class Reader extends React.Component<ReaderProps, ReaderState> {
+       isNearEdge: false,
+       readerCenterPlaybackState: readerCenterPlaybackBridge.getState(),
+       isProgressExpanded: false,
++      readerNavigationTab: "contents",
++      readerSearchRequest: null,
+     };
+   }
+   private stopThemeObserver: (() => void) | null = null;
+   componentDidMount() {
++    window.addEventListener(NAV_TAB_SELECT_EVENT,this.handleNavigationRequest);
++    window.addEventListener(NAV_TAB_TOGGLE_EVENT,this.handleNavigationToggle);
+     ConfigService.setReaderConfig("appSkin", getReaderAppearance() === "dark" ? "night" : "light");
+     this.stopThemeObserver = observeReaderUiTheme(() => this.forceUpdate());
+     if (ConfigService.getReaderConfig("isMergeWord") === "yes") {
+@@ -305,6 +310,8 @@ class Reader extends React.Component<ReaderProps, ReaderState> {
+   }
+ 
+   componentWillUnmount() {
++    window.removeEventListener(NAV_TAB_SELECT_EVENT,this.handleNavigationRequest);
++    window.removeEventListener(NAV_TAB_TOGGLE_EVENT,this.handleNavigationToggle);
+     this.stopThemeObserver?.();
+     window.removeEventListener(
+       READING_PANEL_TOGGLE_EVENT,
+@@ -487,6 +494,16 @@ class Reader extends React.Component<ReaderProps, ReaderState> {
+     }
+     this.handleReadingMenuItem(item);
+   };
++  handleNavigationRequest = (event: Event) => this.openNavigationRequest(event,false);
++  handleNavigationToggle = (event: Event) => this.openNavigationRequest(event,true);
++  private openNavigationRequest(event:Event,toggle:boolean) {
++    const detail=(event as CustomEvent<{tab:string;keyword?:string;run?:boolean}>).detail,tab=detail?.tab;
++    if(!['contents','bookmarks','notes','highlights','search'].includes(tab) || isBlockingReaderPopupOpen(this.props.isOpenMenu,this.props.menuMode) || this.props.isSettingOpen)return;
++    const item=tab==='notes'||tab==='highlights'?'notes':'contents';
++    if(toggle&&this.state.activeReadingMenuItem===item&&this.state.readerNavigationTab===tab){this.closeReaderContextPanel();return;}
++    this.props.handleOpenMenu(false);
++    this.setState({...getReaderChromeStateForMenuItem(item),readerNavigationTab:tab,readerSearchRequest:tab==='search'?{keyword:detail.keyword || "",run:!!detail.run,id:(this.state.readerSearchRequest?.id||0)+1}:this.state.readerSearchRequest,isProgressExpanded:false});
++  }
+   handleReadingPanelToggle = (event: Event) => {
+     const position = (event as CustomEvent<{ position: string }>).detail
+       ?.position;
+@@ -625,11 +642,7 @@ class Reader extends React.Component<ReaderProps, ReaderState> {
+           | "isOpenBottomPanel"
+         >),
+         isProgressExpanded: false,
+-      },
+-      () => {
+-        if (item === "contents" || item === "notes") {
+-          selectNavTab(item);
+-        }
++        readerNavigationTab: item === "notes" ? "notes" : item === "contents" ? "contents" : this.state.readerNavigationTab,
+       }
+     );
+   };
+@@ -786,14 +799,17 @@ class Reader extends React.Component<ReaderProps, ReaderState> {
+       case "contents":
+       case "notes":
+         return (
+-          <div className="reader-center-navigation-content">
++          <>
+             <NavigationPanel
+               embedded
++              requestedTab={this.state.readerNavigationTab}
++              searchRequest={this.state.readerSearchRequest}
++              onTabChange={(tab:string)=>this.setState({readerNavigationTab:tab})}
+               {...({
+                 totalDuration: this.state.totalDuration,
+               } as any)}
+             />
+-          </div>
++          </>
+         );
+       case "ai":
+         return <PopupAssist embedded chapter={this.props.currentChapter?.trim() || ""} />;
+@@ -982,11 +998,15 @@ class Reader extends React.Component<ReaderProps, ReaderState> {
+ 
+         {this.state.activeReadingMenuItem === "appearance" && !isReaderChromeBlocked && <ReaderTaskDrawer open label="外观" triggerRef={{current:this.readerContextTrigger}} onClose={this.closeReaderContextPanel}><SettingPanel advancedControls={null}/></ReaderTaskDrawer>}
+ 
++        {(this.state.activeReadingMenuItem === "contents" || this.state.activeReadingMenuItem === "notes") && !isReaderChromeBlocked && <ReaderTaskDrawer open label="阅读导航" triggerRef={{current:this.readerContextTrigger}} onClose={this.closeReaderContextPanel}>{this.renderContextPanelContent()}</ReaderTaskDrawer>}
++
+         <ReaderOverlayPortal theme={readerChromeTheme} style={readerShellStyle}>
+         {!isReaderChromeBlocked &&
+           this.state.activeReadingMenuItem &&
+           this.state.activeReadingMenuItem !== "speech" &&
+-          this.state.activeReadingMenuItem !== "appearance" && (
++          this.state.activeReadingMenuItem !== "appearance" &&
++          this.state.activeReadingMenuItem !== "contents" &&
++          this.state.activeReadingMenuItem !== "notes" && (
+           <section
+             className={`reader-center-context-panel reader-center-context-panel--${this.state.activeReadingMenuItem}`}
+             data-reader-context-presentation={readerContextPresentation}
+diff --git a/src/pages/reader/interface.tsx b/src/pages/reader/interface.tsx
+index c61f911..28fc39e 100644
+--- a/src/pages/reader/interface.tsx
++++ b/src/pages/reader/interface.tsx
+@@ -44,6 +44,8 @@ export interface ReaderProps {
+ }
+ 
+ export interface ReaderState {
++  readerNavigationTab: string;
++  readerSearchRequest: {keyword:string;run:boolean;id:number}|null;
+   isReadingMenuOpen: boolean;
+   activeReadingMenuItem:
+     | "contents"
+diff --git a/src/reader-ui/adapters/contentsCommands.test.ts b/src/reader-ui/adapters/contentsCommands.test.ts
+new file mode 100644
+index 0000000..dfde767
+--- /dev/null
++++ b/src/reader-ui/adapters/contentsCommands.test.ts
+@@ -0,0 +1,30 @@
++import { buildContentsTree, currentContentsNode, createContentsCommands } from './contentsCommands';
++declare const it:any,expect:any,jest:any;
++const chapters=[{index:0,href:'part',label:'同名',subitems:[{index:1,href:'chapter#one',label:'同名'},{index:1,href:'chapter#two',label:'同名'}]}];
++it('retains duplicate labels and anchor identities, expands the current ancestors',()=>{
++ const tree=buildContentsTree(chapters), nodes=tree[0].children;
++ expect(new Set([tree[0].id,...nodes.map(n=>n.id)]).size).toBe(3);
++ expect(currentContentsNode(tree,{chapterHref:'chapter#two',chapterDocIndex:1})?.id).toBe(nodes[1].id);
++ expect(nodes[1].ancestors).toEqual([tree[0].id]);
++ expect(currentContentsNode(tree,{chapterHref:'chapter#missing',chapterDocIndex:1})).toBeUndefined();
++});
++it('delegates original chapter arguments, records history only on success and permits retry',async()=>{
++ const goToChapter=jest.fn().mockRejectedValueOnce(new Error('定位失败')).mockResolvedValue(undefined), history=jest.fn(), select=jest.fn();
++ const commands=createContentsCommands({rendition:{goToChapter},readPosition:()=>({percentage:.2}),onSuccess:select,onHistory:history,isCurrent:()=>true});
++ const node=buildContentsTree(chapters)[0].children[1];
++ await expect(commands.jump(node)).rejects.toThrow('定位失败');expect(history).not.toHaveBeenCalled();expect(select).not.toHaveBeenCalled();
++ await commands.jump(node);expect(goToChapter).toHaveBeenLastCalledWith(1,'chapter#two','同名');expect(history).toHaveBeenCalledWith({percentage:.2});expect(select).toHaveBeenCalledWith(node);
++});
++it('prevents overlap and stale completion after switching books',async()=>{
++ let finish:any,current=true;const history=jest.fn(),select=jest.fn(),goToChapter=jest.fn(()=>new Promise(r=>finish=r));
++ const commands=createContentsCommands({rendition:{goToChapter},readPosition:()=>({}),onHistory:history,onSuccess:select,isCurrent:()=>current});
++ const node=buildContentsTree(chapters)[0];const pending=commands.jump(node);
++ await expect(commands.jump(node)).rejects.toThrow('正在定位');current=false;finish();await pending;expect(history).not.toHaveBeenCalled();expect(select).not.toHaveBeenCalled();
++ await expect(commands.jump(node)).rejects.toThrow('图书已切换');expect(goToChapter).toHaveBeenCalledTimes(1);
++});
++it('keeps deeply nested chapter identities bounded rather than recursively escaping parent ids',()=>{
++ let chapter:any={index:20,href:'leaf',label:'叶节点'};
++ for(let level=19;level>=0;level--)chapter={index:level,href:`chapter-${level}`,label:'章节',subitems:[chapter]};
++ let node=buildContentsTree([chapter])[0];while(node.children.length)node=node.children[0];
++ expect(node.id.length).toBeLessThan(2000);
++});
+diff --git a/src/reader-ui/adapters/contentsCommands.ts b/src/reader-ui/adapters/contentsCommands.ts
+new file mode 100644
+index 0000000..2a86d5a
+--- /dev/null
++++ b/src/reader-ui/adapters/contentsCommands.ts
+@@ -0,0 +1,42 @@
++/** Chapter identities belong to the UI; all navigation stays in the existing rendition. */
++export interface ContentsNode {
++ id:string; label:string; href:string; index:number; ancestors:string[]; children:ContentsNode[];
++}
++export function buildContentsTree(items:any[]):ContentsNode[] {
++ const walk=(entries:any[],path:unknown[],ancestors:string[]):ContentsNode[] => (entries || []).map((item,occurrence)=>{
++  const nextPath=[...path,[item.index,item.href,occurrence]],id=JSON.stringify(nextPath);
++  return {id,label:String(item.label || '未命名章节'),href:item.href,index:item.index,ancestors,children:walk(item.subitems,nextPath,[...ancestors,id])};
++ });
++ return walk(items,[],[]);
++}
++export function flattenContents(nodes:ContentsNode[]):ContentsNode[] {
++ return nodes.flatMap(node=>[node,...flattenContents(node.children)]);
++}
++export function currentContentsNode(nodes:ContentsNode[],position:any):ContentsNode|undefined {
++ const flat=flattenContents(nodes),href=position?.chapterHref;
++ if(href) {
++  const exact=flat.find(n=>n.href===href);
++  if(exact) return exact;
++  // A fragment is an intentional destination, never substitute a sibling anchor.
++  if(String(href).includes('#')) return undefined;
++  return flat.find(n=>n.href?.split('#')[0]===href && n.index===Number(position.chapterDocIndex));
++ }
++ return flat.find(n=>n.index===Number(position?.chapterDocIndex) && n.label===position?.chapterTitle);
++}
++export function createContentsCommands({rendition,readPosition,onHistory,onSuccess,isCurrent}:{
++ rendition:any;readPosition:()=>unknown;onHistory:(position:any)=>void;onSuccess:(node:ContentsNode)=>void;isCurrent:()=>boolean;
++}) {
++ let busy=false;
++ return {jump:async(node:ContentsNode)=>{
++  if(busy) throw new Error('正在定位，请稍候');
++  if(!isCurrent()) throw new Error('图书已切换，请重新打开目录');
++  if(!rendition) throw new Error('正文尚未准备好');
++  busy=true;
++  try {
++   const previous=readPosition();
++   await rendition.goToChapter(node.index,node.href,node.label);
++   if(!isCurrent()) return;
++   onHistory(previous);onSuccess(node);
++  } finally {busy=false;}
++ }};
++}
+diff --git a/src/reader-ui/adapters/navigationCommands.test.ts b/src/reader-ui/adapters/navigationCommands.test.ts
+new file mode 100644
+index 0000000..2550fd3
+--- /dev/null
++++ b/src/reader-ui/adapters/navigationCommands.test.ts
+@@ -0,0 +1,22 @@
++import { parseSavedLocation,createNavigationCommands,loadReadingMarks } from './navigationCommands';
++declare const it:any,expect:any,jest:any;
++it('accepts native locations and legacy EPUB CFIs, refuses empty or malformed anchors',()=>{
++ expect(parseSavedLocation('epubcfi(/6/2!/4/2:0)')).toEqual({cfi:'epubcfi(/6/2!/4/2:0)',count:'ignore'});
++ expect(parseSavedLocation(JSON.stringify({page:3,fingerprint:'pdf',percentage:0,count:2}))).toMatchObject({page:3,percentage:0,count:2});
++ for(const invalid of ['','{}','bad','null','[]','{"cfi":""}'])expect(()=>parseSavedLocation(invalid)).toThrow('位置');
++});
++it('delegates saved anchors and search, retains history on success only and prevents cross-book navigation',async()=>{
++ const rendition={getPosition:()=>({page:1}),goToPosition:jest.fn().mockRejectedValueOnce(new Error('定位失败')).mockResolvedValue(undefined),doSearch:jest.fn().mockResolvedValue([{cfi:'{}',excerpt:'<b>text</b>'}]),highlightSearchNode:jest.fn()};
++ const history=jest.fn(),commands=createNavigationCommands({bookKey:'a',rendition,isCurrent:()=>true,onHistory:history,searchStyle:()=>({color:'red'})});
++ const mark={bookKey:'a',cfi:JSON.stringify({chapterDocIndex:0,chapterHref:'one',keyword:'测试',cfi:'epubcfi(/6)'})};
++ await expect(commands.jump(mark)).rejects.toThrow('定位失败');expect(history).not.toHaveBeenCalled();
++ await commands.jump(mark,true);expect(JSON.parse(rendition.goToPosition.mock.calls[1][0])).toMatchObject({chapterDocIndex:0,chapterHref:'one',count:'ignore'});expect(history).toHaveBeenCalledWith({page:1});expect(rendition.highlightSearchNode).toHaveBeenCalledWith('测试',{color:'red'});
++ await expect(commands.jump({...mark,bookKey:'b'})).rejects.toThrow('当前图书');
++ const result=await commands.search('  测试  ');expect(rendition.doSearch).toHaveBeenCalledWith('测试');expect(result[0].excerpt).toBe('<b>text</b>');
++});
++it('hydrates only indexed marks belonging to the current book and never falls back to all records',async()=>{
++ const store={getRecord:jest.fn(async(key:string)=>({key,bookKey:key==='wrong'?'b':'a',text:'原文'}))};
++ expect(await loadReadingMarks('a','notes',[],store)).toEqual([]);expect(store.getRecord).not.toHaveBeenCalled();
++ const result=await loadReadingMarks('a','notes',[{key:'one',bookKey:'a'},{key:'foreign',bookKey:'b'},{key:'wrong',bookKey:'a'}],store);
++ expect(result.map(m=>m.key)).toEqual(['one']);expect(store.getRecord).toHaveBeenCalledTimes(2);
++});
+diff --git a/src/reader-ui/adapters/navigationCommands.ts b/src/reader-ui/adapters/navigationCommands.ts
+new file mode 100644
+index 0000000..5112584
+--- /dev/null
++++ b/src/reader-ui/adapters/navigationCommands.ts
+@@ -0,0 +1,27 @@
++export function parseSavedLocation(cfi:string):any {
++ let location:any;
++ try {location=JSON.parse(cfi);}catch{
++  if(typeof cfi==='string'&&/^epubcfi\(.+\)$/.test(cfi))location={cfi};
++ }
++ if(!location||typeof location!=='object'||Array.isArray(location)||!(location.cfi||location.chapterHref||Number.isFinite(location.page)||Number.isFinite(location.percentage)||Number.isFinite(location.chapterDocIndex)))throw new Error('保存的位置无效，请重新选择原文');
++ return {...location,count:Object.prototype.hasOwnProperty.call(location,'cfi')?'ignore':location.count};
++}
++export async function loadReadingMarks(bookKey:string,tab:string,index:any[],store:{getRecord:(key:string,table:string)=>Promise<any>}):Promise<any[]> {
++ const own=(index || []).filter(item=>item.bookKey===bookKey);
++ if(tab==='bookmarks')return [...own].reverse();
++ const records=await Promise.all(own.map(item=>store.getRecord(item.key,'notes')));
++ return records.filter(item=>item?.bookKey===bookKey);
++}
++export function createNavigationCommands({bookKey,rendition,isCurrent,onHistory,searchStyle}:{bookKey:string;rendition:any;isCurrent:()=>boolean;onHistory:(position:any)=>void;searchStyle:()=>any}) {
++ let busy=false;
++ const ready=()=>{if(!isCurrent())throw new Error('图书已切换，请重新打开导航');if(!rendition)throw new Error('正文尚未准备好');};
++ return {
++  search:async(query:string)=>{ready();const keyword=query.trim();if(!keyword)throw new Error('请输入搜索文字');const result=await rendition.doSearch(keyword);return Array.isArray(result)?result:[];},
++  jump:async(item:{bookKey?:string;cfi:string},highlight=false)=>{
++   ready();if(item.bookKey&&item.bookKey!==bookKey)throw new Error('该位置不属于当前图书');
++   if(busy)throw new Error('正在定位，请稍候');const position=parseSavedLocation(item.cfi);busy=true;
++   try{const previous=rendition.getPosition();await rendition.goToPosition(JSON.stringify(position));if(!isCurrent())return;onHistory(previous);if(highlight&&position.keyword)await rendition.highlightSearchNode(position.keyword,searchStyle());}
++   finally{busy=false;}
++  }
++ };
++}
+diff --git a/src/reader-ui/adapters/searchResults.ts b/src/reader-ui/adapters/searchResults.ts
+new file mode 100644
+index 0000000..9d95d43
+--- /dev/null
++++ b/src/reader-ui/adapters/searchResults.ts
+@@ -0,0 +1,61 @@
++export interface SearchItemWithKey {
++  key: string;
++  item: any;
++  index: number;
++}
++
++export interface SearchResultGroup {
++  docIndex: number;
++  title: string;
++  items: SearchItemWithKey[];
++}
++
++// 解析单条 search item 的 cfi（JSON 字符串），安全容错
++const parseLocation = (
++  item: any
++): { chapterTitle: string; chapterDocIndex: number } => {
++  let bookLocation: any = {};
++  try {
++    bookLocation = JSON.parse(item.cfi) || {};
++  } catch {
++    bookLocation = {};
++  }
++  const rawIndex = bookLocation.chapterDocIndex;
++  const docIndex =
++    typeof rawIndex === "number" ? rawIndex : parseInt(rawIndex, 10);
++  return {
++    chapterTitle: bookLocation.chapterTitle || "",
++    chapterDocIndex: Number.isFinite(docIndex) ? docIndex : 0,
++  };
++};
++
++// 生成稳定 key：同章同位置可能 cfi 重复，追加 index 兜底保证唯一
++export const buildSearchItemKey = (item: any, index: number): string => {
++  const { chapterDocIndex } = parseLocation(item);
++  return `${chapterDocIndex}:${item.cfi}:${index}`;
++};
++
++// 按 chapterDocIndex 升序分组，组内保留搜索返回顺序
++export const groupSearchResults = (searchList: any[]): SearchResultGroup[] => {
++  const map = new Map<number, SearchResultGroup>();
++  for (let i = 0; i < searchList.length; i++) {
++    const item = searchList[i];
++    const { chapterDocIndex, chapterTitle } = parseLocation(item);
++    let group = map.get(chapterDocIndex);
++    if (!group) {
++      group = {
++        docIndex: chapterDocIndex,
++        title: chapterTitle,
++        items: [],
++      };
++      map.set(chapterDocIndex, group);
++    }
++    group.items.push({
++      key: buildSearchItemKey(item, i),
++      item,
++      index: i,
++    });
++  }
++  return Array.from(map.values()).sort((a, b) => a.docIndex - b.docIndex);
++};
++
+diff --git a/src/reader-ui/primitives/Controls.tsx b/src/reader-ui/primitives/Controls.tsx
+index adf08e9..eaf15bb 100644
+--- a/src/reader-ui/primitives/Controls.tsx
++++ b/src/reader-ui/primitives/Controls.tsx
+@@ -47,7 +47,7 @@ export function Select({
+     mode
+   } = useAppearance();
+   const container = useOverlayContainer();
+-  const control = <BrickSelect.Root value={value} onValueChange={onChange}><BrickSelect.Trigger aria-label={label}><BrickSelect.Value /></BrickSelect.Trigger><BrickSelect.Portal container={container}><BrickSelect.Content className={tokens.scope} data-ui-mode={mode}>{options.map(option => <BrickSelect.Item value={option.value} key={option.value}>{option.label}</BrickSelect.Item>)}</BrickSelect.Content></BrickSelect.Portal></BrickSelect.Root>;
++  const control = <BrickSelect.Root value={value} onValueChange={onChange}><BrickSelect.Trigger aria-label={label}><BrickSelect.Value placeholder={options.find(option => option.value === value)?.label || "请选择"} /></BrickSelect.Trigger><BrickSelect.Portal container={container}><BrickSelect.Content className={tokens.scope} data-ui-mode={mode}>{options.map(option => <BrickSelect.Item value={option.value} key={option.value}>{option.label}</BrickSelect.Item>)}</BrickSelect.Content></BrickSelect.Portal></BrickSelect.Root>;
+   return hideLabel ? control : <Field label={label}>{control}</Field>;
+ }
+ export function Message({
+diff --git a/src/reader-ui/primitives/Select.test.tsx b/src/reader-ui/primitives/Select.test.tsx
+new file mode 100644
+index 0000000..bb9ade8
+--- /dev/null
++++ b/src/reader-ui/primitives/Select.test.tsx
+@@ -0,0 +1,17 @@
++import React,{act} from 'react';
++import {createRoot} from 'react-dom/client';
++import {Select} from './Controls';
++declare const it:any,expect:any,jest:any;
++(globalThis as any).IS_REACT_ACT_ENVIRONMENT=true;
++jest.mock('../theme/AppearanceProvider',()=>({useAppearance:()=>({mode:'dark'})}));
++jest.mock('../overlays/OverlayProvider',()=>({useOverlayContainer:()=>null}));
++jest.mock('@flowstack-ui/brick',()=>{
++ const React=require('react'),Ctx=React.createContext('');const Pass=({children}:any)=><div>{children}</div>;
++ return {Field:{Root:Pass,Label:Pass},Select:{Root:({value,children}:any)=><Ctx.Provider value={value}>{children}</Ctx.Provider>,Trigger:({children,...props}:any)=><button {...props}>{children}</button>,Value:({placeholder}:any)=>{const value=React.useContext(Ctx);return <span>{value||placeholder}</span>;},Portal:()=>null,Content:Pass,Item:Pass}};
++});
++it('shows the persisted empty option label instead of an empty default field',async()=>{
++ const el=document.createElement('div');document.body.append(el);const root=createRoot(el);
++ await act(async()=>root.render(<Select label="图书排版" value="" onChange={()=>{}} options={[{value:'',label:'默认'},{value:'kookit',label:'推荐排版'}]}/>));
++ expect(el.querySelector('button')?.textContent).toBe('默认');
++ await act(async()=>root.unmount());el.remove();
++});
+diff --git a/src/reader-ui/reader/BookmarksPanel.test.tsx b/src/reader-ui/reader/BookmarksPanel.test.tsx
+new file mode 100644
+index 0000000..a1be69d
+--- /dev/null
++++ b/src/reader-ui/reader/BookmarksPanel.test.tsx
+@@ -0,0 +1,24 @@
++import React,{act} from 'react';
++import {createRoot} from 'react-dom/client';
++import {Simulate} from 'react-dom/test-utils';
++import {BookmarksPanel} from './BookmarksPanel';
++import DatabaseService from '../../utils/storage/databaseService';
++declare const it:any,expect:any,jest:any;
++(globalThis as any).IS_REACT_ACT_ENVIRONMENT=true;
++jest.mock('../../utils/storage/databaseService',()=>({__esModule:true,default:{getRecord:require('@jest/globals').jest.fn(),deleteRecord:require('@jest/globals').jest.fn(),saveRecord:require('@jest/globals').jest.fn()}}));
++jest.mock('../../utils/reader/readerCenterAnnotationBridge',()=>({postAnnotationDelete:require('@jest/globals').jest.fn()}));
++jest.mock('../../assets/lib/kookit-extra-browser.min',()=>({ConfigService:{}}));
++jest.mock('../primitives/Controls',()=>({Button:({children,...props}:any)=><button {...props}>{children}</button>,Input:(props:any)=><input {...props}/>,Message:({children,error}:any)=><p role={error?'alert':'status'}>{children}</p>}));
++jest.mock('../overlays/Dialog',()=>({Dialog:({label,children,footer}:any)=><section role="dialog" aria-label={label}>{children}{footer}</section>}));
++it('filters own indexed bookmarks, retains failed deletion for retry, refreshes the header after success',async()=>{
++ const record={key:'mark',bookKey:'a',label:'自己的书签',cfi:JSON.stringify({chapterHref:'one',percentage:0}),percentage:'0'};
++ (DatabaseService.getRecord as any).mockResolvedValue(record);(DatabaseService.deleteRecord as any).mockRejectedValueOnce(new Error('存储不可用')).mockResolvedValue(undefined);
++ const props:any={currentBook:{key:'a'},currentTab:'bookmarks',htmlBook:{key:'a',rendition:{getPosition:()=>({}),goToPosition:jest.fn()}},bookmarks:[record,{key:'foreign',bookKey:'b',label:'其他图书'}],handleFetchBookmarks:jest.fn(),handleJumpPosition:jest.fn()};
++ const el=document.createElement('div');document.body.append(el);const root=createRoot(el);
++ await act(async()=>root.render(<BookmarksPanel {...props}/>));expect(el.textContent).toContain('自己的书签');expect(el.textContent).not.toContain('其他图书');
++ const button=(text:string)=>Array.from(el.querySelectorAll('button')).find(b=>b.textContent===text)!;
++ await act(async()=>Simulate.click(button('删除书签')));expect(DatabaseService.deleteRecord).not.toHaveBeenCalled();
++ await act(async()=>Simulate.click(button('确认删除')));expect(el.querySelector('[role="dialog"]')?.textContent).toContain('存储不可用');expect(props.handleFetchBookmarks).not.toHaveBeenCalled();
++ await act(async()=>Simulate.click(button('确认删除')));expect(props.handleFetchBookmarks).toHaveBeenCalledTimes(1);expect(el.querySelector('[role="dialog"]')).toBeNull();expect(el.textContent).toContain('本书暂无书签');
++ await act(async()=>root.unmount());el.remove();
++});
+diff --git a/src/reader-ui/reader/BookmarksPanel.tsx b/src/reader-ui/reader/BookmarksPanel.tsx
+new file mode 100644
+index 0000000..c0eee02
+--- /dev/null
++++ b/src/reader-ui/reader/BookmarksPanel.tsx
+@@ -0,0 +1,48 @@
++import React from 'react';
++import type {NavListProps} from '../../containers/lists/navList/interface';
++import DatabaseService from '../../utils/storage/databaseService';
++import {createNavigationCommands,loadReadingMarks} from '../adapters/navigationCommands';
++import {createAnnotationCommands} from '../adapters/annotationCommands';
++import {postAnnotationDelete} from '../../utils/reader/readerCenterAnnotationBridge';
++import {formatReadingPercentage} from '../../components/readerKnowledgeCenter/knowledgePresentation';
++import {Button,Input,Message} from '../primitives/Controls';
++import {Dialog} from '../overlays/Dialog';
++import css from './NavigationWorkspace.module.css';
++export function BookmarksPanel(props:NavListProps) {
++ const [records,setRecords]=React.useState<any[]>([]),[loading,setLoading]=React.useState(true),[error,setError]=React.useState(''),[query,setQuery]=React.useState(''),[revision,retry]=React.useReducer(n=>n+1,0),[confirm,setConfirm]=React.useState<any>(null),[busy,setBusy]=React.useState(false),[jumping,setJumping]=React.useState(false);
++ const mounted=React.useRef(true),live=React.useRef(props),pending=React.useRef(false),deleteTrigger=React.useRef<HTMLElement>(null);live.current=props;
++ const rendition=props.htmlBook?.key===props.currentBook.key?props.htmlBook.rendition:null;
++ const index=props.currentTab==='bookmarks'?props.bookmarks:props.currentTab==='notes'?props.notes:props.highlights;
++ React.useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;};},[]);
++ React.useEffect(()=>{
++  let active=true;setLoading(true);setError('');setRecords([]);setQuery('');setConfirm(null);
++  loadReadingMarks(props.currentBook.key,props.currentTab,index,DatabaseService).then(items=>{if(active){setRecords(items);setLoading(false);}},reason=>{if(active){setError(reason instanceof Error?reason.message:'读取失败，请重试');setLoading(false);}});
++  return()=>{active=false;};
++ },[props.currentBook.key,props.currentTab,index,revision]);
++ const commands=React.useMemo(()=>createNavigationCommands({bookKey:props.currentBook.key,rendition,
++  isCurrent:()=>mounted.current&&live.current.currentBook.key===props.currentBook.key&&live.current.htmlBook?.rendition===rendition,
++  onHistory:position=>live.current.handleJumpPosition(position),searchStyle:()=>({})
++ }),[props.currentBook.key,rendition]);
++ const label=props.currentTab==='bookmarks'?'书签':props.currentTab==='notes'?'笔记':'划线';
++ const keyword=query.trim().toLocaleLowerCase(),filtered=records.filter(item=>[item.label,item.chapter,item.text,item.notes,...(item.tag||[])].filter(Boolean).join(' ').toLocaleLowerCase().includes(keyword));
++ const remove=async()=>{
++  if(pending.current||!confirm)return;pending.current=true;setBusy(true);setError('');
++  const book=props.currentBook,item=confirm,tab=props.currentTab;
++  try{
++   if(live.current.currentBook.key!==book.key)throw new Error('图书已切换，请重新操作');
++   if(tab==='bookmarks'){
++    const stored=await DatabaseService.getRecord(item.key,'bookmarks');
++    if(!stored||stored.bookKey!==book.key)throw new Error('书签已不存在或不属于当前图书');
++    await DatabaseService.deleteRecord(item.key,'bookmarks');live.current.handleFetchBookmarks();
++   }else{
++    const annotation=createAnnotationCommands({bookKey:book.key,store:DatabaseService,rendition,publishUpsert:()=>{},publishDelete:note=>{postAnnotationDelete(note,book);live.current.handleFetchNotes();}});
++    await annotation.deleteAnnotation(item.key);
++   }
++   if(mounted.current&&live.current.currentBook.key===book.key){setRecords(items=>items.filter(record=>record.key!==item.key));setConfirm(null);}
++  }catch(reason){if(mounted.current)setError(reason instanceof Error?reason.message:'删除失败，请重试');}
++  finally{pending.current=false;if(mounted.current)setBusy(false);}
++ };
++ return <div className={css.workspace}><Input aria-label={`搜索${label}`} placeholder={`搜索${label}、章节或标签`} value={query} onChange={e=>setQuery(e.target.value)}/>{loading?<Message>正在读取{label}…</Message>:!filtered.length&&<Message>{keyword?'没有匹配结果':`本书暂无${label}`}</Message>}{error&&!confirm&&<><Message error>{error}</Message><Button onClick={retry}>重新读取</Button></>}{filtered.map(item=><article className={css.mark} key={item.key}><span className={css.meta}>{item.chapter || '未标章节'} · {formatReadingPercentage(item.percentage) || '进度未知'}</span>{props.currentTab==='bookmarks'?<p>{item.label || '未命名书签'}</p>:<><blockquote className={css.quote}>{item.text}</blockquote>{item.notes&&item.notes!=='annotation'&&<p>{item.notes}</p>}<span className={css.meta}>{(item.tag || []).map((tag:string)=>`#${tag}`).join(' ')}</span></>}<div className={css.actions}><Button aria-disabled={jumping} onClick={async()=>{
++  if(pending.current)return;pending.current=true;setJumping(true);setError('');try{await commands.jump(item);}catch(reason){if(mounted.current)setError(reason instanceof Error?reason.message:'无法返回原文');}finally{pending.current=false;if(mounted.current)setJumping(false);}
++ }}>回到原文</Button><Button onClick={e=>{(deleteTrigger as React.MutableRefObject<HTMLElement|null>).current=e.currentTarget;setError('');setConfirm(item);}}>删除{label}</Button></div></article>)}{confirm&&<Dialog open label={`删除${label}`} triggerRef={deleteTrigger} onClose={()=>{if(!busy)setConfirm(null);}} footer={<><Button disabled={busy} onClick={()=>setConfirm(null)}>取消</Button><Button disabled={busy} onClick={remove}>{busy?'正在删除…':'确认删除'}</Button></>}><p>删除后将无法从这里恢复。{props.currentTab!=='bookmarks'?'对应的原文标注也会移除。':''}</p>{error&&<Message error>{error}</Message>}</Dialog>}</div>;
++}
+diff --git a/src/reader-ui/reader/ContentsPanel.module.css b/src/reader-ui/reader/ContentsPanel.module.css
+new file mode 100644
+index 0000000..c61513d
+--- /dev/null
++++ b/src/reader-ui/reader/ContentsPanel.module.css
+@@ -0,0 +1,4 @@
++.contents { display:grid; gap:12px; min-width:0; color:var(--ui-text); }
++.actions { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
++.actions > span { margin-right:auto; font-size:13px; color:var(--ui-secondary); }
++.contents [data-slot="tree-item-text"] { overflow-wrap:anywhere; white-space:normal; }
+diff --git a/src/reader-ui/reader/ContentsPanel.tsx b/src/reader-ui/reader/ContentsPanel.tsx
+new file mode 100644
+index 0000000..0259961
+--- /dev/null
++++ b/src/reader-ui/reader/ContentsPanel.tsx
+@@ -0,0 +1,20 @@
++import React from 'react';
++import { Tree } from '@flowstack-ui/brick';
++import { Button, Input, Message } from '../primitives/Controls';
++import { ContentsNode, flattenContents } from '../adapters/contentsCommands';
++import css from './ContentsPanel.module.css';
++export function ContentsPanel({nodes,current,expanded,onExpandedChange,onJump}:{nodes:ContentsNode[];current?:string;expanded:string[];onExpandedChange:(ids:string[])=>void;onJump:(node:ContentsNode)=>Promise<void>}) {
++ const [query,setQuery]=React.useState(''),[busy,setBusy]=React.useState(false),[error,setError]=React.useState('');
++ const mounted=React.useRef(true),pending=React.useRef(false);
++ React.useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;};},[]);
++ const flat=React.useMemo(()=>flattenContents(nodes),[nodes]);
++ const keyword=query.trim().toLocaleLowerCase(),results=keyword?flat.filter(n=>n.label.toLocaleLowerCase().includes(keyword)):nodes;
++ const jump=async(value:string|string[]|null)=>{
++  const node=flat.find(n=>n.id===value);if(!node||pending.current)return;
++  pending.current=true;setBusy(true);setError('');
++  try{await onJump(node);}catch(reason){if(mounted.current)setError(reason instanceof Error?reason.message:'无法定位，请重试');}
++  finally{pending.current=false;if(mounted.current)setBusy(false);}
++ };
++ const renderNode=(node:ContentsNode):React.ReactNode=><Tree.Item key={node.id} value={node.id} label={node.label} expandable={!keyword&&!!node.children.length} aria-current={current===node.id?'location':undefined}><Tree.ItemContent><Tree.Indicator/><Tree.ItemText>{node.label}</Tree.ItemText></Tree.ItemContent>{!keyword&&!!node.children.length&&<Tree.Group>{node.children.map(renderNode)}</Tree.Group>}</Tree.Item>;
++ return <section className={css.contents} aria-label="章节浏览"><Input aria-label="搜索章节标题" placeholder="搜索章节标题" value={query} onChange={e=>setQuery(e.target.value)}/><div className={css.actions}><span>{keyword?`找到 ${results.length} 个章节`:`共 ${flat.length} 个章节`}</span>{!keyword&&<><Button size="sm" onClick={()=>onExpandedChange(flat.filter(n=>n.children.length).map(n=>n.id))}>展开全部</Button><Button size="sm" onClick={()=>onExpandedChange([])}>收起全部</Button></>}</div>{busy&&<Message>正在定位章节…</Message>}{error&&<Message error>{error}</Message>}{!results.length?<Message>{keyword?'没有匹配的章节':'本书暂无目录'}</Message>:<Tree.Root aria-label={keyword?'章节搜索结果':'章节目录'} value={current || null} onValueChange={value=>{void jump(value);}} expandedValue={keyword?[]:expanded} onExpandedValueChange={onExpandedChange} variant="plain" size="md" showGuide>{results.map(renderNode)}</Tree.Root>}</section>;
++}
+diff --git a/src/reader-ui/reader/ContentsWorkspace.tsx b/src/reader-ui/reader/ContentsWorkspace.tsx
+new file mode 100644
+index 0000000..f87287c
+--- /dev/null
++++ b/src/reader-ui/reader/ContentsWorkspace.tsx
+@@ -0,0 +1,30 @@
++import React from 'react';
++import type { ContentListProps } from '../../containers/lists/contentList/interface';
++import { ConfigService } from '../../assets/lib/kookit-extra-browser.min';
++import { buildContentsTree, createContentsCommands, currentContentsNode, flattenContents } from '../adapters/contentsCommands';
++import { subscribeRendition } from '../adapters/readerEngine';
++import { ContentsPanel } from './ContentsPanel';
++import { Message } from '../primitives/Controls';
++export function ContentsWorkspace(props:ContentListProps) {
++ const rendition=props.htmlBook?.key===props.currentBook.key?props.htmlBook.rendition:null;
++ const nodes=React.useMemo(()=>buildContentsTree(props.htmlBook?.chapters || []),[props.htmlBook]);
++ const [current,setCurrent]=React.useState<string>(),[expanded,setExpanded]=React.useState<string[]>(()=>ConfigService.getReaderConfig('isExpandContent')==='yes'?flattenContents(nodes).filter(n=>n.children.length).map(n=>n.id):[]);
++ const live=React.useRef(props),mounted=React.useRef(true);live.current=props;
++ React.useEffect(()=>{
++  mounted.current=true;if(!rendition)return()=>{mounted.current=false;};
++  const refresh=()=>{
++   const node=currentContentsNode(nodes,rendition.getPosition() || {});
++   setCurrent(node?.id);if(node)setExpanded(previous=>Array.from(new Set([...previous,...node.ancestors])));
++  };
++  refresh();const stop=subscribeRendition(rendition,['rendered','page-changed'],refresh);
++  return()=>{mounted.current=false;stop();};
++ },[rendition,nodes]);
++ const commands=React.useMemo(()=>createContentsCommands({rendition,
++  readPosition:()=>rendition.getPosition(),
++  isCurrent:()=>mounted.current&&live.current.currentBook.key===props.currentBook.key&&live.current.htmlBook?.rendition===rendition,
++  onHistory:position=>live.current.handleJumpPosition(position),
++  onSuccess:node=>{setCurrent(node.id);live.current.handleCurrentChapter(node.label);live.current.handleCurrentChapterIndex(node.index);}
++ }),[rendition,props.currentBook.key]);
++ if(!rendition)return <Message>正在准备章节目录…</Message>;
++ return <ContentsPanel key={props.currentBook.key} nodes={nodes} current={current} expanded={expanded} onExpandedChange={ids=>{setExpanded(ids);ConfigService.setReaderConfig('isExpandContent',ids.length?'yes':'no');}} onJump={commands.jump}/>;
++}
+diff --git a/src/reader-ui/reader/NavigationSearch.test.tsx b/src/reader-ui/reader/NavigationSearch.test.tsx
+new file mode 100644
+index 0000000..c9bc9b8
+--- /dev/null
++++ b/src/reader-ui/reader/NavigationSearch.test.tsx
+@@ -0,0 +1,29 @@
++import React,{act} from 'react';
++import {createRoot} from 'react-dom/client';
++import {Simulate} from 'react-dom/test-utils';
++import {NavigationSearch} from './NavigationSearch';
++declare const it:any,expect:any,jest:any;
++(globalThis as any).IS_REACT_ACT_ENVIRONMENT=true;
++jest.mock('../primitives/Controls',()=>({Button:({children,...props}:any)=><button {...props}>{children}</button>,Input:require('react').forwardRef((props:any,ref:any)=><input ref={ref} {...props}/>),Message:({children,error}:any)=><p role={error?'alert':'status'}>{children}</p>}));
++it('ignores cancelled/stale results, shows retry errors and renders search excerpts as text',async()=>{
++ const el=document.createElement('div');document.body.append(el);const root=createRoot(el);let resolve:any;
++ const commands={search:jest.fn().mockImplementationOnce(()=>new Promise(r=>resolve=r)).mockRejectedValueOnce(new Error('索引失败')).mockResolvedValue([{cfi:JSON.stringify({chapterTitle:'第一章'}),excerpt:'<img src=x onerror=bad()>正文'}]),jump:jest.fn().mockRejectedValueOnce(new Error('定位失败')).mockResolvedValue(undefined)};
++ await act(async()=>root.render(<NavigationSearch commands={commands}/>));
++ const input=()=>el.querySelector('input')!,form=()=>el.querySelector('form')!,button=(text:string)=>Array.from(el.querySelectorAll('button')).find(b=>b.textContent===text)!;
++ await act(async()=>Simulate.change(input(),{target:{value:'旧词'}} as any));
++ await act(async()=>Simulate.submit(form()));
++ await act(async()=>Simulate.change(input(),{target:{value:'新词'}} as any));
++ await act(async()=>resolve([{excerpt:'过期结果'}]));expect(el.textContent).not.toContain('过期结果');
++ await act(async()=>Simulate.submit(form()));expect(el.querySelector('[role="alert"]')?.textContent).toBe('索引失败');
++ await act(async()=>Simulate.submit(form()));expect(el.textContent).toContain('找到 1 处结果');expect(el.querySelector('img')).toBeNull();expect(el.textContent).toContain('<img src=x onerror=bad()>正文');
++ await act(async()=>Simulate.click(button('前往第 1 处结果')));expect(el.textContent).toContain('定位失败');
++ await act(async()=>Simulate.click(button('前往第 1 处结果')));expect(commands.jump).toHaveBeenCalledTimes(2);
++ await act(async()=>root.unmount());el.remove();
++});
++
++it('receives selected text through the public request and searches without legacy DOM clicks',async()=>{
++ const el=document.createElement('div');document.body.append(el);const root=createRoot(el),commands={search:jest.fn().mockResolvedValue([]),jump:jest.fn()};
++ await act(async()=>root.render(<NavigationSearch commands={commands} request={{keyword:'所选原文',run:true,id:1}}/>));
++ expect(el.querySelector('input')?.value).toBe('所选原文');expect(commands.search).toHaveBeenCalledWith('所选原文');expect(document.activeElement).toBe(el.querySelector('input'));
++ expect(el.textContent).toContain('没有找到匹配内容');await act(async()=>root.unmount());el.remove();
++});
+diff --git a/src/reader-ui/reader/NavigationSearch.tsx b/src/reader-ui/reader/NavigationSearch.tsx
+new file mode 100644
+index 0000000..52c9d07
+--- /dev/null
++++ b/src/reader-ui/reader/NavigationSearch.tsx
+@@ -0,0 +1,24 @@
++import React from 'react';
++import { Button,Input,Message } from '../primitives/Controls';
++import css from './NavigationWorkspace.module.css';
++export function NavigationSearch({commands,request}:{request?:{keyword:string;run:boolean;id:number}|null;commands:{search:(query:string)=>Promise<any[]>;jump:(item:any,highlight?:boolean)=>Promise<void>}}) {
++ const [query,setQuery]=React.useState(''),[results,setResults]=React.useState<any[]|null>(null),[busy,setBusy]=React.useState(false),[error,setError]=React.useState(''),[jumping,setJumping]=React.useState(false);
++ const sequence=React.useRef(0),mounted=React.useRef(true),jumpPending=React.useRef(false);
++ React.useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;sequence.current++;};},[commands]);
++ const input=React.useRef<HTMLInputElement>(null);
++ const execute=async(keyword:string)=>{
++  const request=++sequence.current;setError('');setBusy(true);
++  try{const matches=await commands.search(keyword);if(mounted.current&&request===sequence.current)setResults(matches);}
++  catch(reason){if(mounted.current&&request===sequence.current)setError(reason instanceof Error?reason.message:'搜索失败，请重试');}
++  finally{if(mounted.current&&request===sequence.current)setBusy(false);}
++ };
++ React.useEffect(()=>{input.current?.focus();if(request){setQuery(request.keyword);setResults(null);setError('');if(request.run&&request.keyword.trim())void execute(request.keyword);}},[request,commands]);
++ return <div className={css.workspace}><form className={css.search} onSubmit={e=>{e.preventDefault();void execute(query);}}><Input ref={input} aria-label="搜索本书正文" placeholder="输入正文中的文字" value={query} onChange={e=>{setQuery(e.target.value);sequence.current++;setBusy(false);setResults(null);setError('');}}/><Button type="submit" disabled={!query.trim()}>{busy?'重新搜索':'搜索'}</Button></form>{busy&&<><Message>正在搜索本书…</Message><Button onClick={()=>{sequence.current++;setBusy(false);}}>停止等待</Button></>}{error&&<Message error>{error}</Message>}{results&&<Message>{results.length?`找到 ${results.length} 处结果`:'没有找到匹配内容'}</Message>}{results?.map((item,index)=>{
++  let chapter='';try{chapter=JSON.parse(item.cfi)?.chapterTitle || '';}catch{}
++  return <article className={css.mark} key={`${item.cfi}:${index}`}><span className={css.meta}>{chapter || '本书正文'}</span><p className={css.quote}>{String(item.excerpt || item.text || '搜索结果')}</p><Button aria-disabled={jumping} onClick={async()=>{
++   if(jumpPending.current)return;jumpPending.current=true;setJumping(true);setError('');
++   try{await commands.jump(item,true);}catch(reason){if(mounted.current)setError(reason instanceof Error?reason.message:'无法定位，请重试');}
++   finally{jumpPending.current=false;if(mounted.current)setJumping(false);}
++  }}>前往第 {index+1} 处结果</Button></article>;
++ })}</div>;
++}
+diff --git a/src/reader-ui/reader/NavigationWorkspace.module.css b/src/reader-ui/reader/NavigationWorkspace.module.css
+new file mode 100644
+index 0000000..bf66d2d
+--- /dev/null
++++ b/src/reader-ui/reader/NavigationWorkspace.module.css
+@@ -0,0 +1,9 @@
++.workspace { display:grid; gap:16px; min-width:0; color:var(--ui-text); }
++.tabs { max-width:100%; overflow-x:auto; scrollbar-width:thin; }
++.search { display:flex; gap:8px; min-width:0; }
++.search > input { min-width:0; flex:1; }
++.mark { display:grid; gap:12px; padding:16px; border:1px solid var(--ui-border-subtle); border-radius:12px; background:var(--ui-raised); min-width:0; }
++.mark p,.mark blockquote { margin:0; overflow-wrap:anywhere; white-space:pre-wrap; }
++.quote { line-height:1.7; }
++.meta { color:var(--ui-secondary); font-size:13px; overflow-wrap:anywhere; }
++.actions { display:flex; flex-wrap:wrap; gap:8px; }
+diff --git a/src/reader-ui/reader/NavigationWorkspace.tsx b/src/reader-ui/reader/NavigationWorkspace.tsx
+new file mode 100644
+index 0000000..0936c55
+--- /dev/null
++++ b/src/reader-ui/reader/NavigationWorkspace.tsx
+@@ -0,0 +1,33 @@
++import React from 'react';
++import {Tabs} from '@flowstack-ui/brick';
++import type {NavigationPanelProps} from '../../containers/panels/navigationPanel/interface';
++import ContentList from '../../containers/lists/contentList';
++import BookNavList from '../../containers/lists/navList';
++import {ConfigService,HighlightUtil} from '../../assets/lib/kookit-extra-browser.min';
++import {createNavigationCommands} from '../adapters/navigationCommands';
++import {NavigationSearch} from './NavigationSearch';
++import {Message,Button} from '../primitives/Controls';
++import css from './NavigationWorkspace.module.css';
++export const NAVIGATION_TABS=['contents','bookmarks','notes','highlights'] as const;
++export function getNavigationTabForKey(tab:string,key:string):string|null {
++ const i=NAVIGATION_TABS.indexOf(tab as any);if(i<0)return null;
++ if(key==='Home')return NAVIGATION_TABS[0];if(key==='End')return NAVIGATION_TABS[3];
++ return key==='ArrowLeft'?NAVIGATION_TABS[(i+3)%4]:key==='ArrowRight'?NAVIGATION_TABS[(i+1)%4]:null;
++}
++export function NavigationWorkspace(props:NavigationPanelProps) {
++ const [tab,setTab]=React.useState(props.requestedTab || 'contents'),[error,setError]=React.useState('');
++ const live=React.useRef(props),mounted=React.useRef(true);live.current=props;
++ const rendition=props.htmlBook?.key===props.currentBook.key?props.htmlBook.rendition:null;
++ React.useEffect(()=>{mounted.current=true;props.handleFetchBookmarks();return()=>{mounted.current=false;};},[props.currentBook.key]);
++ React.useEffect(()=>{if(props.requestedTab)setTab(props.requestedTab);},[props.requestedTab]);
++ const commands=React.useMemo(()=>createNavigationCommands({bookKey:props.currentBook.key,rendition,
++  isCurrent:()=>mounted.current&&live.current.currentBook.key===props.currentBook.key&&live.current.htmlBook?.rendition===rendition,
++  onHistory:position=>live.current.handleJumpPosition(position),
++  searchStyle:()=>new HighlightUtil(ConfigService).buildSearchHighlightStyle(props.currentBook.format==='PDF'&&!ConfigService.getAllListConfig('convertPDFBooks').includes(props.currentBook.key),ConfigService.getReaderConfig('textOrientation')==='vertical')
++ }),[props.currentBook.key,props.currentBook.format,rendition]);
++ const tabs=[['contents','目录'],['bookmarks','书签'],['notes','笔记'],['highlights','划线'],['search','搜索']];
++ return <div className={css.workspace}><Tabs.Root value={tab} onValueChange={value=>{setTab(value);props.onTabChange?.(value);}}><Tabs.List className={css.tabs} aria-label="阅读导航">{tabs.map(([value,label])=><Tabs.Trigger key={value} value={value}>{label}</Tabs.Trigger>)}</Tabs.List><Tabs.Content value="contents" inset="none"><ContentList/></Tabs.Content>{['bookmarks','notes','highlights'].map(value=><Tabs.Content key={value} value={value} inset="none"><BookNavList currentTab={value}/></Tabs.Content>)}<Tabs.Content value="search" inset="none"><NavigationSearch key={props.currentBook.key} commands={commands} request={props.searchRequest}/></Tabs.Content></Tabs.Root>{error&&<Message error>{error}</Message>}<Button size="sm" onClick={()=>{
++  try {ConfigService.setReaderConfig('isNavLocked',props.isNavLocked?'no':'yes');props.handleNavLock(!props.isNavLocked);props.renderBookFunc();setError('');}
++  catch(reason){setError(reason instanceof Error?reason.message:'更新导航固定状态失败');}
++ }}>{props.isNavLocked?'取消固定导航布局':'固定导航布局'}</Button></div>;
++}
+diff --git a/src/reader-ui/reader/NumericPreference.test.tsx b/src/reader-ui/reader/NumericPreference.test.tsx
+index ba9e9c0..0dcbef7 100644
+--- a/src/reader-ui/reader/NumericPreference.test.tsx
++++ b/src/reader-ui/reader/NumericPreference.test.tsx
+@@ -25,9 +25,7 @@ jest.mock('@flowstack-ui/brick', () => {
+     });
+   return {
+     Slider: {
+-      Root: ({
+-        children
+-      }: any) => <div>{children}</div>,
++      Root: ({children, ...props}: any) => <div role="slider" aria-label={props["aria-label"]}>{children}</div>,
+       Track: ({
+         children
+       }: any) => <div>{children}</div>,
+@@ -58,6 +56,7 @@ it('keeps exact numeric drafts until explicit apply and retains them after failu
+   const root = createRoot(el),
+     commit = jest.fn().mockRejectedValueOnce(new Error('保存失败')).mockResolvedValue(undefined);
+   await act(async () => root.render(<NumericPreference label="字号" value={18} min={13} max={40} step={1} onCommit={commit} />));
++  expect(el.querySelector('[role="slider"]')?.getAttribute('aria-label')).toBe('字号');
+   const input = el.querySelector('input')!;
+   await act(async () => Simulate.change(input, ({
+     target: {
+diff --git a/src/reader-ui/reader/NumericPreference.tsx b/src/reader-ui/reader/NumericPreference.tsx
+index a953f80..a70421b 100644
+--- a/src/reader-ui/reader/NumericPreference.tsx
++++ b/src/reader-ui/reader/NumericPreference.tsx
+@@ -57,9 +57,9 @@ export function NumericPreference({
+       }
+     }
+   };
+-  return <div className={css.numeric}><div className={css.numericHeading}><span>{label}</span><output>{draft ?? '—'}</output></div><Slider.Root value={[draft ?? value]} min={min} max={max} step={step} readOnly={busy} onValueChange={values => setDraft(values[0])} onValueCommit={values => {
++  return <div className={css.numeric}><div className={css.numericHeading}><span>{label}</span><output>{draft ?? '—'}</output></div><Slider.Root aria-label={label} value={[draft ?? value]} min={min} max={max} step={step} readOnly={busy} onValueChange={values => setDraft(values[0])} onValueCommit={values => {
+       void commit(values[0]);
+-    }}><Slider.Track><Slider.Range /></Slider.Track><Slider.Thumb index={0} aria-label={label} /></Slider.Root>{!compact && <form className={css.exact} onSubmit={event => {
++    }}><Slider.Track><Slider.Range /></Slider.Track><Slider.Thumb index={0} /></Slider.Root>{!compact && <form className={css.exact} onSubmit={event => {
+       event.preventDefault();
+       void commit(draft);
+     }}><Field label={`${label}精确值`}><NumberInput.Root value={draft} min={min} max={max} step={step} clampOnBlur readOnly={busy} onValueChange={setDraft}><NumberInput.Input /><NumberInput.Decrement aria-label={`减少${label}`} /><NumberInput.Increment aria-label={`增加${label}`} /></NumberInput.Root></Field><Button type="submit" aria-disabled={busy}>{busy ? '应用中…' : '应用'}</Button></form>}{error && <Message error>{error}</Message>}</div>;
+diff --git a/src/utils/reader/mouseEvent.ts b/src/utils/reader/mouseEvent.ts
+index 4994974..dbb986d 100644
+--- a/src/utils/reader/mouseEvent.ts
++++ b/src/utils/reader/mouseEvent.ts
+@@ -98,27 +98,9 @@ export const searchInTheBook = (
+   format: string,
+   isSearch: boolean
+ ) => {
+-  let leftPanel = document.querySelector(".left-panel");
+-  if (!leftPanel) return;
+-  leftPanel.dispatchEvent(clickEvent());
+-  const focusEvent = new MouseEvent("focus", {
+-    view: window,
+-    bubbles: true,
+-    cancelable: true,
+-  });
+-  let searchBox: any = document.querySelector(".header-search-box");
+-  searchBox.dispatchEvent(focusEvent);
+-  let searchIcon = document.querySelector(".header-search-icon");
+-  searchIcon?.dispatchEvent(clickEvent());
+-  if (isSearch) {
+-    searchBox.value = getSelection(format) || keyword;
+-  }
+-  const keyEvent: any = new KeyboardEvent("keydown", {
+-    bubbles: true,
+-    cancelable: true,
+-    keyCode: 13,
+-  } as any);
+-  searchBox.dispatchEvent(keyEvent);
++  window.dispatchEvent(new CustomEvent(NAV_TAB_SELECT_EVENT, {
++    detail: {tab:"search",keyword:isSearch?(getSelection(format)||keyword):keyword,run:isSearch}
++  }));
+ };
+ 
+ export const triggerPopupOptionClick = (optionName: string) => {
+-- 
+2.50.1 (Apple Git-155)
+

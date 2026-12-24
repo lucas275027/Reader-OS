@@ -1,0 +1,24 @@
+From 04417e580fa945640f327a649da55170b4a75ec2 Mon Sep 17 00:00:00 2001
+From: lucas275027 <lucas.yelei@icloud.com>
+Date: Fri, 16 Oct 2026 23:21:31 +0800
+Subject: [PATCH] Remove unsupported lint rule directive from paper settings
+
+---
+ src/reader-ui/reader/PaperThemeSettings.tsx | 1 -
+ 1 file changed, 1 deletion(-)
+
+diff --git a/src/reader-ui/reader/PaperThemeSettings.tsx b/src/reader-ui/reader/PaperThemeSettings.tsx
+index 187a64a..86b698d 100644
+--- a/src/reader-ui/reader/PaperThemeSettings.tsx
++++ b/src/reader-ui/reader/PaperThemeSettings.tsx
+@@ -59,7 +59,6 @@ export function PaperThemeSettings(props: ThemeListProps) {
+       textColor: preset.textColor
+     }, 'follow');
+     // Only the preset owner follows the explicit app choice. Manual paper never changes here.
+-    // eslint-disable-next-line react-hooks/exhaustive-deps
+   }, [appearance.mode, props.section, mode]);
+   const renderPreset = (preset: any) => <Button key={preset.key} className={css.preset} aria-pressed={mode === 'manual' && background === preset.backgroundColor && foreground === preset.textColor} onClick={() => update({
+     backgroundColor: preset.backgroundColor,
+-- 
+2.50.1 (Apple Git-155)
+

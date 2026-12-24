@@ -1,0 +1,2531 @@
+From e7f9f20844ad77f2eeb4488bb631746c57aad938 Mon Sep 17 00:00:00 2001
+From: lucas275027 <lucas.yelei@icloud.com>
+Date: Fri, 16 Oct 2026 20:17:39 +0800
+Subject: [PATCH] Replace hidden import controls and restore explicit sorting
+ tasks
+
+---
+ .../dialogs/localFileDialog/component.tsx     | 208 +------
+ .../dialogs/sortBookDialog/component.tsx      | 215 ++-----
+ src/components/importLocal/component.tsx      | 570 +++---------------
+ src/containers/header/component.tsx           |  48 +-
+ src/containers/lists/noteList/index.tsx       |  22 +-
+ src/containers/lists/noteList/interface.tsx   |   7 +-
+ .../settings/appearanceSetting/component.tsx  |   6 +-
+ .../settings/backgroundSetting/component.tsx  |   2 +-
+ .../settings/chapterSetting/component.tsx     |   2 +-
+ .../settings/dictSetting/component.tsx        |   2 +-
+ .../settings/fontSetting/component.tsx        |   2 +-
+ .../settings/textSetting/component.tsx        |   2 +-
+ src/pages/manager/NativeLibrary.tsx           |  16 +-
+ src/pages/manager/component.tsx               |   6 +-
+ src/reader-ui/ReaderUiRoot.tsx                |   3 +-
+ src/reader-ui/adapters/importCommands.test.ts |  54 ++
+ src/reader-ui/adapters/importCommands.ts      |  33 +
+ .../adapters/nativeImportFiles.test.ts        |  33 +
+ src/reader-ui/adapters/nativeImportFiles.ts   |  62 ++
+ .../annotations/AnnotationEditor.tsx          |   2 +-
+ .../imports/ImportPersistence.test.ts         | 107 ++++
+ src/reader-ui/imports/ImportTaskContext.tsx   |  24 +
+ .../imports/ImportWorkspace.module.css        |   1 +
+ .../imports/ImportWorkspace.test.tsx          |  93 +++
+ src/reader-ui/imports/ImportWorkspace.tsx     | 111 ++++
+ .../imports/LocalStoragePanel.test.tsx        |  74 +++
+ .../knowledge/AnnotationWorkspace.tsx         |  29 +-
+ src/reader-ui/library/BookExportPanel.tsx     |   7 +-
+ src/reader-ui/library/BookSortPanel.test.tsx  |  86 +++
+ .../library/LibraryWorkspace.test.tsx         |   5 +-
+ src/reader-ui/library/LibraryWorkspace.tsx    |  13 +-
+ src/reader-ui/primitives/Controls.tsx         |   7 +-
+ src/reader-ui/settings/AssetSettings.tsx      |  14 +-
+ .../settings/HighlightPreference.tsx          |   2 +-
+ .../settings/SettingsWorkspace.module.css     |   2 +-
+ 35 files changed, 915 insertions(+), 955 deletions(-)
+ create mode 100644 src/reader-ui/adapters/importCommands.test.ts
+ create mode 100644 src/reader-ui/adapters/importCommands.ts
+ create mode 100644 src/reader-ui/adapters/nativeImportFiles.test.ts
+ create mode 100644 src/reader-ui/adapters/nativeImportFiles.ts
+ create mode 100644 src/reader-ui/imports/ImportPersistence.test.ts
+ create mode 100644 src/reader-ui/imports/ImportTaskContext.tsx
+ create mode 100644 src/reader-ui/imports/ImportWorkspace.module.css
+ create mode 100644 src/reader-ui/imports/ImportWorkspace.test.tsx
+ create mode 100644 src/reader-ui/imports/ImportWorkspace.tsx
+ create mode 100644 src/reader-ui/imports/LocalStoragePanel.test.tsx
+ create mode 100644 src/reader-ui/library/BookSortPanel.test.tsx
+
+diff --git a/src/components/dialogs/localFileDialog/component.tsx b/src/components/dialogs/localFileDialog/component.tsx
+index 0a50ddd..fac2ec2 100644
+--- a/src/components/dialogs/localFileDialog/component.tsx
++++ b/src/components/dialogs/localFileDialog/component.tsx
+@@ -1,196 +1,14 @@
+-import React from "react";
+-import "./localFileDialog.css";
+-import { Trans } from "react-i18next";
+-import { LocalFileDialogProps, LocalFileDialogState } from "./interface";
+-import Lottie from "lottie-react";
+-import animationSuccess from "../../../assets/lotties/success.json";
+-import animationSafe from "../../../assets/lotties/safe.json";
+-import _ from "underscore";
+-import toast from "react-hot-toast";
+-import { isElectron } from "react-device-detect";
+-import { ConfigService } from "../../../assets/lib/kookit-extra-browser.min";
+-import {
+-  exportToLocalFile,
+-  LocalFileManager,
+-} from "../../../utils/file/localFile";
+-class LocalFileDialog extends React.Component<
+-  LocalFileDialogProps,
+-  LocalFileDialogState
+-> {
+-  constructor(props: LocalFileDialogProps) {
+-    super(props);
+-    this.state = {
+-      isFinish: false,
+-      hasLocalAccess: false,
+-      status: {
+-        hasAccess: false,
+-        needsReauthorization: false,
+-        directoryName: "",
+-      },
+-    };
+-  }
+-  async componentDidMount() {
+-    if (!isElectron) {
+-      const status = await LocalFileManager.getPermissionStatus();
+-      this.setState({
+-        status,
+-      });
+-    }
+-  }
+-  handleClose = () => {
+-    this.props.handleLocalFileDialog(false);
+-  };
+-  showMessage = (message: string) => {
+-    toast(this.props.t(message));
+-  };
+-  handleSelectFolder = async () => {
+-    if (!LocalFileManager.isSupported()) {
+-      this.showMessage("Your browser doesn't support local file access");
+-      return;
+-    }
+-
+-    try {
+-      const directoryHandle = await LocalFileManager.requestDirectoryAccess();
+-
+-      if (directoryHandle) {
+-        // 成功获取权限
+-
+-        toast.loading(
+-          this.props.t("Granting access to local folder, please wait"),
+-          {
+-            id: "local-folder-access",
+-          }
+-        );
+-        let fileList = await LocalFileManager.listFiles("config");
+-        if (fileList.length > 0 && fileList.indexOf("books.db") > -1) {
+-        } else {
+-          await exportToLocalFile();
+-        }
+-        toast.dismiss("local-folder-access");
+-        this.setState({
+-          isFinish: true,
+-          hasLocalAccess: true,
+-        });
+-        ConfigService.setItem("isUseLocal", "yes");
+-        this.showMessage("Local folder access granted successfully");
+-        this.props.handleFetchBooks();
+-        setTimeout(() => {
+-          this.props.history.push("/manager/home");
+-        }, 2000);
+-      } else {
+-        this.showMessage("Failed to get folder access permission");
+-      }
+-    } catch (error) {
+-      const errorMessage =
+-        error instanceof Error ? error.message : String(error);
+-      toast.error("Error selecting folder:" + errorMessage);
+-      console.error("Error selecting folder:", error);
+-      this.showMessage("Error occurred while selecting folder");
+-    }
+-  };
+-  render() {
+-    return (
+-      <div
+-        className="backup-page-container"
+-        style={{ height: "300px", top: "calc(50% - 150px)" }}
+-      >
+-        <div className="add-dialog-title">
+-          <Trans>Never lose your data</Trans>
+-        </div>
+-        {!this.state.isFinish ? (
+-          <div
+-            className="backup-page-option"
+-            style={{ bottom: "0px", top: "0px" }}
+-          >
+-            <div className="backup-page-finish">
+-              <Lottie
+-                animationData={animationSafe}
+-                loop={false}
+-                style={{ height: 120, width: "100%" }}
+-              />
+-              <div className="backup-page-warning-text">
+-                {this.state.status.needsReauthorization ? (
+-                  this.props.t("Need to reauthorize the access to directory") +
+-                  " " +
+-                  this.state.status.directoryName +
+-                  ", " +
+-                  this.props.t(
+-                    "Please click the allow on every visit button to avoid this popup once and for all"
+-                  )
+-                ) : (
+-                  <Trans>
+-                    Grant access to local folder to save your data and reduce
+-                    the risk of data loss
+-                  </Trans>
+-                )}
+-              </div>
+-            </div>
+-            <div className="add-dialog-button-container">
+-              <div
+-                className="add-dialog-cancel"
+-                style={{ borderWidth: 0, marginRight: "20px" }}
+-                onClick={() => {
+-                  ConfigService.setItem("isUseLocal", "no");
+-                  this.handleClose();
+-                }}
+-              >
+-                <Trans>Continue to store in the browser</Trans>
+-              </div>
+-              {this.state.status.needsReauthorization ? (
+-                <div
+-                  className="add-dialog-confirm"
+-                  onClick={async () => {
+-                    await LocalFileManager.ensureDirectoryAccess();
+-                    this.setState({
+-                      hasLocalAccess: true,
+-                      isFinish: true,
+-                    });
+-
+-                    this.props.handleFetchBooks();
+-                    setTimeout(() => {
+-                      this.props.history.push("/manager/home");
+-                    }, 2000);
+-                  }}
+-                >
+-                  <Trans>Authorize</Trans>
+-                </div>
+-              ) : (
+-                <div
+-                  className="add-dialog-confirm"
+-                  onClick={() => {
+-                    this.handleSelectFolder();
+-                  }}
+-                >
+-                  <Trans>Select folder</Trans>
+-                </div>
+-              )}
+-            </div>
+-          </div>
+-        ) : (
+-          <div className="backup-page-finish-container">
+-            <div className="backup-page-finish">
+-              <Lottie
+-                animationData={animationSuccess}
+-                loop={false}
+-                style={{ height: 80, width: "100%" }}
+-              />
+-              <div className="backup-page-finish-text">
+-                <Trans>Setup successful</Trans>
+-              </div>
+-            </div>
+-          </div>
+-        )}
+-        <div
+-          className="backup-page-close-icon"
+-          onClick={() => {
+-            this.handleClose();
+-          }}
+-        >
+-          <span className="icon-close backup-close-icon"></span>
+-        </div>
+-      </div>
+-    );
+-  }
++import React from 'react';
++import {LocalFileDialogProps} from './interface';
++import {ConfigService} from '../../../assets/lib/kookit-extra-browser.min';
++import {LocalFileManager,exportToLocalFile} from '../../../utils/file/localFile';
++import {Dialog} from '../../../reader-ui/overlays/Dialog';
++import {Button,Message} from '../../../reader-ui/primitives/Controls';
++import css from '../../../reader-ui/library/LibraryTasks.module.css';
++export default function LocalFileDialog(p:LocalFileDialogProps){
++ const [status,setStatus]=React.useState<any>(null),[loading,setLoading]=React.useState(true),[busy,setBusy]=React.useState(false),[error,setError]=React.useState(''),[done,setDone]=React.useState(false),[retry,setRetry]=React.useState(0);
++ React.useEffect(()=>{let active=true;setLoading(true);setError('');LocalFileManager.getPermissionStatus().then(value=>{if(active)setStatus(value);},reason=>{if(active)setError(reason instanceof Error?reason.message:'无法读取存储状态');}).finally(()=>{if(active)setLoading(false);});return()=>{active=false;};},[retry]);
++ const close=()=>{if(!busy)p.handleLocalFileDialog(false);};
++ const choose=async()=>{setBusy(true);setError('');try{if(!LocalFileManager.isSupported())throw new Error('当前浏览器不支持直接访问本地文件夹，可继续使用浏览器存储。');const handle=status?.needsReauthorization?await LocalFileManager.ensureDirectoryAccess():await LocalFileManager.requestDirectoryAccess();if(!handle)throw new Error('尚未取得文件夹访问权限，可重新选择。');if(!status?.needsReauthorization){const files=await LocalFileManager.listFiles('config');if(!files.includes('books.db'))await exportToLocalFile();}ConfigService.setItem('isUseLocal','yes');setStatus(await LocalFileManager.getPermissionStatus());setDone(true);p.handleFetchBooks();p.history.push('/manager/home');}catch(reason){setError(reason instanceof Error?reason.message:'设置存储失败，请重试');}finally{setBusy(false);}};
++ return <Dialog open label="图书与阅读记录存储" description="选择浏览器存储，或将阅读数据保存在你指定的本地文件夹。" onClose={close} footer={done?<Button onClick={close}>完成</Button>:<><Button disabled={busy||loading} onClick={()=>{try{ConfigService.setItem('isUseLocal','no');close();}catch(reason){setError(reason instanceof Error?reason.message:'保存失败');}}}>使用浏览器存储</Button><Button variant="solid" tone="accent" disabled={busy||loading||!LocalFileManager.isSupported()} onClick={choose}>{busy?'正在准备…':status?.needsReauthorization?'重新授权文件夹':'选择本地文件夹'}</Button></>}><div className={css.form}>{loading?<Message>正在读取存储状态…</Message>:done?<Message>本地存储已启用{status?.directoryName?`：${status.directoryName}`:'。'}</Message>:<p>{status?.needsReauthorization?`需要重新授权对“${status.directoryName||'原文件夹'}”的访问。`:'浏览器存储可直接使用；本地文件夹需通过系统选择器取得访问权限。'}</p>}{error&&<><Message error>{error}</Message><Button disabled={busy} onClick={()=>setRetry(old=>old+1)}>重新读取状态</Button></>}</div></Dialog>;
+ }
+-
+-export default LocalFileDialog;
+diff --git a/src/components/dialogs/sortBookDialog/component.tsx b/src/components/dialogs/sortBookDialog/component.tsx
+index e887463..8f54ff8 100644
+--- a/src/components/dialogs/sortBookDialog/component.tsx
++++ b/src/components/dialogs/sortBookDialog/component.tsx
+@@ -1,170 +1,51 @@
+-import React from "react";
+-import "./sortDialog.css";
+-import { Trans } from "react-i18next";
+-import { SortDialogProps, SortDialogState } from "./interface";
+-import { ConfigService } from "../../../assets/lib/kookit-extra-browser.min";
+-
+-class SortDialog extends React.Component<SortDialogProps, SortDialogState> {
+-  constructor(props: SortDialogProps) {
+-    super(props);
+-    this.state = {
+-      isNote: this.props.mode === "note" || this.props.mode === "highlight",
+-    };
+-  }
+-
+-  handleSort = (code: number) => {
+-    if (this.state.isNote) {
+-      let noteSortCode = this.props.noteSortCode;
+-      noteSortCode.sort = code;
+-      this.props.handleNoteSortCode(noteSortCode);
+-      ConfigService.setReaderConfig(
+-        "noteSortCode",
+-        JSON.stringify({ sort: code, order: this.props.noteSortCode.order })
+-      );
+-      this.props.handleFetchNotes();
+-    } else {
+-      let bookSortCode = this.props.bookSortCode;
+-      bookSortCode.sort = code;
+-      this.props.handleBookSortCode(bookSortCode);
+-      ConfigService.setReaderConfig(
+-        "bookSortCode",
+-        JSON.stringify({ sort: code, order: this.props.bookSortCode.order })
+-      );
+-      this.props.handleFetchBooks();
+-    }
++import React from 'react';
++import { SortDialogProps } from './interface';
++import { ConfigService } from '../../../assets/lib/kookit-extra-browser.min';
++import { Dialog } from '../../../reader-ui/overlays/Dialog';
++import { Button, Select, Message } from '../../../reader-ui/primitives/Controls';
++import css from '../../../reader-ui/library/LibraryTasks.module.css';
++export default function SortDialog(p: SortDialogProps) {
++  const note = p.mode === 'note' || p.mode === 'highlight',
++    initial = note ? p.noteSortCode : p.bookSortCode;
++  const options = note ? ['创建时间', '阅读进度'] : ['最近阅读', '书名', '导入时间', '阅读时长', '作者', '阅读进度', '文件大小'];
++  const [sort, setSort] = React.useState(String(initial.sort >= 1 && initial.sort <= options.length ? initial.sort : 1)),
++    [order, setOrder] = React.useState(initial.order === 1 ? '1' : '2'),
++    [error, setError] = React.useState(''),
++    [busy, setBusy] = React.useState(false);
++  const close = () => {
++    if (!busy) p.handleSortDisplay(false);
+   };
+-  handleOrder = (code: number) => {
+-    if (this.state.isNote) {
+-      let noteSortCode = this.props.noteSortCode;
+-      noteSortCode.order = code;
+-      ConfigService.setReaderConfig(
+-        "noteSortCode",
+-        JSON.stringify({ sort: this.props.noteSortCode.sort, order: code })
+-      );
+-      this.props.handleNoteSortCode(noteSortCode);
+-      this.props.handleFetchNotes();
+-    } else {
+-      let bookSortCode = this.props.bookSortCode;
+-      bookSortCode.order = code;
+-      ConfigService.setReaderConfig(
+-        "bookSortCode",
+-        JSON.stringify({ sort: this.props.bookSortCode.sort, order: code })
+-      );
+-      this.props.handleBookSortCode(bookSortCode);
+-      this.props.handleFetchBooks();
+-    }
+-  };
+-
+-  render() {
+-    let sortCode = this.state.isNote
+-      ? this.props.noteSortCode
+-      : this.props.bookSortCode;
+-    return (
+-      <div
+-        className={
+-          this.state.isNote
+-            ? "sort-dialog-container"
+-            : "sort-dialog-container reader-center-library-sort-popover"
++  return <Dialog open label={note ? '排列摘录与笔记' : '排列图书'} onClose={close} footer={<><Button disabled={busy} onClick={close}>取消</Button><Button disabled={busy} variant="solid" tone="accent" onClick={async () => {
++      setBusy(true);
++      setError('');
++      try {
++        const next = {
++          ...initial,
++          sort: Number(sort),
++          order: Number(order)
++        };
++        ConfigService.setReaderConfig(note ? 'noteSortCode' : 'bookSortCode', JSON.stringify(next));
++        if (note) {
++          p.handleNoteSortCode(next);
++          await p.handleFetchNotes();
++        } else {
++          p.handleBookSortCode(next);
++          await p.handleFetchBooks();
+         }
+-        onMouseLeave={() => {
+-          this.props.handleSortDisplay(false);
+-        }}
+-        onMouseEnter={() => {
+-          this.props.handleSortDisplay(true);
+-        }}
+-        style={this.state.isNote ? { height: "132px" } : {}}
+-      >
+-        {this.state.isNote ? (
+-          <ul className="sort-by-category">
+-            {["Sort by Date", "Reading progress"].map((item, index) => {
+-              return (
+-                <li
+-                  className="sort-by-category-list"
+-                  onClick={() => {
+-                    this.handleSort(index + 1);
+-                  }}
+-                  style={sortCode.sort === index + 1 ? {} : { opacity: 0.34 }}
+-                  key={index + 1}
+-                >
+-                  <Trans>{item}</Trans>
+-                  {sortCode.sort === index + 1 && (
+-                    <span
+-                      className="icon-check"
+-                      style={{ fontWeight: "bold" }}
+-                    ></span>
+-                  )}
+-                </li>
+-              );
+-            })}
+-          </ul>
+-        ) : (
+-          <ul className="sort-by-category">
+-            {[
+-              "Recently read",
+-              "Book name",
+-              "Sort by Date",
+-              "Reading duration",
+-              "Author name",
+-              "Reading progress",
+-              "File size",
+-            ].map((item, index) => {
+-              return (
+-                <li
+-                  className="sort-by-category-list"
+-                  onClick={() => {
+-                    this.handleSort(index + 1);
+-                  }}
+-                  style={sortCode.sort === index + 1 ? {} : { opacity: 0.34 }}
+-                  key={index + 1}
+-                >
+-                  <Trans>{item}</Trans>
+-                  {sortCode.sort === index + 1 && (
+-                    <span
+-                      className="icon-check"
+-                      style={{ fontWeight: "bold" }}
+-                    ></span>
+-                  )}
+-                </li>
+-              );
+-            })}
+-          </ul>
+-        )}
+-        <div className="sort-dialog-seperator"></div>
+-        <ul className="sort-by-order">
+-          <li
+-            className="sort-by-order-list"
+-            onClick={() => {
+-              this.handleOrder(1);
+-            }}
+-            style={sortCode.order === 1 ? {} : { opacity: 0.34 }}
+-          >
+-            <Trans>Ascend</Trans>
+-            {sortCode.order === 1 && (
+-              <span
+-                className="icon-check"
+-                style={{ fontWeight: "bold" }}
+-              ></span>
+-            )}
+-          </li>
+-          <li
+-            className="sort-by-order-list"
+-            onClick={() => {
+-              this.handleOrder(2);
+-            }}
+-            style={sortCode.order === 2 ? {} : { opacity: 0.34 }}
+-          >
+-            <Trans>Descend</Trans>
+-            {sortCode.order === 2 && (
+-              <span
+-                className="icon-check"
+-                style={{ fontWeight: "bold" }}
+-              ></span>
+-            )}
+-          </li>
+-        </ul>
+-      </div>
+-    );
+-  }
++        p.handleSortDisplay(false);
++      } catch (reason) {
++        setError(reason instanceof Error ? reason.message : '保存排序失败，请重试');
++      } finally {
++        setBusy(false);
++      }
++    }}>应用排序</Button></>}><div className={css.form}><Select label="排列依据" value={sort} onChange={setSort} options={options.map((label, index) => ({
++        value: String(index + 1),
++        label
++      }))} /><Select label="排列顺序" value={order} onChange={setOrder} options={[{
++        value: '1',
++        label: '升序'
++      }, {
++        value: '2',
++        label: '降序'
++      }]} />{error && <Message error>{error}</Message>}</div></Dialog>;
+ }
+-
+-export default SortDialog;
+diff --git a/src/components/importLocal/component.tsx b/src/components/importLocal/component.tsx
+index eebbde0..898c029 100644
+--- a/src/components/importLocal/component.tsx
++++ b/src/components/importLocal/component.tsx
+@@ -1,9 +1,8 @@
+ import React from "react";
+-import { DropdownMenu } from "@flowstack-ui/brick";
+-import "./importLocal.css";
++import {selectNativeImportFiles,materializeNativeImportFile} from "../../reader-ui/adapters/nativeImportFiles";
++import {importUiFile} from "../../reader-ui/adapters/importCommands";
++import {ImportWorkspace} from "../../reader-ui/imports/ImportWorkspace";
+ import BookModel from "../../models/Book";
+-import { Trans } from "react-i18next";
+-import Dropzone from "react-dropzone";
+ import * as Kookit from "../../assets/lib/kookit.min";
+ import { ImportLocalProps, ImportLocalState } from "./interface";
+ import { isElectron } from "react-device-detect";
+@@ -12,7 +11,6 @@ import BookUtil from "../../utils/file/bookUtil";
+ import toast from "react-hot-toast";
+ import DOMPurify from "dompurify";
+ import {
+-  CommonTool,
+   ConfigService,
+ } from "../../assets/lib/kookit-extra-browser.min";
+ import CoverUtil from "../../utils/file/coverUtil";
+@@ -22,8 +20,6 @@ import {
+   fetchFileFromPath,
+   getTextRules,
+   supportedFormats,
+-  throttle,
+-  vexPromptAsync,
+ } from "../../utils/common";
+ import DatabaseService from "../../utils/storage/databaseService";
+ import { BookHelper } from "../../assets/lib/kookit.min";
+@@ -33,23 +29,12 @@ import {
+   reconcileVaultInventory,
+ } from "../../utils/reader/vaultInventory";
+ 
+-// Convert supportedFormats to react-dropzone v14+ accept format
+-// Key is MIME type, value is array of file extensions
+-const supportedFormatsAccept = supportedFormats.reduce<
+-  Record<string, string[]>
+->((obj, ext) => {
+-  const mimeType = CommonTool.getMimeType(ext.replace(".", ""));
+-  if (mimeType) {
+-    if (!obj[mimeType]) obj[mimeType] = [];
+-    obj[mimeType].push(ext);
+-  }
+-  return obj;
+-}, {});
+ declare var window: any;
+ let clickFilePath = "";
+ 
+-class ImportLocal extends React.Component<ImportLocalProps, ImportLocalState> {
+-  resizeHandler: (() => void) | null = null;
++export class ImportLocal extends React.Component<ImportLocalProps, ImportLocalState> {
++  nativeFocusHandler:(()=>void)|null=null;
++  nativeUrlHandler:((_event:any,config:any)=>void)|null=null;
+   private vaultQueue: Promise<unknown> = Promise.resolve();
+   private vaultPlan: string | null = null;
+   private vaultMounted = false;
+@@ -160,39 +145,22 @@ class ImportLocal extends React.Component<ImportLocalProps, ImportLocalState> {
+       if (filePath && filePath !== ".") {
+         this.handleFilePath(filePath);
+       }
+-      window.addEventListener(
+-        "focus",
+-        () => {
+-          const _filePath = ipcRenderer.sendSync("get-file-data");
+-          if (_filePath && _filePath !== ".") {
+-            this.handleFilePath(_filePath);
+-          }
+-        },
+-        false
+-      );
+-
+-      ipcRenderer.on("import-url-from-link", (_event: any, config: any) => {
+-        const rawUrl = config?.url;
+-        if (!rawUrl || typeof rawUrl !== "string") return;
+-        this.handleURLImport(undefined as any, rawUrl);
+-      });
++      this.nativeFocusHandler = () => {const filePath=ipcRenderer.sendSync("get-file-data");if(filePath&&filePath!==".")this.handleFilePath(filePath);};
++      window.addEventListener("focus",this.nativeFocusHandler);
++      this.nativeUrlHandler = (_event:any,config:any) => {if(typeof config?.url==='string')this.handleURLImport(config.url).catch(error=>toast.error(error instanceof Error?error.message:'链接导入失败'));};
++      ipcRenderer.on("import-url-from-link",this.nativeUrlHandler);
+     }
+-    this.resizeHandler = throttle(() => {
+-      this.setState({ width: document.body.clientWidth });
+-    });
+-    window.addEventListener("resize", this.resizeHandler);
+-    this.props.handleImportBookFunc(this.getMd5WithBrowser);
++    this.props.handleImportBookFunc(this.importUiFile);
+   }
+   componentWillUnmount() {
+     this.vaultMounted = false;
+     window.removeEventListener("message", this.handleVaultMessage);
+     if (window.parent !== window)
+       window.parent.postMessage({ type: "reader-center:library-closed" }, "*");
+-    if (this.resizeHandler) {
+-      window.removeEventListener("resize", this.resizeHandler);
+-      this.resizeHandler = null;
+-    }
++    if(this.nativeFocusHandler)window.removeEventListener('focus',this.nativeFocusHandler);
++    if(isElectron&&this.nativeUrlHandler)window.require('electron').ipcRenderer.removeListener('import-url-from-link',this.nativeUrlHandler);
+   }
++
+   handleFilePath = async (filePath: string) => {
+     clickFilePath = filePath;
+     let md5 = await calculateFileMD5(await fetchFileFromPath(filePath));
+@@ -214,109 +182,36 @@ class ImportLocal extends React.Component<ImportLocalProps, ImportLocalState> {
+     BookUtil.redirectBook(book);
+     this.props.history.push("/manager/home");
+   };
+-  handleAddBook = (book: BookModel, buffer: ArrayBuffer, automatic = false) => {
+-    if (automatic)
+-      return (async () => {
+-        await BookUtil.addBook(book.key, book.format.toLowerCase(), buffer);
+-        await CoverUtil.addCover(book);
+-        await DatabaseService.saveRecord(book, "books");
+-        // Background imports must not change the current book, route or recents.
+-        this.props.handleFetchBooks();
+-      })();
+-    return new Promise<void>(async (resolve) => {
+-      toast.loading(
+-        this.props.t("Importing") + ": " + book.name.substring(0, 50),
+-        {
+-          id: "add-book",
+-        }
+-      );
+-      let isImportPath =
+-        ConfigService.getReaderConfig("isImportPath") === "yes";
+-      if (isElectron && isImportPath) {
+-        const fs = window.require("fs");
+-        if (!book.path || !fs.existsSync(book.path)) {
+-          isImportPath = false;
+-        }
+-      }
+-      if (this.state.isOpenFile) {
+-        if (ConfigService.getReaderConfig("isPreventAdd") === "yes") {
+-          //ignore
+-        } else if (
+-          this.props.isAuthed &&
+-          ConfigService.getItem("defaultSyncOption")
+-        ) {
+-          await BookUtil.addBook(book.key, book.format.toLowerCase(), buffer);
+-          await CoverUtil.addCover(book);
+-        } else if (isImportPath) {
+-          await CoverUtil.addCover(book);
+-          //ignore
+-        } else {
+-          await BookUtil.addBook(book.key, book.format.toLowerCase(), buffer);
+-          await CoverUtil.addCover(book);
+-        }
+-        if (ConfigService.getReaderConfig("isPreventAdd") === "yes") {
+-          this.handleJump(book);
+-          this.setState({ isOpenFile: false });
+-          toast.dismiss("add-book");
+-          return resolve();
+-        }
+-      } else {
+-        if (
+-          !isImportPath ||
+-          (this.props.isAuthed && ConfigService.getItem("defaultSyncOption"))
+-        ) {
+-          await BookUtil.addBook(book.key, book.format.toLowerCase(), buffer);
+-        }
+-
+-        await CoverUtil.addCover(book);
++  handleAddBook = async (book: BookModel, buffer: ArrayBuffer, automatic = false) => {
++    if (automatic) {
++      await BookUtil.addBook(book.key, book.format.toLowerCase(), buffer);
++      await CoverUtil.addCover(book);
++      await DatabaseService.saveRecord(book, "books");
++      this.props.handleFetchBooks();
++      return;
++    }
++    toast.loading(this.props.t("Importing") + ": " + book.name.substring(0, 50), {id:"add-book"});
++    let isImportPath=ConfigService.getReaderConfig("isImportPath")==="yes";
++    if(isElectron&&isImportPath){const fs=window.require("fs");if(!book.path||!fs.existsSync(book.path))isImportPath=false;}
++    if(this.state.isOpenFile){
++      if(ConfigService.getReaderConfig("isPreventAdd")==="yes"){
++        this.handleJump(book);this.setState({isOpenFile:false});toast.dismiss("add-book");return;
+       }
+-
+-      this.props.handleReadingBook(book);
+-      ConfigService.setListConfig(book.key, "recentBooks");
+-      DatabaseService.saveRecord(book, "books")
+-        .then(() => {
+-          this.props.handleFetchBooks();
+-          if (this.props.mode === "shelf") {
+-            ConfigService.setMapConfig(
+-              this.props.shelfTitle,
+-              book.key,
+-              "shelfList"
+-            );
+-          }
+-          toast.success(
+-            this.props.t("Addition successful") +
+-              ": " +
+-              book.name.substring(0, 50),
+-            {
+-              id: "add-book",
+-            }
+-          );
+-          setTimeout(() => {
+-            this.state.isOpenFile && this.handleJump(book);
+-            if (
+-              ConfigService.getReaderConfig("isOpenInMain") === "yes" &&
+-              this.state.isOpenFile
+-            ) {
+-              this.setState({ isOpenFile: false });
+-              return;
+-            }
+-            this.setState({ isOpenFile: false });
+-            this.props.history.push("/manager/home");
+-          }, 100);
+-          return resolve();
+-        })
+-        .catch((error) => {
+-          console.error(error, book.name);
+-          toast.error(
+-            this.props.t("Import failed") + ": " + book.name.substring(0, 50),
+-            {
+-              duration: 4000,
+-              id: "add-book",
+-            }
+-          );
+-          return resolve();
+-        });
+-    });
++      if(this.props.isAuthed&&ConfigService.getItem("defaultSyncOption")){
++        await BookUtil.addBook(book.key,book.format.toLowerCase(),buffer);await CoverUtil.addCover(book);
++      }else if(isImportPath)await CoverUtil.addCover(book);
++      else{await BookUtil.addBook(book.key,book.format.toLowerCase(),buffer);await CoverUtil.addCover(book);}
++    }else{
++      if(!isImportPath||(this.props.isAuthed&&ConfigService.getItem("defaultSyncOption")))await BookUtil.addBook(book.key,book.format.toLowerCase(),buffer);
++      await CoverUtil.addCover(book);
++    }
++    await DatabaseService.saveRecord(book,"books");
++    this.props.handleReadingBook(book);
++    ConfigService.setListConfig(book.key,"recentBooks");
++    this.props.handleFetchBooks();
++    if(this.props.mode==="shelf")ConfigService.setMapConfig(this.props.shelfTitle,book.key,"shelfList");
++    toast.success(this.props.t("Addition successful")+": "+book.name.substring(0,50),{id:"add-book"});
++    setTimeout(()=>{if(!this.vaultMounted)return;this.state.isOpenFile&&this.handleJump(book);if(ConfigService.getReaderConfig("isOpenInMain")==="yes"&&this.state.isOpenFile){this.setState({isOpenFile:false});return;}this.setState({isOpenFile:false});this.props.history.push("/manager/home");},100);
+   };
+ 
+   getMd5WithBrowser = (file: any): Promise<void> => {
+@@ -333,7 +228,7 @@ class ImportLocal extends React.Component<ImportLocalProps, ImportLocalState> {
+       await this.handleBook(file, md5);
+     } catch (error) {
+       // The host must receive failure, not a false successful acknowledgement.
+-      if (file.readerCenterImportSource === "vault-sync") throw error;
++      if (file.readerCenterImportSource === "vault-sync" || file.readerCenterImportSource === "ui-task") throw error;
+       toast.error(error instanceof Error ? error.message : String(error));
+       console.error(error);
+     }
+@@ -440,7 +335,7 @@ class ImportLocal extends React.Component<ImportLocalProps, ImportLocalState> {
+                 }
+               }
+             } catch (error) {
+-              if (file.readerCenterImportSource === "vault-sync")
++              if (file.readerCenterImportSource === "vault-sync" || file.readerCenterImportSource === "ui-task")
+                 return reject(error);
+               console.error(error, bookName);
+               toast.error(this.props.t("Import failed") + ": " + bookName, {
+@@ -453,7 +348,7 @@ class ImportLocal extends React.Component<ImportLocalProps, ImportLocalState> {
+ 
+             // get metadata failed
+             if (!result || !result.key) {
+-              if (file.readerCenterImportSource === "vault-sync")
++              if (file.readerCenterImportSource === "vault-sync" || file.readerCenterImportSource === "ui-task")
+                 return reject(
+                   new Error("Book metadata unavailable: " + bookName)
+                 );
+@@ -530,7 +425,7 @@ class ImportLocal extends React.Component<ImportLocalProps, ImportLocalState> {
+     });
+   };
+ 
+-  fetchImageAsDataUrl = async (imageUrl: string): Promise<string | null> => {
++  fetchImageAsDataUrl = async (imageUrl: string, signal?:AbortSignal): Promise<string | null> => {
+     if (!imageUrl || imageUrl.startsWith("data:")) {
+       return imageUrl || null;
+     }
+@@ -538,7 +433,7 @@ class ImportLocal extends React.Component<ImportLocalProps, ImportLocalState> {
+       return null;
+     }
+     try {
+-      const response = await fetch(imageUrl);
++      const response = await fetch(imageUrl,{signal});
+       if (!response.ok) return null;
+       const blob = await response.blob();
+       const contentType = (
+@@ -573,7 +468,7 @@ class ImportLocal extends React.Component<ImportLocalProps, ImportLocalState> {
+     return null;
+   };
+ 
+-  embedImagesAsBase64 = async (rootDoc: Document, toastId: string) => {
++  embedImagesAsBase64 = async (rootDoc: Document, toastId: string, signal?:AbortSignal) => {
+     const images = Array.from(rootDoc.querySelectorAll("img"));
+     const total = images.length;
+     if (total === 0) return;
+@@ -588,7 +483,7 @@ class ImportLocal extends React.Component<ImportLocalProps, ImportLocalState> {
+         continue;
+       }
+ 
+-      const dataUrl = await this.fetchImageAsDataUrl(imageUrl);
++      const dataUrl = await this.fetchImageAsDataUrl(imageUrl,signal);
+       if (dataUrl) {
+         img.setAttribute("src", dataUrl);
+         img.removeAttribute("data-src");
+@@ -607,10 +502,12 @@ class ImportLocal extends React.Component<ImportLocalProps, ImportLocalState> {
+   importHtmlFromURL = async (
+     url: string,
+     urlFileName: string,
+-    toastId: string
++    toastId: string,
++    signal?:AbortSignal,
++    onImportStart?:()=>void
+   ) => {
+     toast.loading(this.props.t("Downloading") + ": 0%", { id: toastId });
+-    const response = await fetch(url);
++    const response = await fetch(url,{signal});
+     if (!response.ok) {
+       throw new Error(`HTTP ${response.status}`);
+     }
+@@ -661,7 +558,7 @@ class ImportLocal extends React.Component<ImportLocalProps, ImportLocalState> {
+     const contentDoc = parser.parseFromString(extractedContent, "text/html");
+     if (contentDoc?.body) {
+       this.makeUrlsAbsolute(contentDoc, url);
+-      await this.embedImagesAsBase64(contentDoc, toastId);
++      await this.embedImagesAsBase64(contentDoc, toastId,signal);
+     }
+ 
+     // 4) Sanitize & rebuild as a standalone html "book" file.
+@@ -683,48 +580,19 @@ class ImportLocal extends React.Component<ImportLocalProps, ImportLocalState> {
+     file.path = url; // Helps bookkeeping; works in Electron, no harm in browser.
+ 
+     toast.dismiss(toastId);
+-    await this.getMd5WithBrowser(file);
+-  };
+-  toggleMoreOptions = () => {
+-    this.setState((prevState) => ({
+-      isMoreOptionsVisible: !prevState.isMoreOptionsVisible,
+-    }));
+-  };
+-
+-  // Add method to handle cloud import
+-  handleCloudImport = async (e?: React.SyntheticEvent) => {
+-    e?.stopPropagation();
+-    this.setState({ isMoreOptionsVisible: false });
+-
+-    this.props.handleImportDialog(true);
++    if(signal?.aborted)throw new Error('下载已取消');
++    onImportStart?.();
++    await this.importUiFile(file);
+   };
+-
+-  // Handle OPDS import
+-  handleOPDSImport = (e?: React.SyntheticEvent) => {
+-    e?.stopPropagation();
+-    this.setState({ isMoreOptionsVisible: false });
+-    this.props.handleOPDSDialog(true);
+-  };
+-
+   // Handle URL import
+-  handleURLImport = async (e?: React.MouseEvent, externalUrl?: string) => {
+-    e?.stopPropagation();
+-    this.setState({ isMoreOptionsVisible: false });
+-    const url =
+-      typeof externalUrl === "string"
+-        ? externalUrl
+-        : await vexPromptAsync(
+-            this.props.t("Enter book download URL or article URL"),
+-            "https://"
+-          );
++  handleURLImport = async (url:string,signal?:AbortSignal,onImportStart?:()=>void) => {
+     if (!url || typeof url !== "string") return;
+     const trimmedUrl = url.trim();
+     if (
+       !trimmedUrl.startsWith("http://") &&
+       !trimmedUrl.startsWith("https://")
+     ) {
+-      toast.error(this.props.t("Please enter a valid http or https URL"));
+-      return;
++      throw new Error(this.props.t("Please enter a valid http or https URL"));
+     }
+     let fileName = decodeURIComponent(
+       trimmedUrl.split("?")[0].split("/").pop() || "book"
+@@ -737,21 +605,21 @@ class ImportLocal extends React.Component<ImportLocalProps, ImportLocalState> {
+         .includes(ext)
+     ) {
+       try {
+-        await this.importHtmlFromURL(trimmedUrl, fileName, toastId);
++        await this.importHtmlFromURL(trimmedUrl, fileName, toastId,signal,onImportStart);
+       } catch (error) {
+         const errorMessage =
+           error instanceof Error ? error.message : String(error);
+         toast.error(this.props.t("Import failed") + ": " + errorMessage, {
+           id: toastId,
+         });
+-        console.error("URL import error:", error);
++        console.error("URL import error:", error);throw error;
+       }
+       return;
+     }
+ 
+     toast.loading(this.props.t("Downloading") + ": 0%", { id: toastId });
+     try {
+-      const response = await fetch(trimmedUrl);
++      const response = await fetch(trimmedUrl,{signal});
+       if (!response.ok) {
+         throw new Error(`HTTP ${response.status}`);
+       }
+@@ -789,312 +657,26 @@ class ImportLocal extends React.Component<ImportLocalProps, ImportLocalState> {
+       }
+       const blob = new Blob([arrayBuffer.buffer]);
+       const file: any = new File([blob], fileName);
+-      await this.getMd5WithBrowser(file);
++      if(signal?.aborted)throw new Error('下载已取消');
++      onImportStart?.();
++      await this.importUiFile(file);
+     } catch (error) {
+       const errorMessage =
+         error instanceof Error ? error.message : String(error);
+       toast.error(this.props.t("Import failed") + ": " + errorMessage, {
+         id: toastId,
+       });
+-      console.error("URL import error:", error);
++      console.error("URL import error:", error);throw error;
+     }
+   };
+-  render() {
+-    return (
+-      <Dropzone
+-        onDrop={async (acceptedFiles) => {
+-          this.props.handleDrag(false);
+-          for (let item of acceptedFiles) {
+-            await this.getMd5WithBrowser(item);
+-          }
+-          if (
+-            ConfigService.getReaderConfig("isDisableAutoSync") !== "yes" &&
+-            ConfigService.getItem("defaultSyncOption")
+-          ) {
+-            await this.props.cloudSyncFunc();
+-          }
+-        }}
+-        accept={supportedFormatsAccept}
+-        multiple={true}
+-      >
+-        {({ getRootProps, getInputProps }) => (
+-          <div
+-            className="import-from-local"
+-            {...getRootProps()}
+-            style={
+-              this.props.isCollapsed && document.body.clientWidth < 950
+-                ? { width: "42px" }
+-                : {}
+-            }
+-          >
+-            {this.props.isCollapsed && this.state.width < 950 ? null : (
+-              <DropdownMenu.Root
+-                open={this.state.isMoreOptionsVisible}
+-                onOpenChange={(isMoreOptionsVisible) => {
+-                  this.setState({ isMoreOptionsVisible });
+-                }}
+-              >
+-                <DropdownMenu.Trigger asChild>
+-                  <button
+-                    type="button"
+-                    className="more-import-option"
+-                    aria-label="更多导入选项"
+-                    onClick={(event) => event.stopPropagation()}
+-                  >
+-                    <span className="dropdown-triangle"></span>
+-                  </button>
+-                </DropdownMenu.Trigger>
+-                <DropdownMenu.Portal>
+-                  <DropdownMenu.Content
+-                    className="more-options-dropdown"
+-                    align="end"
+-                    sideOffset={8}
+-                  >
+-                    <DropdownMenu.Item
+-                      className="more-option-item"
+-                      value="folder"
+-                      onSelect={async () => {
+-                        if (!isElectron) {
+-                          // Folder import is available only in Electron.
+-                          return;
+-                        }
+-                        //select folder from local
+-                        if (isElectron) {
+-                          const { ipcRenderer } = window.require("electron");
+-                          const newPath =
+-                            await ipcRenderer.invoke("select-path");
+-                          if (!newPath) {
+-                            return;
+-                          }
+-                          //get all files in the folder
+-                          const fs = window.require("fs");
+-                          const path = window.require("path");
+-                          const getAllFiles = (dirPath: string): string[] => {
+-                            let files: string[] = [];
+-
+-                            try {
+-                              const items = fs.readdirSync(dirPath);
+-
+-                              for (const item of items) {
+-                                const fullPath = path.join(dirPath, item);
+-                                const stat = fs.statSync(fullPath);
+-
+-                                if (stat.isDirectory()) {
+-                                  // Recursively get files from subdirectories
+-                                  files = files.concat(getAllFiles(fullPath));
+-                                } else if (stat.isFile()) {
+-                                  // Check if file has supported format
+-                                  const ext = path
+-                                    .extname(item)
+-                                    .toLowerCase()
+-                                    .substring(1);
+-                                  if (supportedFormats.includes(`.${ext}`)) {
+-                                    files.push(fullPath);
+-                                  }
+-                                }
+-                              }
+-                            } catch (error) {
+-                              const errorMessage =
+-                                error instanceof Error
+-                                  ? error.message
+-                                  : String(error);
+-                              toast.error(errorMessage);
+-                              console.error(
+-                                `Error reading directory ${dirPath}:`,
+-                                error
+-                              );
+-                            }
+-
+-                            return files;
+-                          };
+-
+-                          // Get all supported book files
+-                          const allFiles = getAllFiles(newPath);
+-                          // Process each file
+-                          for (const filePath of allFiles) {
+-                            try {
+-                              const buffer =
+-                                await fs.promises.readFile(filePath);
+-                              const arraybuffer = new Uint8Array(buffer).buffer;
+-                              const blob = new Blob([arraybuffer]);
+-                              const fileName = path.basename(filePath);
+-
+-                              let file: any = new File([blob], fileName);
+-                              file.path = filePath;
+-
+-                              await this.getMd5WithBrowser(file);
+-                            } catch (error) {
+-                              const errorMessage =
+-                                error instanceof Error
+-                                  ? error.message
+-                                  : String(error);
+-                              toast.error(errorMessage);
+-                              console.error(
+-                                `Error processing file ${filePath}:`,
+-                                error
+-                              );
+-                            }
+-                          }
+-                          this.setState({
+-                            isMoreOptionsVisible: false,
+-                          });
+-                          if (
+-                            ConfigService.getReaderConfig(
+-                              "isDisableAutoSync"
+-                            ) !== "yes" &&
+-                            ConfigService.getItem("defaultSyncOption")
+-                          ) {
+-                            await this.props.cloudSyncFunc();
+-                          }
+-                        }
+-                      }}
+-                    >
+-                      <span className="more-option-text">
+-                        <Trans>Import folder</Trans>
+-                      </span>
+-                      {!isElectron && (
+-                        <input
+-                          type="file"
+-                          {...({
+-                            webkitdirectory: "",
+-                            mozdirectory: "",
+-                            directory: "",
+-                          } as React.InputHTMLAttributes<HTMLInputElement>)}
+-                          multiple
+-                          style={{
+-                            position: "absolute",
+-                            width: "100%",
+-                            height: "45px",
+-                            opacity: 0,
+-                            marginLeft: "-20px",
+-                            cursor: "pointer",
+-                          }}
+-                          onChange={async (e) => {
+-                            const files = e.target.files;
+-                            if (!files || files.length === 0) {
+-                              return;
+-                            }
+-                            for (let item of files) {
+-                              if (
+-                                !supportedFormats.find((format) =>
+-                                  item.name.toLowerCase().endsWith(format)
+-                                )
+-                              ) {
+-                                continue;
+-                              }
+-                              await this.getMd5WithBrowser(item);
+-                            }
+-                            this.toggleMoreOptions();
+-                            if (
+-                              ConfigService.getReaderConfig(
+-                                "isDisableAutoSync"
+-                              ) !== "yes" &&
+-                              ConfigService.getItem("defaultSyncOption")
+-                            ) {
+-                              await this.props.cloudSyncFunc();
+-                            }
+-                          }}
+-                        ></input>
+-                      )}
+-                    </DropdownMenu.Item>
+-                    <DropdownMenu.Item
+-                      className="more-option-item"
+-                      value="cloud"
+-                      onSelect={() => this.handleCloudImport()}
+-                    >
+-                      <span className="more-option-text">
+-                        <Trans>From cloud storage</Trans>
+-                      </span>
+-                    </DropdownMenu.Item>
+-                    <DropdownMenu.Item
+-                      className="more-option-item"
+-                      value="opds"
+-                      onSelect={() => this.handleOPDSImport()}
+-                    >
+-                      <span className="more-option-text">
+-                        <Trans>From OPDS</Trans>
+-                      </span>
+-                    </DropdownMenu.Item>
+-                    <DropdownMenu.Item
+-                      className="more-option-item"
+-                      value="url"
+-                      onSelect={() => this.handleURLImport()}
+-                    >
+-                      <span className="more-option-text">
+-                        <Trans>From URL</Trans>
+-                      </span>
+-                    </DropdownMenu.Item>
+-                  </DropdownMenu.Content>
+-                </DropdownMenu.Portal>
+-              </DropdownMenu.Root>
+-            )}
+-            <div className="animation-mask-local"></div>
+-            {this.props.isCollapsed && this.state.width < 950 ? (
+-              <span
+-                className="icon-folder"
+-                style={{ fontSize: "15px", fontWeight: 500 }}
+-              ></span>
+-            ) : (
+-              <span>
+-                <Trans>Import</Trans>
+-              </span>
+-            )}
+-
+-            {!isElectron ? (
+-              <input
+-                type="file"
+-                id="import-book-box"
+-                className="import-book-box"
+-                name="file"
+-                {...getInputProps()}
+-              />
+-            ) : (
+-              <div
+-                className="import-book-box"
+-                onClick={async () => {
+-                  const { ipcRenderer } = window.require("electron");
+-                  let filePaths = await ipcRenderer.invoke(
+-                    "select-book",
+-                    "ping"
+-                  );
+-                  for (let filePath of filePaths) {
+-                    try {
+-                      const fs = window.require("fs").promises;
+-                      const path = window.require("path");
+-                      const buffer = await fs.readFile(filePath);
+-
+-                      let arraybuffer = new Uint8Array(buffer).buffer;
+-                      let blob = new Blob([arraybuffer]);
+-                      let fileName = path.basename(filePath);
+-                      let file: any = new File([blob], fileName);
+-                      file.path = filePath;
+-
+-                      await this.getMd5WithBrowser(file);
+-                    } catch (error) {
+-                      const errorMessage =
+-                        error instanceof Error ? error.message : String(error);
+-                      toast.error(errorMessage);
+-                      console.error(
+-                        `Error processing file ${filePath}:`,
+-                        error
+-                      );
+-                    }
+-                  }
+-                  if (
+-                    ConfigService.getReaderConfig("isDisableAutoSync") !==
+-                      "yes" &&
+-                    ConfigService.getItem("defaultSyncOption")
+-                  ) {
+-                    await this.props.cloudSyncFunc();
+-                  }
+-                }}
+-              ></div>
+-            )}
+-          </div>
+-        )}
+-      </Dropzone>
+-    );
+-  }
++  importUiFile = async (file:File) => {
++    const content=isElectron?await materializeNativeImportFile(file,path=>window.require('fs').promises.readFile(path)):file;
++    return importUiFile(content,{formats:supportedFormats,run:this.getMd5WithBrowser,hash:calculateFileMD5,find:BookUtil.getBookByMd5});
++  };
++  pickNativeFiles = (folder:boolean):Promise<File[]> => {
++    const {ipcRenderer}=window.require('electron');
++    return selectNativeImportFiles(folder,{choose:folder=>ipcRenderer.invoke(folder?'select-path':'select-book',...(folder?[]:['ping'])),fs:window.require('fs').promises,path:window.require('path'),formats:supportedFormats});
++  };
++  render() {return <ImportWorkspace native={isElectron} accept={supportedFormats.join(',')} onFile={this.importUiFile} onUrl={this.handleURLImport} onPickNative={this.pickNativeFiles} onAfterImport={async()=>{if(ConfigService.getReaderConfig('isDisableAutoSync')!=='yes'&&ConfigService.getItem('defaultSyncOption'))await this.props.cloudSyncFunc();}}/>;}
+ }
+-
+ export default withRouter(ImportLocal as any);
+diff --git a/src/containers/header/component.tsx b/src/containers/header/component.tsx
+index 02a534b..3a4c9a8 100644
+--- a/src/containers/header/component.tsx
++++ b/src/containers/header/component.tsx
+@@ -1,6 +1,4 @@
+ import React from "react";
+-import "./header.css";
+-import SearchBox from "../../components/searchBox";
+ import ImportLocal from "../../components/importLocal";
+ import { HeaderProps, HeaderState } from "./interface";
+ import {
+@@ -633,50 +631,6 @@ class Header extends React.Component<HeaderProps, HeaderState> {
+     }
+   };
+ 
+-  render() {
+-    return (
+-      <div
+-        className="header"
+-        style={this.props.isCollapsed && !["home", "shelf", "favorite", "trash"].includes(this.props.mode) ? { marginLeft: "40px" } : {}}
+-      >
+-        <div
+-          className="header-search-container"
+-          style={this.props.isCollapsed && !["home", "shelf", "favorite", "trash"].includes(this.props.mode) ? { width: "369px" } : {}}
+-        >
+-          <SearchBox />
+-        </div>
+-        <div
+-          className={["home", "shelf", "favorite", "trash"].includes(this.props.mode) ? "ros-bookshelf-sort-holder" : "setting-icon-parrent"}
+-          style={this.props.isCollapsed && !["home", "shelf", "favorite", "trash"].includes(this.props.mode) ? { marginLeft: "430px" } : {}}
+-        >
+-          <button
+-            type="button"
+-            aria-label={this.props.t("Sort by")}
+-            title={this.props.t("Sort by")}
+-            className={["home", "shelf", "favorite", "trash"].includes(this.props.mode) ? "ros-bookshelf-sort" : "setting-icon-container"}
+-            onClick={() => {
+-              this.props.handleSortDisplay(!this.props.isSortDisplay);
+-            }}
+-
+-          >
+-            <span
+-              data-tooltip-id="my-tooltip"
+-              data-tooltip-content={this.props.t("Sort by")}
+-              data-tooltip-place="left"
+-            >
+-              <span className="icon-sort-desc header-sort-icon"></span>
+-            </span>
+-          </button>
+-        </div>
+-
+-        <ImportLocal
+-          {...({
+-            handleDrag: this.props.handleDrag,
+-          } as any)}
+-        />
+-      </div>
+-    );
+-  }
++  render() {return <ImportLocal {...({handleDrag:this.props.handleDrag} as any)}/>;}
+ }
+-
+ export default Header;
+diff --git a/src/containers/lists/noteList/index.tsx b/src/containers/lists/noteList/index.tsx
+index 0999e9f..6a67bee 100644
+--- a/src/containers/lists/noteList/index.tsx
++++ b/src/containers/lists/noteList/index.tsx
+@@ -1,27 +1,23 @@
+ import { connect } from "react-redux";
+ import { stateType } from "../../../store";
+ import NoteList from "./component";
+-import {
+-  handleFetchNotes,
+-  handleShowPopupNote,
+-  handleNoteKey,
+-} from "../../../store/actions";
++import { handleFetchNotes, handleShowPopupNote, handleNoteKey, handleSortDisplay } from "../../../store/actions";
+ import { withTranslation } from "react-i18next";
+-
+ const mapStateToProps = (state: stateType) => {
+   return {
+     notes: state.reader.notes,
+     highlights: state.reader.highlights,
+     books: state.manager.books,
+-
+     isSearch: state.manager.isSearch,
+     isCollapsed: state.sidebar.isCollapsed,
+     searchResults: state.manager.searchResults,
+-    tabMode: state.sidebar.mode,
++    tabMode: state.sidebar.mode
+   };
+ };
+-const actionCreator = { handleFetchNotes, handleShowPopupNote, handleNoteKey };
+-export default connect(
+-  mapStateToProps,
+-  actionCreator
+-)(withTranslation()(NoteList) as any);
++const actionCreator = {
++  handleFetchNotes,
++  handleShowPopupNote,
++  handleNoteKey,
++  handleSortDisplay
++};
++export default connect(mapStateToProps, actionCreator)((withTranslation()(NoteList) as any));
+diff --git a/src/containers/lists/noteList/interface.tsx b/src/containers/lists/noteList/interface.tsx
+index bb58e98..9220ad7 100644
+--- a/src/containers/lists/noteList/interface.tsx
++++ b/src/containers/lists/noteList/interface.tsx
+@@ -1,16 +1,15 @@
+ import NoteModel from "../../../models/Note";
+ import BookModel from "../../../models/Book";
+-
+ export interface NoteListProps {
+   notes: NoteModel[];
+   highlights: NoteModel[];
+   books: BookModel[];
+-
+   isSearch: boolean;
+   isCollapsed: boolean;
+   searchResults: number[];
+   tabMode: string;
+   handleFetchNotes: () => void;
++  handleSortDisplay?: (open: boolean) => void;
+   handleShowPopupNote: (isOpen: boolean) => void;
+   handleNoteKey: (key: string) => void;
+   t: (title: string) => string;
+@@ -18,7 +17,9 @@ export interface NoteListProps {
+ export interface NoteListState {
+   tag: string[];
+   currentSelectedBook: string;
+-  bookNamesMap: { [key: string]: string };
++  bookNamesMap: {
++    [key: string]: string;
++  };
+   cardList: NoteModel[];
+   contextActionsTarget: HTMLElement | null;
+ }
+diff --git a/src/containers/settings/appearanceSetting/component.tsx b/src/containers/settings/appearanceSetting/component.tsx
+index a91cb78..073459a 100644
+--- a/src/containers/settings/appearanceSetting/component.tsx
++++ b/src/containers/settings/appearanceSetting/component.tsx
+@@ -149,12 +149,12 @@ class AppearanceSetting extends React.Component<SettingInfoProps, SettingInfoSta
+         label: this.props.t(item.label)
+       }))} onStyle={tts ? this.handleTtsStyleType : this.handleSearchStyleType} onColor={tts ? this.handleTtsPresetColor : this.handleSearchPresetColor} preview={tts ? this.highlightUtil.buildTtsHighlightPreviewStyle(style, color) : this.highlightUtil.buildSearchHighlightPreviewStyle(style, color)} />;
+     };
+-    return <><SettingsSection title="应用主题"><AppAppearanceControl /><p>Light / Dark 仅控制 Reader OS；阅读纸张配色单独设置。</p></SettingsSection><SettingsSection title="显示选项">{appearanceSettingList.filter(item => !item.isElectron || isElectron).map(item => <SettingsToggle key={item.propName} label={this.props.t(item.title)} checked={!!this.state[item.propName]} onChange={() => this.handleSetting(item.propName)} />)}</SettingsSection><SettingsSection title={this.props.t("System font")}><Select label={this.props.t("System font")} value={ConfigService.getReaderConfig("systemFont") || "Built-in font"} onChange={this.changeFont} options={this.state.fontOptions.map(item => ({
++    return <><SettingsSection title="应用主题"><AppAppearanceControl /><p>Light / Dark 仅控制 Reader OS；阅读纸张配色单独设置。</p></SettingsSection><SettingsSection title="显示选项">{appearanceSettingList.filter(item => !item.isElectron || isElectron).map(item => <SettingsToggle key={item.propName} label={this.props.t(item.title)} checked={!!this.state[item.propName]} onChange={() => this.handleSetting(item.propName)} />)}</SettingsSection><SettingsSection title={this.props.t("System font")}><Select hideLabel label={this.props.t("System font")} value={ConfigService.getReaderConfig("systemFont") || "Built-in font"} onChange={this.changeFont} options={this.state.fontOptions.map(item => ({
+           value: item.value,
+           label: item.value === "Built-in font" ? this.props.t(item.label) : item.label
+-        }))} /></SettingsSection><SettingsSection title={this.props.t("Theme color")}><div className={css.actions}>{themeList.map((item, index) => <Button key={item.color} aria-label={`主题色 ${item.color}`} aria-pressed={index === this.state.currentThemeIndex} onClick={() => this.handleTheme(item.color, index)}><span className={css.swatch} style={{
++        }))} /></SettingsSection><SettingsSection title={this.props.t("Theme color")}><div className={css.actions}>{themeList.map((item, index) => <Button key={item.color} aria-label={`${this.props.t(item.title)}主题色`} aria-pressed={index === this.state.currentThemeIndex} onClick={() => this.handleTheme(item.color, index)}><span className={css.swatch} style={{
+               backgroundColor: item.color === 'default' ? '#456c59' : item.color
+-            }} />{item.color === 'default' ? '默认' : item.color}</Button>)}<Button onClick={() => this.setState({
++            }} />{this.props.t(item.title)}</Button>)}<Button onClick={() => this.setState({
+             isShowCustomColorPicker: !this.state.isShowCustomColorPicker
+           })}>自定义颜色</Button></div>{this.state.isShowCustomColorPicker && <><Field label="自定义颜色"><Input value={this.state.pendingCustomColor} onChange={e => this.setState({
+               pendingCustomColor: e.currentTarget.value
+diff --git a/src/containers/settings/backgroundSetting/component.tsx b/src/containers/settings/backgroundSetting/component.tsx
+index e7e3e8d..f7081dc 100644
+--- a/src/containers/settings/backgroundSetting/component.tsx
++++ b/src/containers/settings/backgroundSetting/component.tsx
+@@ -179,7 +179,7 @@ class BackgroundSetting extends React.Component<SettingInfoProps, SettingInfoSta
+       isLoading,
+       previewImage
+     } = this.state;
+-    return <SettingsSection title="背景图片"><AssetImport label="导入本地图片" accept="image/*" onImport={this.handleFileChange} /><AssetList loading={isLoading} items={images.map(image => ({
++    return <SettingsSection title="背景图片"><AssetImport label="导入本地图片" accept="image/*" onImport={this.handleFileChange} /><AssetList itemLabel="背景图片" loading={isLoading} items={images.map(image => ({
+         id: image.id,
+         name: image.name,
+         description: [this.state.appBackgroundId === image.id ? '应用背景' : '', this.state.readerBackgroundId === image.id ? '阅读背景' : ''].filter(Boolean).join(' · ') || '尚未使用',
+diff --git a/src/containers/settings/chapterSetting/component.tsx b/src/containers/settings/chapterSetting/component.tsx
+index 60577ab..46b92f5 100644
+--- a/src/containers/settings/chapterSetting/component.tsx
++++ b/src/containers/settings/chapterSetting/component.tsx
+@@ -120,7 +120,7 @@ class ChapterSetting extends React.Component<SettingInfoProps, SettingInfoState>
+       formLabel,
+       formRegex
+     } = this.state;
+-    return <><SettingsSection title="TXT 章节解析"><Button onClick={this.openAddForm}>添加 TXT 解析器</Button><AssetList loading={false} items={parserList.map(label => ({
++    return <><SettingsSection title="TXT 章节解析"><Button onClick={this.openAddForm}>添加 TXT 解析器</Button><AssetList itemLabel="章节解析器" previewLabel="编辑" loading={false} items={parserList.map(label => ({
+           id: label,
+           name: label,
+           description: ConfigService.getObjectConfig(label, 'txtParsers', null)?.regex || ''
+diff --git a/src/containers/settings/dictSetting/component.tsx b/src/containers/settings/dictSetting/component.tsx
+index 3fe248c..26a6dbb 100644
+--- a/src/containers/settings/dictSetting/component.tsx
++++ b/src/containers/settings/dictSetting/component.tsx
+@@ -83,7 +83,7 @@ class DictSetting extends React.Component<SettingInfoProps, SettingInfoState> {
+     }
+   };
+   render() {
+-    return <SettingsSection title="本地词典"><Button onClick={this.handleImportClick}>导入 MDX 词典</Button><AssetList loading={this.state.isLoading} items={this.state.dicts.map(dict => ({
++    return <SettingsSection title="本地词典"><Button onClick={this.handleImportClick}>导入 MDX 词典</Button><AssetList itemLabel="词典" loading={this.state.isLoading} items={this.state.dicts.map(dict => ({
+         id: dict.id,
+         name: dict.name,
+         description: dict.extension.toUpperCase()
+diff --git a/src/containers/settings/fontSetting/component.tsx b/src/containers/settings/fontSetting/component.tsx
+index 5ec92a1..a0af098 100644
+--- a/src/containers/settings/fontSetting/component.tsx
++++ b/src/containers/settings/fontSetting/component.tsx
+@@ -223,7 +223,7 @@ class FontSetting extends React.Component<SettingInfoProps, SettingInfoState> {
+       previewFont,
+       previewLoading
+     } = this.state;
+-    return <SettingsSection title="字体资源"><AssetImport label="导入本地字体" accept=".ttf,.otf,.woff" onImport={this.handleFileChange} /><AssetList loading={isLoading} items={fonts.map(font => ({
++    return <SettingsSection title="字体资源"><AssetImport label="导入本地字体" accept=".ttf,.otf,.woff" onImport={this.handleFileChange} /><AssetList itemLabel="字体" loading={isLoading} items={fonts.map(font => ({
+         id: font.key,
+         name: font.label,
+         description: [font.type.toUpperCase(), this.state.appFontKey === font.key ? '应用字体' : '', this.state.readerFontKey === font.key ? '阅读字体' : ''].filter(Boolean).join(' · ')
+diff --git a/src/containers/settings/textSetting/component.tsx b/src/containers/settings/textSetting/component.tsx
+index 655efd8..a1c7197 100644
+--- a/src/containers/settings/textSetting/component.tsx
++++ b/src/containers/settings/textSetting/component.tsx
+@@ -183,7 +183,7 @@ class TextSetting extends React.Component<TextSettingProps, TextSettingState> {
+   render() {
+     const s = this.state,
+       bookKeys = Array.from(new Set([...(this.props.books || []).map(book => book.key), ...(s.formBookKey ? [s.formBookKey] : [])]));
+-    const lists = (type: "replace" | "delete") => <SettingsSection title={type === 'replace' ? '文本替换规则' : '文本删除规则'}><Button onClick={() => this.openAddForm(type)}>{type === 'replace' ? '添加替换规则' : '添加删除规则'}</Button><AssetList loading={false} items={s.ruleList.map(id => this.getRule(id)).filter((rule): rule is TextRule => !!rule && rule.type === type).map(rule => ({
++    const lists = (type: "replace" | "delete") => <SettingsSection title={type === 'replace' ? '文本替换规则' : '文本删除规则'}><Button onClick={() => this.openAddForm(type)}>{type === 'replace' ? '添加替换规则' : '添加删除规则'}</Button><AssetList itemLabel="文本规则" previewLabel="编辑" loading={false} items={s.ruleList.map(id => this.getRule(id)).filter((rule): rule is TextRule => !!rule && rule.type === type).map(rule => ({
+         id: rule.id,
+         name: rule.pattern,
+         description: [this.renderMatchTypeLabel(rule.matchType), this.renderScopeLabel(rule), ...(rule.type === 'replace' ? ['替换为：' + (rule.replacement || '')] : [])].join(' · ')
+diff --git a/src/pages/manager/NativeLibrary.tsx b/src/pages/manager/NativeLibrary.tsx
+index 9ee088f..fe0d9fe 100644
+--- a/src/pages/manager/NativeLibrary.tsx
++++ b/src/pages/manager/NativeLibrary.tsx
+@@ -1,8 +1,17 @@
++import React from 'react';
++import { useImportTask } from '../../reader-ui/imports/ImportTaskContext';
++import type { LibraryWorkspaceProps } from '../../reader-ui/library/LibraryWorkspace';
+ import { connect } from 'react-redux';
+ import type { stateType } from '../../store';
+-import { handleReadingBook, handleSelectBook, handleSelectedBooks, handleAddDialog, handleDeleteDialog } from '../../store/actions';
++import { handleReadingBook, handleSelectBook, handleSelectedBooks, handleAddDialog, handleDeleteDialog, handleSortDisplay } from '../../store/actions';
+ import { LibraryWorkspace } from '../../reader-ui/library/LibraryWorkspace';
+ export { LibrarySidebar as NativeSidebar, ReaderAppearanceSwitch } from '../../reader-ui/library/LibrarySidebar';
++function NativeLibrary(p: Omit<LibraryWorkspaceProps, 'onImport' | 'onImportFolder' | 'onImportURL' | 'onSort'> & {
++  handleSortDisplay: (open: boolean) => void;
++}) {
++  const task = useImportTask();
++  return <LibraryWorkspace {...p} onImport={() => task.open('local')} onImportFolder={() => task.open('folder')} onImportURL={() => task.open('url')} onSort={() => p.handleSortDisplay(true)} />;
++}
+ export default connect((state: stateType) => ({
+   isSelectBook: state.manager.isSelectBook,
+   selectedBooks: state.manager.selectedBooks || []
+@@ -11,5 +20,6 @@ export default connect((state: stateType) => ({
+   handleSelectBook,
+   handleSelectedBooks,
+   handleAddDialog,
+-  handleDeleteDialog
+-})(LibraryWorkspace);
++  handleDeleteDialog,
++  handleSortDisplay
++})(NativeLibrary);
+diff --git a/src/pages/manager/component.tsx b/src/pages/manager/component.tsx
+index 524f80d..1e25d13 100644
+--- a/src/pages/manager/component.tsx
++++ b/src/pages/manager/component.tsx
+@@ -852,7 +852,7 @@ class Manager extends React.Component<ManagerProps, ManagerState> {
+                 );
+                 continue;
+               }
+-              await this.props.importBookFunc(file);
++              try {await this.props.importBookFunc(file);} catch(error) {toast.error(error instanceof Error?error.message:"导入失败，请重试");return;}
+             }
+             if (
+               ConfigService.getReaderConfig("isDisableAutoSync") !== "yes" &&
+@@ -979,8 +979,8 @@ class Manager extends React.Component<ManagerProps, ManagerState> {
+             {knowledgeContent}
+           </KnowledgeCenterShell>
+         ) : (
+-          isBookshelfV42 && this.props.mode !== "trash" ? (<><div className="native-import-bridge"><Header {...({handleDrag:this.handleDrag} as any)}/></div><NativeLibrary books={books || []} notes={knowledgeAnnotations} section={this.props.mode === "favorite" ? "favorite" : this.state.nativeSection}
+-            shelfTitle={this.props.mode === "shelf" ? this.props.shelfTitle : undefined} onOpenNotes={(book) => {this.setState({knowledgeSearch:book.name});this.handleKnowledgeCenter();}} onImport={() => document.getElementById("import-book-box")?.click()}
++          isBookshelfV42 && this.props.mode !== "trash" ? (<><Header {...({handleDrag:this.handleDrag} as any)}/><NativeLibrary books={books || []} notes={knowledgeAnnotations} section={this.props.mode === "favorite" ? "favorite" : this.state.nativeSection}
++            shelfTitle={this.props.mode === "shelf" ? this.props.shelfTitle : undefined} onOpenNotes={(book) => {this.setState({knowledgeSearch:book.name});this.handleKnowledgeCenter();}}
+             onImportCloud={() => this.props.handleImportDialog(true)} onImportOPDS={() => this.props.handleOPDSDialog(true)} onManage={() => this.props.handleSortShelfDialog(true)}/></>) : isBookshelfV42 ? (
+             <>{managerRoutes}</>
+           ) : managerRoutes
+diff --git a/src/reader-ui/ReaderUiRoot.tsx b/src/reader-ui/ReaderUiRoot.tsx
+index 56bca32..7a93f9c 100644
+--- a/src/reader-ui/ReaderUiRoot.tsx
++++ b/src/reader-ui/ReaderUiRoot.tsx
+@@ -3,6 +3,7 @@ import { AppearanceProvider, useAppearance } from './theme/AppearanceProvider';
+ import { OverlayProvider } from './overlays/OverlayProvider';
+ import tokens from './theme/tokens.module.css';
+ import './entry.css';
++import { ImportTaskProvider } from './imports/ImportTaskContext';
+ function Scope({
+   children
+ }: {
+@@ -11,7 +12,7 @@ function Scope({
+   const {
+     mode
+   } = useAppearance();
+-  return <div data-reader-ui-root="" data-ui-mode={mode} className={tokens.scope}><OverlayProvider>{children}</OverlayProvider></div>;
++  return <div data-reader-ui-root="" data-ui-mode={mode} className={tokens.scope}><ImportTaskProvider><OverlayProvider>{children}</OverlayProvider></ImportTaskProvider></div>;
+ }
+ export function ReaderUiRoot({
+   children
+diff --git a/src/reader-ui/adapters/importCommands.test.ts b/src/reader-ui/adapters/importCommands.test.ts
+new file mode 100644
+index 0000000..0725c94
+--- /dev/null
++++ b/src/reader-ui/adapters/importCommands.test.ts
+@@ -0,0 +1,54 @@
++import { importFileBatch, ImportBatchError, importUiFile } from './importCommands';
++declare const it: any, expect: any, jest: any;
++it('retains the failed and unprocessed files after a partial import failure', async () => {
++  const files = [new File(['a'], 'a.epub'), new File(['b'], 'b.epub'), new File(['c'], 'c.epub')],
++    run = jest.fn(async (file: File) => {
++      if (file.name === 'b.epub') throw Error('quota exceeded');
++    });
++  try {
++    await importFileBatch(files, run);
++    throw Error('expected failure');
++  } catch (error) {
++    expect(error).toBeInstanceOf(ImportBatchError);
++    expect((error as ImportBatchError).completed).toEqual([files[0]]);
++    expect((error as Error).message).toContain('quota exceeded');
++    expect(run).toHaveBeenCalledTimes(2);
++  }
++});
++it('serializes the original file objects without rewriting paths or identities', async () => {
++  const file = new File(['content'], 'book.epub');
++  Object.defineProperty(file, 'path', {
++    value: '/synthetic/book.epub'
++  });
++  const run = jest.fn(async () => {});
++  expect(await importFileBatch([file], run)).toEqual([file]);
++  expect(run).toHaveBeenCalledWith(file);
++  expect((file as any).path).toBe('/synthetic/book.epub');
++});
++it('does not acknowledge a swallowed importer failure when no book reached the existing store', async () => {
++  const file = new File(['x'], 'book.epub'),
++    services = {
++      formats: ['.epub'],
++      run: jest.fn(async () => {}),
++      hash: jest.fn(async () => 'hash'),
++      find: jest.fn(async () => null)
++    };
++  await expect(importUiFile(file, services)).rejects.toThrow('尚未成功入库');
++  expect(services.run).toHaveBeenCalledWith(file);
++  expect((file as any).readerCenterImportSource).toBe('ui-task');
++});
++it('retains an existing duplicate identity and validates formats before touching the importer', async () => {
++  const services = {
++    formats: ['.epub'],
++    run: jest.fn(async () => {}),
++    hash: jest.fn(async () => 'hash'),
++    find: jest.fn(async () => ({
++      key: 'existing-book'
++    }))
++  };
++  await importUiFile(new File(['x'], 'book.epub'), services);
++  expect(services.find).toHaveBeenCalledWith('hash');
++  services.run.mockClear();
++  await expect(importUiFile(new File(['x'], 'unsupported.exe'), services)).rejects.toThrow('不支持');
++  expect(services.run).not.toHaveBeenCalled();
++});
+diff --git a/src/reader-ui/adapters/importCommands.ts b/src/reader-ui/adapters/importCommands.ts
+new file mode 100644
+index 0000000..dbdb537
+--- /dev/null
++++ b/src/reader-ui/adapters/importCommands.ts
+@@ -0,0 +1,33 @@
++export class ImportBatchError extends Error {
++  constructor(message: string, public completed: File[]) {
++    super(message);
++    this.name = 'ImportBatchError';
++  }
++}
++export async function importFileBatch(files: File[], importOne: (file: File) => Promise<unknown>) {
++  const completed: File[] = [];
++  for (const file of files) {
++    try {
++      await importOne(file);
++      completed.push(file);
++    } catch (reason) {
++      throw new ImportBatchError(`${file.name}：${reason instanceof Error ? reason.message : '导入失败'}`, completed);
++    }
++  }
++  return completed;
++}
++export async function importUiFile(file: File, services: {
++  formats: string[];
++  run: (file: File) => Promise<unknown>;
++  hash: (file: File) => Promise<string>;
++  find: (hash: string) => Promise<unknown>;
++}) {
++  if (!services.formats.some(extension => file.name.toLowerCase().endsWith(extension))) throw new Error('不支持此文件格式：' + file.name);
++  Object.defineProperty(file, 'readerCenterImportSource', {
++    value: 'ui-task',
++    configurable: true
++  });
++  await services.run(file);
++  const hash = await services.hash(file);
++  if (!(await services.find(hash))) throw new Error('图书尚未成功入库，请重试：' + file.name);
++}
+diff --git a/src/reader-ui/adapters/nativeImportFiles.test.ts b/src/reader-ui/adapters/nativeImportFiles.test.ts
+new file mode 100644
+index 0000000..939e05d
+--- /dev/null
++++ b/src/reader-ui/adapters/nativeImportFiles.test.ts
+@@ -0,0 +1,33 @@
++import { selectNativeImportFiles, materializeNativeImportFile } from './nativeImportFiles';
++declare const it: any, expect: any, jest: any;
++it('selects a large native file as metadata and reads it only after confirmation', async () => {
++  const read = jest.fn(async () => new Uint8Array([1, 2, 3]));
++  const driver = {
++    choose: async () => ['/synthetic/large.epub'],
++    formats: ['.epub'],
++    fs: {
++      readdir: async () => [],
++      stat: async () => ({
++        size: 900000000,
++        mtimeMs: 1
++      })
++    },
++    path: {
++      join: (...parts) => parts.join('/'),
++      basename: path => path.split('/').pop()!
++    }
++  };
++  const [selected] = await selectNativeImportFiles(false, driver);
++  expect(selected.size).toBe(900000000);
++  expect(read).not.toHaveBeenCalled();
++  const file = await materializeNativeImportFile(selected, read);
++  expect(read).toHaveBeenCalledWith('/synthetic/large.epub');
++  expect(file.size).toBe(3);
++  expect((file as any).path).toBe('/synthetic/large.epub');
++});
++it('keeps ordinary browser File objects unchanged', async () => {
++  const file = new File(['content'], 'browser.epub'),
++    read = jest.fn();
++  expect(await materializeNativeImportFile(file, read)).toBe(file);
++  expect(read).not.toHaveBeenCalled();
++});
+diff --git a/src/reader-ui/adapters/nativeImportFiles.ts b/src/reader-ui/adapters/nativeImportFiles.ts
+new file mode 100644
+index 0000000..cfff0da
+--- /dev/null
++++ b/src/reader-ui/adapters/nativeImportFiles.ts
+@@ -0,0 +1,62 @@
++type NativeFiles = {
++  fs: {
++    readdir: (path: string, options: any) => Promise<any[]>;
++    stat: (path: string) => Promise<{
++      size: number;
++      mtimeMs?: number;
++    }>;
++  };
++  path: {
++    join: (...parts: string[]) => string;
++    basename: (path: string) => string;
++  };
++  choose: (folder: boolean) => Promise<string | string[] | null>;
++  formats: string[];
++};
++/** Keep selection as metadata; read one book only when the user confirms import. */
++export async function selectNativeImportFiles(folder: boolean, driver: NativeFiles): Promise<File[]> {
++  const selected = await driver.choose(folder);
++  if (!selected || Array.isArray(selected) && !selected.length) return [];
++  const paths: string[] = [];
++  const visit = async (directory: string) => {
++    for (const entry of await driver.fs.readdir(directory, {
++      withFileTypes: true
++    })) {
++      const path = driver.path.join(directory, entry.name);
++      if (entry.isDirectory()) await visit(path);else if (entry.isFile() && driver.formats.some(extension => entry.name.toLowerCase().endsWith(extension))) paths.push(path);
++    }
++  };
++  if (folder) await visit(Array.isArray(selected) ? selected[0] : selected);else paths.push(...(Array.isArray(selected) ? selected : [selected]));
++  const files: File[] = [];
++  for (const path of paths) {
++    const stat = await driver.fs.stat(path),
++      file = new File([], driver.path.basename(path), {
++        lastModified: stat.mtimeMs || Date.now()
++      });
++    Object.defineProperties(file, {
++      size: {
++        value: stat.size
++      },
++      path: {
++        value: path
++      },
++      readerCenterNativePath: {
++        value: path
++      }
++    });
++    files.push(file);
++  }
++  return files;
++}
++export async function materializeNativeImportFile(file: File, read: (path: string) => Promise<Uint8Array>): Promise<File> {
++  const path = (file as any).readerCenterNativePath;
++  if (!path) return file;
++  const bytes = await read(path),
++    content = new File([new Uint8Array(bytes)], file.name, {
++      lastModified: file.lastModified
++    });
++  Object.defineProperty(content, 'path', {
++    value: path
++  });
++  return content;
++}
+diff --git a/src/reader-ui/annotations/AnnotationEditor.tsx b/src/reader-ui/annotations/AnnotationEditor.tsx
+index 00e6fa0..64f461a 100644
+--- a/src/reader-ui/annotations/AnnotationEditor.tsx
++++ b/src/reader-ui/annotations/AnnotationEditor.tsx
+@@ -152,7 +152,7 @@ export function AnnotationEditor(props: Props) {
+               save();
+             }
+           }} /></Field>
+- <Field label="划线样式"><Select label="划线样式" value={highlight.styleType} onChange={value => setDraft(d => ({
++ <Field label="划线样式"><Select hideLabel label="划线样式" value={highlight.styleType} onChange={value => setDraft(d => ({
+             ...d,
+             color: props.formatColor({
+               styleType: value,
+diff --git a/src/reader-ui/imports/ImportPersistence.test.ts b/src/reader-ui/imports/ImportPersistence.test.ts
+new file mode 100644
+index 0000000..8ae9940
+--- /dev/null
++++ b/src/reader-ui/imports/ImportPersistence.test.ts
+@@ -0,0 +1,107 @@
++import { ImportLocal } from '../../components/importLocal/component';
++import BookUtil from '../../utils/file/bookUtil';
++import DatabaseService from '../../utils/storage/databaseService';
++import { ConfigService } from '../../assets/lib/kookit-extra-browser.min';
++declare const it: any, expect: any, jest: any;
++jest.mock('../../assets/lib/kookit.min', () => ({
++  BookHelper: {}
++}));
++jest.mock('../../assets/lib/kookit-extra-browser.min', () => {
++  const m = require('@jest/globals').jest;
++  return {
++    ConfigService: {
++      getReaderConfig: () => '',
++      getItem: () => '',
++      setListConfig: m.fn(),
++      setMapConfig: m.fn()
++    }
++  };
++});
++jest.mock('react-device-detect', () => ({
++  isElectron: false
++}));
++jest.mock('../../utils/file/bookUtil', () => {
++  const m = require('@jest/globals').jest;
++  return {
++    __esModule: true,
++    default: {
++      addBook: m.fn()
++    }
++  };
++});
++jest.mock('../../utils/file/coverUtil', () => ({
++  __esModule: true,
++  default: {
++    addCover: async () => {}
++  }
++}));
++jest.mock('../../utils/storage/databaseService', () => {
++  const m = require('@jest/globals').jest;
++  return {
++    __esModule: true,
++    default: {
++      saveRecord: m.fn()
++    }
++  };
++});
++jest.mock('../../utils/common', () => ({
++  supportedFormats: ['.epub']
++}));
++jest.mock('./ImportWorkspace', () => ({
++  ImportWorkspace: () => null
++}));
++jest.mock('react-hot-toast', () => ({
++  __esModule: true,
++  default: {
++    loading: () => {},
++    success: () => {},
++    error: () => {},
++    dismiss: () => {}
++  }
++}));
++it('propagates file and record write failures without publishing a phantom current book or recents', async () => {
++  const publish = jest.fn(),
++    refresh = jest.fn();
++  const controller = new ImportLocal(({
++      t: (s: string) => s,
++      handleReadingBook: publish,
++      handleFetchBooks: refresh
++    } as any)),
++    book = ({
++      key: 'new-book',
++      name: 'Synthetic',
++      format: 'EPUB'
++    } as any);
++  (BookUtil.addBook as any).mockRejectedValueOnce(Error('disk denied')).mockResolvedValueOnce(undefined);
++  (DatabaseService.saveRecord as any).mockRejectedValueOnce(Error('database denied'));
++  await expect(controller.handleAddBook(book, new ArrayBuffer(1))).rejects.toThrow('disk denied');
++  await expect(controller.handleAddBook(book, new ArrayBuffer(1))).rejects.toThrow('database denied');
++  expect(publish).not.toHaveBeenCalled();
++  expect(refresh).not.toHaveBeenCalled();
++  expect(ConfigService.setListConfig).not.toHaveBeenCalled();
++});
++it('background Vault imports save the same record without changing the current book, route or recents', async () => {
++  const publish = jest.fn(),
++    refresh = jest.fn(),
++    push = jest.fn(),
++    book = ({
++      key: 'vault-book',
++      name: 'Synthetic',
++      format: 'EPUB'
++    } as any);
++  (BookUtil.addBook as any).mockResolvedValue(undefined);
++  (DatabaseService.saveRecord as any).mockResolvedValue(undefined);
++  const controller = new ImportLocal(({
++    handleReadingBook: publish,
++    handleFetchBooks: refresh,
++    history: {
++      push
++    }
++  } as any));
++  await controller.handleAddBook(book, new ArrayBuffer(1), true);
++  expect(DatabaseService.saveRecord).toHaveBeenLastCalledWith(book, 'books');
++  expect(refresh).toHaveBeenCalledTimes(1);
++  expect(publish).not.toHaveBeenCalled();
++  expect(push).not.toHaveBeenCalled();
++  expect(ConfigService.setListConfig).not.toHaveBeenCalled();
++});
+diff --git a/src/reader-ui/imports/ImportTaskContext.tsx b/src/reader-ui/imports/ImportTaskContext.tsx
+new file mode 100644
+index 0000000..3795bec
+--- /dev/null
++++ b/src/reader-ui/imports/ImportTaskContext.tsx
+@@ -0,0 +1,24 @@
++import React from 'react';
++export type ImportTask = 'local' | 'folder' | 'url';
++const Context = React.createContext<{
++  task: ImportTask | null;
++  open: (task: ImportTask) => void;
++  close: () => void;
++} | null>(null);
++export function ImportTaskProvider({
++  children
++}: {
++  children: React.ReactNode;
++}) {
++  const [task, setTask] = React.useState<ImportTask | null>(null);
++  return <Context.Provider value={React.useMemo(() => ({
++    task,
++    open: setTask,
++    close: () => setTask(null)
++  }), [task])}>{children}</Context.Provider>;
++}
++export function useImportTask() {
++  const value = React.useContext(Context);
++  if (!value) throw new Error('ReaderUiRoot is required');
++  return value;
++}
+diff --git a/src/reader-ui/imports/ImportWorkspace.module.css b/src/reader-ui/imports/ImportWorkspace.module.css
+new file mode 100644
+index 0000000..1cad9e1
+--- /dev/null
++++ b/src/reader-ui/imports/ImportWorkspace.module.css
+@@ -0,0 +1 @@
++.form{display:grid;gap:20px;min-inline-size:0}.form input{min-inline-size:0;max-inline-size:100%}
+diff --git a/src/reader-ui/imports/ImportWorkspace.test.tsx b/src/reader-ui/imports/ImportWorkspace.test.tsx
+new file mode 100644
+index 0000000..0fe20e7
+--- /dev/null
++++ b/src/reader-ui/imports/ImportWorkspace.test.tsx
+@@ -0,0 +1,93 @@
++import React, { act } from 'react';
++import { createRoot } from 'react-dom/client';
++import { Simulate } from 'react-dom/test-utils';
++import { ImportWorkspace } from './ImportWorkspace';
++import { ImportTaskProvider, useImportTask } from './ImportTaskContext';
++declare const it: any, expect: any, jest: any;
++jest.mock('@flowstack-ui/brick', () => ({
++  FileUpload: {}
++}));
++jest.mock('../overlays/Dialog', () => ({
++  Dialog: ({
++    open,
++    children,
++    footer
++  }: any) => open ? <section>{children}{footer}</section> : null
++}));
++jest.mock('../primitives/Controls', () => ({
++  Button: ({
++    tone,
++    variant,
++    ...props
++  }: any) => <button {...props} />,
++  Input: (props: any) => <input {...props} />,
++  Message: ({
++    children
++  }: any) => <p>{children}</p>,
++  Field: ({
++    children
++  }: any) => <label>{children}</label>
++}));
++it('keeps a failed URL editable and only invokes follow-up sync after import succeeds', async () => {
++  (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
++  const host = document.createElement('div'),
++    root = createRoot(host),
++    sync = jest.fn(async () => {}),
++    url = jest.fn().mockRejectedValueOnce(Error('network denied')).mockResolvedValueOnce(undefined);
++  document.body.append(host);
++  function Probe() {
++    const task = useImportTask();
++    return <><button onClick={() => task.open('url')}>Open</button><ImportWorkspace native={false} accept=".epub" onFile={async () => {}} onUrl={url} onPickNative={async () => []} onAfterImport={sync} /></>;
++  }
++  act(() => root.render(<ImportTaskProvider><Probe /></ImportTaskProvider>));
++  const click = async (text: string) => act(async () => Simulate.click([...host.querySelectorAll('button')].find(b => b.textContent === text)!));
++  await click('Open');
++  act(() => {
++    const input = host.querySelector('input')!;
++    input.value = 'https://example.test/book.epub';
++    Simulate.change(input);
++  });
++  await click('导入链接');
++  expect(host.textContent).toContain('network denied');
++  expect(host.querySelector('input')?.value).toBe('https://example.test/book.epub');
++  expect(sync).not.toHaveBeenCalled();
++  await click('导入链接');
++  expect(sync).toHaveBeenCalledTimes(1);
++  expect(host.textContent).toContain('链接内容已处理');
++  act(() => root.unmount());
++  host.remove();
++});
++it('cancels an active download without clearing the URL or starting follow-up sync', async () => {
++  (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
++  const host = document.createElement('div'),
++    root = createRoot(host),
++    sync = jest.fn();
++  let signal: AbortSignal | undefined;
++  const url = jest.fn((_url, s: AbortSignal) => new Promise((_resolve, reject) => {
++    signal = s;
++    s.addEventListener('abort', () => reject(Error('下载已取消')), {
++      once: true
++    });
++  }));
++  document.body.append(host);
++  function Probe() {
++    const task = useImportTask();
++    return <><button onClick={() => task.open('url')}>Open</button><ImportWorkspace native={false} accept=".epub" onFile={async () => {}} onUrl={url} onPickNative={async () => []} onAfterImport={sync} /></>;
++  }
++  act(() => root.render(<ImportTaskProvider><Probe /></ImportTaskProvider>));
++  const click = async (text: string) => act(async () => Simulate.click([...host.querySelectorAll('button')].find(b => b.textContent === text)!));
++  await click('Open');
++  act(() => {
++    const input = host.querySelector('input')!;
++    input.value = 'https://example.test/book.epub';
++    Simulate.change(input);
++  });
++  await click('导入链接');
++  await click('取消下载');
++  expect(signal?.aborted).toBe(true);
++  expect(sync).not.toHaveBeenCalled();
++  expect(host.querySelector('input')?.value).toBe('https://example.test/book.epub');
++  expect(host.textContent).toContain('下载已取消');
++  act(() => root.unmount());
++  host.remove();
++});
+diff --git a/src/reader-ui/imports/ImportWorkspace.tsx b/src/reader-ui/imports/ImportWorkspace.tsx
+new file mode 100644
+index 0000000..8602926
+--- /dev/null
++++ b/src/reader-ui/imports/ImportWorkspace.tsx
+@@ -0,0 +1,111 @@
++import React from 'react';
++import { FileUpload } from '@flowstack-ui/brick';
++import { Dialog } from '../overlays/Dialog';
++import { Button, Input, Field, Message } from '../primitives/Controls';
++import { useImportTask } from './ImportTaskContext';
++import { importFileBatch, ImportBatchError } from '../adapters/importCommands';
++import css from './ImportWorkspace.module.css';
++type Services = {
++  native: boolean;
++  accept: string;
++  onFile: (file: File) => Promise<unknown>;
++  onUrl: (url: string, signal: AbortSignal, onImportStart: () => void) => Promise<unknown>;
++  onPickNative: (folder: boolean) => Promise<File[]>;
++  onAfterImport: () => Promise<unknown>;
++};
++export function ImportWorkspace(p: Services) {
++  const task = useImportTask();
++  return task.task ? <ImportTaskPanel key={task.task} {...p} mode={task.task} onClose={task.close} /> : null;
++}
++function ImportTaskPanel(p: Services & {
++  mode: 'local' | 'folder' | 'url';
++  onClose: () => void;
++}) {
++  const [files, setFiles] = React.useState<File[]>([]),
++    [url, setUrl] = React.useState(''),
++    [busy, setBusy] = React.useState(false),
++    [downloading, setDownloading] = React.useState(false),
++    [error, setError] = React.useState(''),
++    [status, setStatus] = React.useState(''),
++    active = React.useRef(true),
++    abort = React.useRef<AbortController | null>(null);
++  React.useEffect(() => {
++    active.current = true;
++    return () => {
++      active.current = false;
++      abort.current?.abort();
++    };
++  }, []);
++  const title = p.mode === 'url' ? '从链接导入' : p.mode === 'folder' ? '导入文件夹' : '导入本地图书';
++  const submit = async () => {
++    if (busy) return;
++    setBusy(true);
++    setError('');
++    setStatus('');
++    try {
++      let count = 0;
++      if (p.mode === 'url') {
++        const controller = new AbortController();
++        abort.current = controller;
++        setDownloading(true);
++        await p.onUrl(url.trim(), controller.signal, () => {
++          if (active.current) setDownloading(false);
++        });
++        count = 1;
++      } else {
++        const completed = await importFileBatch(files, p.onFile);
++        count = completed.length;
++        if (active.current) setFiles([]);
++      }
++      if (active.current) setStatus(p.mode === 'url' ? '链接内容已处理。' : `已处理 ${count} 本图书。已有图书会保留原记录。`);
++      try {
++        await p.onAfterImport();
++      } catch (reason) {
++        if (active.current) setError('图书已处理，后续同步失败：' + (reason instanceof Error ? reason.message : '请稍后重试同步'));
++      }
++    } catch (reason) {
++      if (active.current) {
++        if (reason instanceof ImportBatchError) setFiles(previous => previous.filter(file => !reason.completed.includes(file)));
++        setError(reason instanceof Error ? reason.message : '导入失败，请重试');
++      }
++    } finally {
++      abort.current = null;
++      if (active.current) {
++        setBusy(false);
++        setDownloading(false);
++      }
++    }
++  };
++  const pick = async () => {
++    setBusy(true);
++    setError('');
++    setStatus('');
++    try {
++      const selected = await p.onPickNative(p.mode === 'folder');
++      if (active.current) setFiles(selected);
++    } catch (reason) {
++      if (active.current) setError(reason instanceof Error ? reason.message : '读取文件失败');
++    } finally {
++      if (active.current) {
++        setBusy(false);
++        setDownloading(false);
++      }
++    }
++  };
++  return <Dialog open label={title} description={p.mode === 'url' ? '支持图书下载链接和网页文章。' : '支持常见电子书格式。选择文件后确认导入。'} onClose={() => {
++    if (!busy) p.onClose();
++  }} footer={<>{busy && p.mode === 'url' && downloading ? <Button onClick={() => abort.current?.abort()}>取消下载</Button> : <Button disabled={busy} onClick={p.onClose}>关闭</Button>}<Button variant="solid" tone="accent" disabled={busy || (p.mode === 'url' ? !url.trim() : !files.length)} onClick={submit}>{busy ? '正在处理…' : p.mode === 'url' ? '导入链接' : `导入所选 · ${files.length}`}</Button></>}><div className={css.form}>{p.mode === 'url' ? <Field label="图书或文章链接"><Input autoFocus type="url" placeholder="https://" value={url} disabled={busy} onChange={e => setUrl(e.currentTarget.value)} /></Field> : <Field label={p.mode === 'folder' ? '图书文件夹' : '图书文件'}><FileUpload.Root files={files} onFilesChange={next => {
++          setFiles(next);
++          setStatus('');
++        }} accept={p.accept} multiple disabled={busy} onRejectedFilesChange={rejected => {
++          if (rejected.length) setError(`有 ${rejected.length} 个文件格式不支持，已保留可导入的文件。`);
++        }}><FileUpload.HiddenInput {...p.mode === 'folder' ? ({
++            webkitdirectory: '',
++            directory: ''
++          } as any) : {}} />{p.mode === 'local' && <FileUpload.Dropzone>将图书文件拖到这里，或选择本地文件。</FileUpload.Dropzone>}<FileUpload.Trigger onClick={event => {
++            if (p.native) {
++              event.preventDefault();
++              void pick();
++            }
++          }}>{p.mode === 'folder' ? '选择文件夹' : '选择图书文件'}</FileUpload.Trigger>{files.length > 0 && <FileUpload.ItemGroup>{files.map((file, index) => <FileUpload.Item key={`${file.name}-${index}`} file={file}><FileUpload.ItemName /><FileUpload.ItemSize /><FileUpload.ItemDeleteTrigger aria-label={`移除待导入文件：${file.name}`}>移除</FileUpload.ItemDeleteTrigger></FileUpload.Item>)}</FileUpload.ItemGroup>}</FileUpload.Root></Field>}{p.mode === 'folder' && <Message>将扫描所选文件夹中的图书文件；不支持的文件会被跳过。</Message>}{error && <Message error>{error}</Message>}{status && <Message>{status}</Message>}</div></Dialog>;
++}
+diff --git a/src/reader-ui/imports/LocalStoragePanel.test.tsx b/src/reader-ui/imports/LocalStoragePanel.test.tsx
+new file mode 100644
+index 0000000..e5bcfa5
+--- /dev/null
++++ b/src/reader-ui/imports/LocalStoragePanel.test.tsx
+@@ -0,0 +1,74 @@
++import React, { act } from 'react';
++import { createRoot } from 'react-dom/client';
++import { Simulate } from 'react-dom/test-utils';
++import LocalFileDialog from '../../components/dialogs/localFileDialog/component';
++import { LocalFileManager, exportToLocalFile } from '../../utils/file/localFile';
++import { ConfigService } from '../../assets/lib/kookit-extra-browser.min';
++declare const it: any, expect: any, jest: any;
++jest.mock('../../assets/lib/kookit-extra-browser.min', () => {
++  const m = require('@jest/globals').jest;
++  return {
++    ConfigService: {
++      setItem: m.fn()
++    }
++  };
++});
++jest.mock('../../utils/file/localFile', () => {
++  const m = require('@jest/globals').jest;
++  return {
++    LocalFileManager: {
++      getPermissionStatus: async () => ({
++        needsReauthorization: false
++      }),
++      isSupported: () => true,
++      requestDirectoryAccess: m.fn(),
++      listFiles: async () => []
++    },
++    exportToLocalFile: m.fn()
++  };
++});
++jest.mock('../overlays/Dialog', () => ({
++  Dialog: ({
++    children,
++    footer
++  }: any) => <section>{children}{footer}</section>
++}));
++jest.mock('../primitives/Controls', () => ({
++  Button: ({
++    tone,
++    variant,
++    ...props
++  }: any) => <button {...props} />,
++  Message: ({
++    children
++  }: any) => <p>{children}</p>
++}));
++it('does not enable local storage after a canceled picker or failed initial export', async () => {
++  (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
++  const host = document.createElement('div'),
++    root = createRoot(host),
++    refresh = jest.fn(),
++    push = jest.fn();
++  document.body.append(host);
++  (LocalFileManager.requestDirectoryAccess as any).mockResolvedValueOnce(null).mockResolvedValueOnce({
++    name: 'Synthetic directory'
++  });
++  (exportToLocalFile as any).mockRejectedValueOnce(Error('disk denied'));
++  await act(async () => root.render(<LocalFileDialog {...({
++    handleFetchBooks: refresh,
++    history: {
++      push
++    }
++  } as any)} />));
++  const choose = () => act(async () => Simulate.click([...host.querySelectorAll('button')].find(b => b.textContent === '选择本地文件夹')!));
++  await choose();
++  expect(host.textContent).toContain('尚未取得');
++  expect(ConfigService.setItem).not.toHaveBeenCalled();
++  await choose();
++  expect(host.textContent).toContain('disk denied');
++  expect(ConfigService.setItem).not.toHaveBeenCalled();
++  expect(refresh).not.toHaveBeenCalled();
++  expect(push).not.toHaveBeenCalled();
++  act(() => root.unmount());
++  host.remove();
++});
+diff --git a/src/reader-ui/knowledge/AnnotationWorkspace.tsx b/src/reader-ui/knowledge/AnnotationWorkspace.tsx
+index 5fd4361..193e8c7 100644
+--- a/src/reader-ui/knowledge/AnnotationWorkspace.tsx
++++ b/src/reader-ui/knowledge/AnnotationWorkspace.tsx
+@@ -21,8 +21,25 @@ export function AnnotationWorkspace(p: NoteListProps) {
+     setBook('all');
+     setTags([]);
+   }, [p.tabMode]);
+-  const [books,setBooks]=React.useState<Book[]>(p.books||[]),[loadingBooks,setLoadingBooks]=React.useState(true),[bookError,setBookError]=React.useState(''),[retry,setRetry]=React.useState(0);
+-  React.useEffect(()=>{let active=true;setLoadingBooks(true);setBookError('');DatabaseService.getAllRecords('books').then(records=>{if(active)setBooks(records||[])},reason=>{if(active)setBookError(reason instanceof Error?reason.message:'图书信息读取失败')}).finally(()=>{if(active)setLoadingBooks(false)});return()=>{active=false}},[p.books,retry]);
++  const [books, setBooks] = React.useState<Book[]>(p.books || []),
++    [loadingBooks, setLoadingBooks] = React.useState(true),
++    [bookError, setBookError] = React.useState(''),
++    [retry, setRetry] = React.useState(0);
++  React.useEffect(() => {
++    let active = true;
++    setLoadingBooks(true);
++    setBookError('');
++    DatabaseService.getAllRecords('books').then(records => {
++      if (active) setBooks(records || []);
++    }, reason => {
++      if (active) setBookError(reason instanceof Error ? reason.message : '图书信息读取失败');
++    }).finally(() => {
++      if (active) setLoadingBooks(false);
++    });
++    return () => {
++      active = false;
++    };
++  }, [p.books, retry]);
+   const names = React.useMemo(() => Object.fromEntries(books.map(b => [b.key, b.name])), [books]);
+   const records = p.tabMode === 'note' ? p.notes : p.highlights;
+   const availableTags = (Array.from(new Set([...ConfigService.getAllListConfig('noteTags'), ...records.flatMap(n => n.tag || [])])) as string[]);
+@@ -33,10 +50,10 @@ export function AnnotationWorkspace(p: NoteListProps) {
+   const globalSearch = p.isSearch ? new Set((p.searchResults as unknown[]).map(item => typeof item === 'object' && item ? (item as any).key : item)) : null;
+   const cards = records.filter((note, index) => (book === 'all' || note.bookKey === book) && tags.every(tag => (note.tag || []).includes(tag)) && matchesKnowledgeSearch(search, note, names[note.bookKey]) && (!globalSearch || globalSearch.has(note.key) || globalSearch.has(index)));
+   return <div className={css.content}><div className={css.toolbar}><div className={css.filterControl}><Select label="筛选来源图书" value={book} onChange={setBook} options={[{
+-        value: 'all',
+-        label: '全部图书'
+-      }, ...bookOptions]} /></div><Button aria-expanded={tagOpen} onClick={() => setTagOpen(old => !old)}>标签筛选{tags.length ? `（${tags.length}）` : ''}</Button>{(tags.length > 0 || book !== 'all') && <Button onClick={() => {
++          value: 'all',
++          label: '全部图书'
++        }, ...bookOptions]} /></div><>{p.handleSortDisplay && <Button onClick={() => p.handleSortDisplay?.(true)}>排序</Button>}</><Button aria-expanded={tagOpen} onClick={() => setTagOpen(old => !old)}>标签筛选{tags.length ? `（${tags.length}）` : ''}</Button>{(tags.length > 0 || book !== 'all') && <Button onClick={() => {
+         setBook('all');
+         setTags([]);
+-      }}>清除筛选</Button>}</div>{tagOpen && <div className={css.tagFilter} aria-label="筛选标签">{availableTags.length ? availableTags.map(tag => <Button key={tag} aria-pressed={tags.includes(tag)} onClick={() => setTags(old => old.includes(tag) ? old.filter(t => t !== tag) : [...old, tag])}>#{tag}</Button>) : <p className={css.metadata}>暂无标签。编辑摘录或笔记时可以添加。</p>}</div>}{bookError&&<><Message error>{bookError}</Message><Button onClick={()=>setRetry(old=>old+1)}>重试读取图书</Button></>}{loadingBooks?<Message>正在读取来源图书信息…</Message>:<AnnotationStream cards={(cards as Note[])} bookNamesMap={names} books={books} t={p.t} handleNoteKey={p.handleNoteKey} handleShowPopupNote={p.handleShowPopupNote} mode={p.tabMode} />}</div>;
++      }}>清除筛选</Button>}</div>{tagOpen && <div className={css.tagFilter} aria-label="筛选标签">{availableTags.length ? availableTags.map(tag => <Button key={tag} aria-pressed={tags.includes(tag)} onClick={() => setTags(old => old.includes(tag) ? old.filter(t => t !== tag) : [...old, tag])}>#{tag}</Button>) : <p className={css.metadata}>暂无标签。编辑摘录或笔记时可以添加。</p>}</div>}{bookError && <><Message error>{bookError}</Message><Button onClick={() => setRetry(old => old + 1)}>重试读取图书</Button></>}{loadingBooks ? <Message>正在读取来源图书信息…</Message> : <AnnotationStream cards={(cards as Note[])} bookNamesMap={names} books={books} t={p.t} handleNoteKey={p.handleNoteKey} handleShowPopupNote={p.handleShowPopupNote} mode={p.tabMode} />}</div>;
+ }
+diff --git a/src/reader-ui/library/BookExportPanel.tsx b/src/reader-ui/library/BookExportPanel.tsx
+index 41799a5..ced1f04 100644
+--- a/src/reader-ui/library/BookExportPanel.tsx
++++ b/src/reader-ui/library/BookExportPanel.tsx
+@@ -3,7 +3,8 @@ import { Button, Field, Select } from '../primitives/Controls';
+ import type { BookCommandPayload, ExportKind, ExportFormat } from '../adapters/libraryCommands';
+ export function BookExportPanel({
+   busy,
+-  onExport, kinds
++  onExport,
++  kinds
+ }: {
+   busy: boolean;
+   kinds?: ExportKind[];
+@@ -15,7 +16,7 @@ export function BookExportPanel({
+   return <div style={{
+     display: 'grid',
+     gap: 20
+-  }}><Field label="导出内容"><Select label="导出内容" value={kind} onChange={value => setKind((value as ExportKind))} options={[{
++  }}><Field label="导出内容"><Select hideLabel label="导出内容" value={kind} onChange={value => setKind((value as ExportKind))} options={[{
+         value: 'original',
+         label: '原始图书文件'
+       }, {
+@@ -30,7 +31,7 @@ export function BookExportPanel({
+       }, {
+         value: 'dictionary',
+         label: '词典查询历史'
+-      }].filter(option=>!kinds||kinds.includes(option.value as ExportKind))} /></Field>{needsFormat && <Field label="文件格式"><Select label="文件格式" value={format} onChange={value => setFormat((value as ExportFormat))} options={['md', 'txt', 'csv', 'html', 'pdf'].map(value => ({
++      }].filter(option => !kinds || kinds.includes((option.value as ExportKind)))} /></Field>{needsFormat && <Field label="文件格式"><Select hideLabel label="文件格式" value={format} onChange={value => setFormat((value as ExportFormat))} options={['md', 'txt', 'csv', 'html', 'pdf'].map(value => ({
+         value,
+         label: value === 'md' ? 'Markdown' : value.toUpperCase()
+       }))} /></Field>}<Button tone="accent" variant="solid" disabled={busy} onClick={() => onExport({
+diff --git a/src/reader-ui/library/BookSortPanel.test.tsx b/src/reader-ui/library/BookSortPanel.test.tsx
+new file mode 100644
+index 0000000..73e33ce
+--- /dev/null
++++ b/src/reader-ui/library/BookSortPanel.test.tsx
+@@ -0,0 +1,86 @@
++import React, { act } from 'react';
++import { createRoot } from 'react-dom/client';
++import { Simulate } from 'react-dom/test-utils';
++import SortDialog from '../../components/dialogs/sortBookDialog/component';
++import { ConfigService } from '../../assets/lib/kookit-extra-browser.min';
++declare const it: any, expect: any, jest: any;
++jest.mock('../../assets/lib/kookit-extra-browser.min', () => {
++  const m = require('@jest/globals').jest;
++  return {
++    ConfigService: {
++      setReaderConfig: m.fn()
++    }
++  };
++});
++jest.mock('../overlays/Dialog', () => ({
++  Dialog: ({
++    children,
++    footer
++  }: any) => <section>{children}{footer}</section>
++}));
++jest.mock('../primitives/Controls', () => ({
++  Button: ({
++    tone,
++    variant,
++    ...props
++  }: any) => <button {...props} />,
++  Select: ({
++    label,
++    value,
++    onChange,
++    options
++  }: any) => <select aria-label={label} value={value} onChange={e => onChange(e.target.value)}>{options.map((o: any) => <option key={o.value} value={o.value}>{o.label}</option>)}</select>,
++  Message: ({
++    children
++  }: any) => <p>{children}</p>
++}));
++it('keeps the previous sort object unchanged and only closes after settings and refresh succeed', async () => {
++  (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
++  const host = document.createElement('div'),
++    root = createRoot(host),
++    original = {
++      sort: 1,
++      order: 2
++    },
++    close = jest.fn(),
++    refresh = jest.fn(async () => {}),
++    set = jest.fn();
++  document.body.append(host);
++  act(() => root.render(<SortDialog {...({
++    bookSortCode: original,
++    noteSortCode: {
++      sort: 1,
++      order: 2
++    },
++    mode: 'home',
++    handleSortDisplay: close,
++    handleFetchBooks: refresh,
++    handleBookSortCode: set
++  } as any)} />));
++  act(() => {
++    const select = host.querySelector('select')!;
++    select.value = '2';
++    Simulate.change(select);
++  });
++  (ConfigService.setReaderConfig as any).mockImplementationOnce(() => {
++    throw Error('quota exceeded');
++  }).mockImplementationOnce(() => {});
++  const click = () => act(async () => Simulate.click([...host.querySelectorAll('button')].find(b => b.textContent === '应用排序')!));
++  await click();
++  expect(close).not.toHaveBeenCalled();
++  expect(refresh).not.toHaveBeenCalled();
++  expect(host.textContent).toContain('quota exceeded');
++  await click();
++  expect(set).toHaveBeenCalledWith({
++    sort: 2,
++    order: 2
++  });
++  expect(refresh).toHaveBeenCalledTimes(1);
++  expect(close).toHaveBeenCalledWith(false);
++  expect(original).toEqual({
++    sort: 1,
++    order: 2
++  });
++  act(() => root.unmount());
++  host.remove();
++});
+diff --git a/src/reader-ui/library/LibraryWorkspace.test.tsx b/src/reader-ui/library/LibraryWorkspace.test.tsx
+index acb2b09..8f8f146 100644
+--- a/src/reader-ui/library/LibraryWorkspace.test.tsx
++++ b/src/reader-ui/library/LibraryWorkspace.test.tsx
+@@ -141,9 +141,12 @@ const props = () => ({
+   handleReadingBook: jest.fn(),
+   onOpenNotes: jest.fn(),
+   onImport: jest.fn(),
++  onImportFolder: jest.fn(),
++  onImportURL: jest.fn(),
+   onImportCloud: jest.fn(),
+   onImportOPDS: jest.fn(),
+-  onManage: jest.fn()
++  onManage: jest.fn(),
++  onSort: jest.fn()
+ });
+ const click = async (text: string) => act(async () => Simulate.click(Array.from(host.querySelectorAll('button')).find(e => e.textContent === text)!));
+ it('hydrates key-only book records, keeps library order and opens the selected book identity', async () => {
+diff --git a/src/reader-ui/library/LibraryWorkspace.tsx b/src/reader-ui/library/LibraryWorkspace.tsx
+index 5c93ca3..68db328 100644
+--- a/src/reader-ui/library/LibraryWorkspace.tsx
++++ b/src/reader-ui/library/LibraryWorkspace.tsx
+@@ -28,9 +28,12 @@ export interface LibraryWorkspaceProps {
+   onOpenNotes: (book: Book) => void;
+   shelfTitle?: string;
+   onImport: () => void;
++  onImportFolder: () => void;
++  onImportURL: () => void;
+   onImportCloud: () => void;
+   onImportOPDS: () => void;
+   onManage: () => void;
++  onSort: () => void;
+ }
+ export function LibraryWorkspace(p: LibraryWorkspaceProps) {
+   const [query, setQuery] = React.useState(''),
+@@ -95,6 +98,14 @@ export function LibraryWorkspace(p: LibraryWorkspaceProps) {
+           id: 'local',
+           label: '导入本地图书',
+           onSelect: p.onImport
++        }, {
++          id: 'folder',
++          label: '导入文件夹',
++          onSelect: p.onImportFolder
++        }, {
++          id: 'url',
++          label: '从链接导入',
++          onSelect: p.onImportURL
+         }, {
+           id: 'cloud',
+           label: '从云端导入',
+@@ -110,7 +121,7 @@ export function LibraryWorkspace(p: LibraryWorkspaceProps) {
+           onSelect: p.onManage
+         }]} /></header><div className={css.toolbar}>{p.isSelectBook ? <BatchActions books={records} visibleBooks={items} selectedBooks={p.selectedBooks} searchResults={items} isSearch={!!query} handleSelectBook={p.handleSelectBook} handleSelectedBooks={p.handleSelectedBooks} handleAddDialog={p.handleAddDialog} handleDeleteDialog={p.handleDeleteDialog} t={text => text} /> : <><ToggleGroup.Root type="single" value={filter} onValueChange={v => {
+             if (v) setFilter((v as ReadingFilter));
+-          }} aria-label="阅读状态" attached><ToggleGroup.Item value="all">全部</ToggleGroup.Item><ToggleGroup.Item value="reading">在读</ToggleGroup.Item><ToggleGroup.Item value="finished">已读</ToggleGroup.Item></ToggleGroup.Root><ToggleGroup.Root type="single" value={view} onValueChange={v => {
++          }} aria-label="阅读状态" attached><ToggleGroup.Item value="all">全部</ToggleGroup.Item><ToggleGroup.Item value="reading">在读</ToggleGroup.Item><ToggleGroup.Item value="finished">已读</ToggleGroup.Item></ToggleGroup.Root><Button onClick={p.onSort} disabled={p.section === 'recent'}>排序</Button><ToggleGroup.Root type="single" value={view} onValueChange={v => {
+             if (v) setView(v);
+           }} aria-label="书库视图" attached><ToggleGroup.Item iconOnly value="grid" aria-label="网格视图"><ReaderIcon name="grid" /></ToggleGroup.Item><ToggleGroup.Item iconOnly value="list" aria-label="列表视图"><ReaderIcon name="list" /></ToggleGroup.Item></ToggleGroup.Root></>}</div><div className={css.libraryScroll}>{loading ? <p className={css.empty} role="status">正在读取书库…</p> : error ? <div className={css.empty}><Message error>{error}</Message><Button onClick={() => reload(old => old + 1)}>重试读取</Button></div> : <><div className={view === 'grid' ? css.books : css.bookList}>{items.map(book => {
+               const active = p.isSelectBook ? p.selectedBooks.includes(book.key) : selected?.key === book.key;
+diff --git a/src/reader-ui/primitives/Controls.tsx b/src/reader-ui/primitives/Controls.tsx
+index c8dcb90..adf08e9 100644
+--- a/src/reader-ui/primitives/Controls.tsx
++++ b/src/reader-ui/primitives/Controls.tsx
+@@ -31,9 +31,11 @@ export function Select({
+   label,
+   value,
+   onChange,
+-  options
++  options,
++  hideLabel = false
+ }: {
+   label: string;
++  hideLabel?: boolean;
+   value: string;
+   onChange: (value: string) => void;
+   options: {
+@@ -45,7 +47,8 @@ export function Select({
+     mode
+   } = useAppearance();
+   const container = useOverlayContainer();
+-  return <BrickSelect.Root value={value} onValueChange={onChange}><BrickSelect.Trigger aria-label={label}><BrickSelect.Value /></BrickSelect.Trigger><BrickSelect.Portal container={container}><BrickSelect.Content className={tokens.scope} data-ui-mode={mode}>{options.map(option => <BrickSelect.Item value={option.value} key={option.value}>{option.label}</BrickSelect.Item>)}</BrickSelect.Content></BrickSelect.Portal></BrickSelect.Root>;
++  const control = <BrickSelect.Root value={value} onValueChange={onChange}><BrickSelect.Trigger aria-label={label}><BrickSelect.Value /></BrickSelect.Trigger><BrickSelect.Portal container={container}><BrickSelect.Content className={tokens.scope} data-ui-mode={mode}>{options.map(option => <BrickSelect.Item value={option.value} key={option.value}>{option.label}</BrickSelect.Item>)}</BrickSelect.Content></BrickSelect.Portal></BrickSelect.Root>;
++  return hideLabel ? control : <Field label={label}>{control}</Field>;
+ }
+ export function Message({
+   children,
+diff --git a/src/reader-ui/settings/AssetSettings.tsx b/src/reader-ui/settings/AssetSettings.tsx
+index def42f1..80c302c 100644
+--- a/src/reader-ui/settings/AssetSettings.tsx
++++ b/src/reader-ui/settings/AssetSettings.tsx
+@@ -38,7 +38,7 @@ export function AssetImport({
+       }
+     }
+   };
+-  return <Field label={label}><FileUpload.Root files={files} onFilesChange={importFile} accept={accept} maxFiles={1} disabled={busy} onRejectedFilesChange={rejected => {
++  return <Field label={accept === 'image/*' ? '图片文件' : '字体文件'}><FileUpload.Root files={files} onFilesChange={importFile} accept={accept} maxFiles={1} disabled={busy} onRejectedFilesChange={rejected => {
+       if (rejected.length) setError('文件格式不支持，请重新选择。');
+     }}><FileUpload.HiddenInput /><FileUpload.Trigger>{busy ? '正在导入…' : label}</FileUpload.Trigger></FileUpload.Root>{error && <Message error>{error}</Message>}</Field>;
+ }
+@@ -46,7 +46,9 @@ export function AssetList({
+   items,
+   loading,
+   onPreview,
+-  onRemove
++  onRemove,
++  previewLabel='预览',
++  itemLabel='资源'
+ }: {
+   items: {
+     id: string;
+@@ -55,16 +57,18 @@ export function AssetList({
+     preview?: React.ReactNode;
+   }[];
+   loading: boolean;
++  previewLabel?:string;
++  itemLabel?:string;
+   onPreview?: (id: string) => void;
+   onRemove: (id: string) => Promise<unknown>;
+ }) {
+   const [removing, setRemoving] = React.useState<string | null>(null),
+     [busy, setBusy] = React.useState(false),
+     [error, setError] = React.useState('');
+-  return <>{loading ? <Message>正在加载…</Message> : !items.length ? <Message>还没有导入资源。</Message> : <div className={css.fields}>{items.map(item => <div className={css.assetRow} key={item.id}>{item.preview}<div className={css.assetCopy}><strong>{item.name}</strong><p>{item.description}</p></div><div className={css.actions}>{onPreview && <Button onClick={() => onPreview(item.id)}>查看</Button>}<Button tone="danger" onClick={() => {
++  return <>{loading ? <Message>正在加载…</Message> : !items.length ? <Message>还没有导入资源。</Message> : <div className={css.fields}>{items.map(item => <div className={css.assetRow} key={item.id}>{item.preview}<div className={css.assetCopy}><strong>{item.name}</strong><p>{item.description}</p></div><div className={css.actions}>{onPreview && <Button onClick={() => onPreview(item.id)}>{previewLabel}</Button>}<Button tone="danger" onClick={() => {
+             setError('');
+             setRemoving(item.id);
+-          }}>删除</Button></div></div>)}</div>}{removing && <Dialog open label="删除这个资源？" onClose={() => {
++          }}>删除</Button></div></div>)}</div>}{removing && <Dialog open label={`删除${itemLabel}？`} onClose={() => {
+       if (!busy) setRemoving(null);
+     }} footer={<><Button disabled={busy} onClick={() => setRemoving(null)}>保留</Button><Button tone="danger" disabled={busy} onClick={async () => {
+         setBusy(true);
+@@ -77,5 +81,5 @@ export function AssetList({
+         } finally {
+           setBusy(false);
+         }
+-      }}>{busy ? '正在删除…' : '删除资源'}</Button></>}>删除“{items.find(item => item.id === removing)?.name}”后，需要重新添加才能再次使用。{error && <Message error>{error}</Message>}</Dialog>}</>;
++      }}>{busy ? '正在删除…' : '删除'+itemLabel}</Button></>}>删除“{items.find(item => item.id === removing)?.name}”后，需要重新添加才能再次使用。{error && <Message error>{error}</Message>}</Dialog>}</>;
+ }
+diff --git a/src/reader-ui/settings/HighlightPreference.tsx b/src/reader-ui/settings/HighlightPreference.tsx
+index d87cc01..4b28abf 100644
+--- a/src/reader-ui/settings/HighlightPreference.tsx
++++ b/src/reader-ui/settings/HighlightPreference.tsx
+@@ -24,7 +24,7 @@ export function HighlightPreference({
+   onColor: (index: number) => void;
+   preview: React.CSSProperties;
+ }) {
+-  return <SettingsSection title={title}><Select label={title} value={value} onChange={onStyle} options={styles} /><div className={css.actions}>{colors.map((sample, index) => <Button key={sample} aria-label={`${title}颜色 ${index + 1}`} aria-pressed={sample === color} onClick={() => onColor(index)}><span className={css.swatch} style={{
++  return <SettingsSection title={title}><Select hideLabel label={title} value={value} onChange={onStyle} options={styles} /><div className={css.actions}>{colors.map((sample, index) => <Button key={sample} aria-label={`${title}颜色 ${index + 1}`} aria-pressed={sample === color} onClick={() => onColor(index)}><span className={css.swatch} style={{
+           backgroundColor: sample
+         }} />{sample === color ? '已选' : ''}</Button>)}</div><p><span style={preview}>Aa 阅读样式预览</span></p></SettingsSection>;
+ }
+diff --git a/src/reader-ui/settings/SettingsWorkspace.module.css b/src/reader-ui/settings/SettingsWorkspace.module.css
+index d8c0105..f0d9e2a 100644
+--- a/src/reader-ui/settings/SettingsWorkspace.module.css
++++ b/src/reader-ui/settings/SettingsWorkspace.module.css
+@@ -1,4 +1,4 @@
+-.workspace{display:grid;grid-template-columns:130px minmax(0,1fr);gap:24px;min-inline-size:0;min-block-size:0}.navigation{display:flex;flex-direction:column;gap:8px;align-items:stretch;border-inline-end:1px solid var(--ui-border-subtle);padding-inline-end:16px}.navigation>button{justify-content:flex-start}.content{min-inline-size:0;overflow-wrap:anywhere}.content>h2{font-size:22px;line-height:1.4;margin:0 0 24px;font-weight:650}.section{margin-block-end:28px;min-inline-size:0}.section>h3{font-size:14px;font-weight:650;margin:0 0 16px;color:var(--ui-secondary)}.fields{display:grid;gap:20px}.field{min-inline-size:0}.row{display:flex;justify-content:space-between;align-items:center;gap:16px;min-inline-size:0}.row>label{flex:1;min-inline-size:0;line-height:1.6;font-size:14px}.field>p{color:var(--ui-secondary);font-size:12px;line-height:1.7;margin:8px 0 0}.actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.shortcutRow{display:grid;gap:12px;border-block-end:1px solid var(--ui-border-subtle);padding-block-end:20px}.shortcutRow h3{font-size:14px;margin:0}.shortcutRow p{font-size:12px;line-height:1.6;color:var(--ui-secondary);margin:6px 0 0}.shortcutChip{display:flex;align-items:center;gap:6px;padding:4px;border:1px solid var(--ui-border-subtle);border-radius:8px}.compactNavigation{display:none}@media(max-width:600px){.workspace{grid-template-columns:minmax(0,1fr);gap:20px}.navigation{display:none}.compactNavigation{display:block}.row{gap:12px}}
++.workspace{display:grid;grid-template-columns:130px minmax(0,1fr);gap:24px;min-inline-size:0;min-block-size:0}.navigation{position:sticky;top:0;align-self:start;display:flex;flex-direction:column;gap:8px;align-items:stretch;border-inline-end:1px solid var(--ui-border-subtle);padding-inline-end:16px}.navigation>button{justify-content:flex-start}.content{min-inline-size:0;overflow-wrap:anywhere}.content>h2{font-size:22px;line-height:1.4;margin:0 0 24px;font-weight:650}.section{margin-block-end:28px;min-inline-size:0}.section>h3{font-size:14px;font-weight:650;margin:0 0 16px;color:var(--ui-secondary)}.fields{display:grid;gap:20px}.field{min-inline-size:0}.row{display:flex;justify-content:space-between;align-items:center;gap:16px;min-inline-size:0}.row>label{flex:1;min-inline-size:0;line-height:1.6;font-size:14px}.field>p{color:var(--ui-secondary);font-size:12px;line-height:1.7;margin:8px 0 0}.actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.shortcutRow{display:grid;gap:12px;border-block-end:1px solid var(--ui-border-subtle);padding-block-end:20px}.shortcutRow h3{font-size:14px;margin:0}.shortcutRow p{font-size:12px;line-height:1.6;color:var(--ui-secondary);margin:6px 0 0}.shortcutChip{display:flex;align-items:center;gap:6px;padding:4px;border:1px solid var(--ui-border-subtle);border-radius:8px}.compactNavigation{display:none}@media(max-width:600px){.workspace{grid-template-columns:minmax(0,1fr);gap:20px}.navigation{display:none}.compactNavigation{display:block}.row{gap:12px}}
+ .swatch{display:inline-block;inline-size:16px;block-size:16px;border:1px solid var(--ui-border);border-radius:50%;margin-inline-end:6px;flex-shrink:0}
+ .assetRow{display:flex;align-items:center;flex-wrap:wrap;gap:12px;border:1px solid var(--ui-border-subtle);border-radius:10px;padding:12px;min-inline-size:0}.assetCopy{flex:1;min-inline-size:100px;overflow-wrap:anywhere}.assetCopy>p{font-size:12px;color:var(--ui-secondary);margin:6px 0 0}.assetThumb{inline-size:64px;block-size:48px;object-fit:cover;border-radius:4px}.assetPreview{display:block;max-inline-size:100%;max-block-size:45vh;object-fit:contain;margin-inline:auto}.fontPreview{font-size:28px;line-height:1.8;overflow-wrap:anywhere;padding:20px;border:1px solid var(--ui-border-subtle);border-radius:10px}
+ .pinGrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;max-inline-size:300px;margin:20px auto}
+-- 
+2.50.1 (Apple Git-155)
+

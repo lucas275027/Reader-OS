@@ -1,0 +1,66 @@
+From 2599f49b9cb513dfb0c75d4250719fc9fe718cce Mon Sep 17 00:00:00 2001
+From: lucas275027 <lucas.yelei@icloud.com>
+Date: Sat, 24 Oct 2026 00:35:07 +0800
+Subject: [PATCH] Keep cover images rounded while preserving tilt shadows
+
+---
+ src/reader-ui/entry.css                           | 6 +++---
+ src/reader-ui/library/BookInspector.tsx           | 2 +-
+ src/reader-ui/library/LibraryWorkspace.module.css | 7 ++++++-
+ 3 files changed, 10 insertions(+), 5 deletions(-)
+
+diff --git a/src/reader-ui/entry.css b/src/reader-ui/entry.css
+index 990e5f7..603d7ab 100644
+--- a/src/reader-ui/entry.css
++++ b/src/reader-ui/entry.css
+@@ -29,9 +29,9 @@
+ }
+ 
+ /* The existing MIT tilt component owns pointer tracking. Restrict its transition to transform. */
+-.reader-cover-static,.reader-cover-tilt {width:100%;height:100%;border-radius:8px;}
++.reader-cover-static,.reader-cover-tilt {width:100%;height:100%;border-radius:10px;}
+ .reader-cover-tilt {transition-property:transform !important;will-change:auto !important;}
+-.reader-cover-tilt [data-slot="image"] {border-radius:8px;overflow:hidden;}
++.reader-cover-tilt [data-slot="image"] {border-radius:10px;overflow:hidden;}
+ .reader-cover-tilt:hover {will-change:transform !important;box-shadow:0 12px 22px -8px rgb(0 0 0 / .3);}
+ /* A small cover texture, never a snapshot of the entire reader or book text. */
+-[data-reader-cover-flight] {position:fixed;z-index:2147483000;pointer-events:none;border-radius:8px;transform-origin:center;box-shadow:0 16px 40px rgb(0 0 0 / .22);}
++[data-reader-cover-flight] {position:fixed;z-index:2147483000;pointer-events:none;border-radius:10px;transform-origin:center;box-shadow:0 16px 40px rgb(0 0 0 / .22);}
+diff --git a/src/reader-ui/library/BookInspector.tsx b/src/reader-ui/library/BookInspector.tsx
+index dbb176f..84f046b 100644
+--- a/src/reader-ui/library/BookInspector.tsx
++++ b/src/reader-ui/library/BookInspector.tsx
+@@ -28,7 +28,7 @@ export function BookCover({
+       if (owned) URL.revokeObjectURL(owned);
+     };
+   }, [book.key, book.cover]);
+-  return <Image.Root src={src} fill fit={fit} position="center" radius="sm"><Image.Content alt="" loading="lazy" draggable={false} /><Image.Fallback className={css.coverFallback}><ReaderIcon name="book" /><span>{book.format}</span><strong>{book.name}</strong></Image.Fallback></Image.Root>;
++  return <Image.Root className={css.coverImage} src={src} fill fit={fit} position="center" radius="sm"><Image.Content alt="" loading="lazy" draggable={false} /><Image.Fallback className={css.coverFallback}><ReaderIcon name="book" /><span>{book.format}</span><strong>{book.name}</strong></Image.Fallback></Image.Root>;
+ }
+ export function BookProgress({
+   value,
+diff --git a/src/reader-ui/library/LibraryWorkspace.module.css b/src/reader-ui/library/LibraryWorkspace.module.css
+index f2dcab1..8c1de00 100644
+--- a/src/reader-ui/library/LibraryWorkspace.module.css
++++ b/src/reader-ui/library/LibraryWorkspace.module.css
+@@ -25,7 +25,7 @@
+ .viewActions{display:flex;align-items:center;gap:12px;margin-inline-start:auto;}
+ .viewSwitch{border:1px solid var(--ui-border);border-radius:10px;overflow:hidden;padding:2px;gap:2px;background:var(--ui-base);}
+ .bookCover{background:transparent;}
+-.bookCover [data-slot="image"]{background:transparent;border-radius:0;}
++.bookCover [data-slot="image"]{background:transparent;}
+ 
+ .books .bookCover{aspect-ratio:2 / 3;border-radius:8px;overflow:hidden;}
+ /* Selected-book ownership already changes; reveal its details without moving the shelf. */
+@@ -34,3 +34,8 @@
+ @media(prefers-reduced-motion:reduce){.inspector > *{animation:none;}}
+ 
+ .books .bookCover{overflow:visible;}
++
++/* Clip the actual image, leaving the tilt stage free to cast its shadow. */
++.coverImage.coverImage{border-radius:10px;overflow:hidden;}
++.coverImage img{border-radius:inherit;}
++.books .bookCover{border-radius:10px;}
+-- 
+2.50.1 (Apple Git-155)
+

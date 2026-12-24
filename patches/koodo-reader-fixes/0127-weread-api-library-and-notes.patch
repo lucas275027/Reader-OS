@@ -1,0 +1,172 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Reader OS contributors <noreply@local.invalid>
+Date: Fri, 6 Nov 2026 00:07:00 +0800
+Subject: [PATCH] Integrate official WeRead shelf and previewed personal notes
+
+Uncommitted source snapshot. No source commit was created for this task.
+
+---
+diff --git a/src/pages/manager/component.tsx b/src/pages/manager/component.tsx
+index 6901da4..9602473 100644
+--- a/src/pages/manager/component.tsx
++++ b/src/pages/manager/component.tsx
+@@ -1,3 +1,4 @@
++import {WeReadWorkspace} from '../../reader-ui/weread/WeReadWorkspace';
+ import SyncedNoteList from "../../containers/lists/noteList";
+ import {ReadingPlanPage} from '../../reader-ui/planning/ReadingPlanPage';
+ import libraryCss from '../../reader-ui/library/LibraryWorkspace.module.css';
+@@ -435,6 +436,7 @@ class Manager extends React.Component<ManagerProps, ManagerState> {
+     };
+     const readerUiTheme = getReaderAppearance();
+     const isLibraryDark = readerUiTheme === "dark";
++    const isWeRead = this.props.location.pathname === "/manager/weread";
+     const isReadingPlan = this.props.location.pathname === "/manager/plan";
+     const isKnowledgeCenter = ["note", "highlight"].includes(this.props.mode);
+     const isBookshelfV42 = ["home", "shelf", "favorite", "trash"].includes(this.props.mode);
+@@ -869,11 +871,11 @@ class Manager extends React.Component<ManagerProps, ManagerState> {
+             </div>
+           )}
+         </div>
+-        <NativeSidebar section={isReadingPlan ? "plan" : isKnowledgeCenter ? "knowledge" : this.props.mode === "trash" ? "trash" : this.props.mode === "favorite" ? "favorite" : this.props.mode === "shelf" ? `shelf:${this.props.shelfTitle}` : this.state.nativeSection}
+-          onSelect={(section) => { if(section === "plan"){this.props.handleMode("home");this.props.history.push("/manager/plan");} else if(section === "knowledge") this.handleKnowledgeCenter(); else if(section.startsWith("shelf:")){this.props.handleShelf(section.slice(6));this.props.handleMode("shelf");this.props.history.push("/manager/shelf");} else { this.setState({nativeSection: section === "recent" ? "recent" : "library"}); this.props.handleShelf("");this.props.handleMode(section === "favorite" ? "favorite" : "home");this.props.history.push(section === "favorite" ? "/manager/favorite" : "/manager/home"); } }}
++        <NativeSidebar section={isWeRead ? "weread" : isReadingPlan ? "plan" : isKnowledgeCenter ? "knowledge" : this.props.mode === "trash" ? "trash" : this.props.mode === "favorite" ? "favorite" : this.props.mode === "shelf" ? `shelf:${this.props.shelfTitle}` : this.state.nativeSection}
++          onSelect={(section) => { if(section === "weread"){this.props.handleMode("home");this.props.history.push("/manager/weread");} else if(section === "plan"){this.props.handleMode("home");this.props.history.push("/manager/plan");} else if(section === "knowledge") this.handleKnowledgeCenter(); else if(section.startsWith("shelf:")){this.props.handleShelf(section.slice(6));this.props.handleMode("shelf");this.props.history.push("/manager/shelf");} else { this.setState({nativeSection: section === "recent" ? "recent" : "library"}); this.props.handleShelf("");this.props.handleMode(section === "favorite" ? "favorite" : "home");this.props.history.push(section === "favorite" ? "/manager/favorite" : "/manager/home"); } }}
+           onSettings={() => this.props.handleSetting(true)} />
+         <NativeMain className={libraryCss.mainContent}>
+-        {!isReadingPlan && !isKnowledgeCenter && !isBookshelfV42 && (
++        {!isWeRead && !isReadingPlan && !isKnowledgeCenter && !isBookshelfV42 && (
+           <LibraryV3Heading
+             title={this.props.mode === "trash" ? "回收站" : undefined}
+             viewModel={createLibraryV3ViewModel({
+@@ -898,7 +900,7 @@ class Manager extends React.Component<ManagerProps, ManagerState> {
+             })}
+           />
+         )}
+-        {!isReadingPlan && !isKnowledgeCenter && !isBookshelfV42 && <div className="ros-bookshelf-tools">{libraryTools}</div>}
++        {!isWeRead && !isReadingPlan && !isKnowledgeCenter && !isBookshelfV42 && <div className="ros-bookshelf-tools">{libraryTools}</div>}
+         <Toaster
+           toastOptions={{
+             style: {
+@@ -921,7 +923,7 @@ class Manager extends React.Component<ManagerProps, ManagerState> {
+         {this.props.isOpenSortShelfDialog && <SortShelfDialog />}
+         {this.props.isSettingOpen && <SettingDialog />}
+         {this.props.isDetailDialog && <DetailDialog />}
+-        {isReadingPlan ? <ReadingPlanPage/> : isKnowledgeCenter ? (
++        {isWeRead ? <WeReadWorkspace/> : isReadingPlan ? <ReadingPlanPage/> : isKnowledgeCenter ? (
+           <KnowledgeCenterShell
+             activeSubview={this.state.knowledgeSubview}
+             searchQuery={this.state.knowledgeSearch}
+@@ -948,7 +950,7 @@ class Manager extends React.Component<ManagerProps, ManagerState> {
+             <>{managerRoutes}</>
+           ) : managerRoutes
+         )}
+-        {!isReadingPlan && !isKnowledgeCenter && <Footer />}
++        {!isWeRead && !isReadingPlan && !isKnowledgeCenter && <Footer />}
+         </NativeMain>
+       </NativeShell>
+     );
+diff --git a/src/reader-ui/library/LibrarySidebar.tsx b/src/reader-ui/library/LibrarySidebar.tsx
+index 30ca559..1b0cfca 100644
+--- a/src/reader-ui/library/LibrarySidebar.tsx
++++ b/src/reader-ui/library/LibrarySidebar.tsx
+@@ -20,6 +20,7 @@ const destinations = [
+   {id:'library',label:'我的书架',icon:'library',href:'#/manager/home'},
+   {id:'recent',label:'最近阅读',icon:'recent',href:'#/manager/home'},
+   {id:'favorite',label:'收藏',icon:'heart',href:'#/manager/favorite'},
++  {id:'weread',label:'微信读书',icon:'book',href:'#/manager/weread'},
+   {id:'plan',label:'阅读计划',icon:'spark',href:'#/manager/plan'},
+   {id:'knowledge',label:'我的笔记',icon:'knowledge',href:'#/manager/highlight'}
+ ];
+diff --git a/src/reader-ui/weread/WeReadWorkspace.module.css b/src/reader-ui/weread/WeReadWorkspace.module.css
+new file mode 100644
+index 0000000..2d51961
+--- /dev/null
++++ b/src/reader-ui/weread/WeReadWorkspace.module.css
+@@ -0,0 +1 @@
++.workspace{grid-column:1/-1;grid-row:1/-1;display:flex;flex-direction:column;min-height:0;overflow:hidden;padding:32px;gap:24px;color:var(--ui-text);background:var(--ui-canvas)}.header{display:flex;justify-content:space-between;gap:24px;flex-wrap:wrap;align-items:center}.header h1{font-size:30px;letter-spacing:-.025em;line-height:1.25;margin:0 0 8px;font-weight:650}.header p,.summary,.hint,.footer p,.noteMeta,.albums>p{color:var(--ui-secondary);font-size:13px;margin:0;line-height:1.6}.actions,.toolbar,.tabs,.cardActions,.notesTools,.previewBar,.footer{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.toolbar{justify-content:space-between}.tabs{gap:4px}.search{inline-size:300px;max-inline-size:100%}.scroll{flex:1;min-height:0;overflow:auto;padding:2px 2px 24px;scrollbar-color:var(--ui-muted) transparent;scrollbar-width:thin}.summary{margin-bottom:24px}.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:32px 24px}.card{min-width:0;display:flex;flex-direction:column;gap:12px}.bookButton{border:0!important;padding:0!important;background:transparent!important;box-shadow:none!important;display:flex!important;flex-direction:column!important;align-items:stretch!important;height:auto!important;color:inherit!important;text-align:left;white-space:normal;min-width:0;cursor:pointer}.cover{aspect-ratio:2/3;border-radius:12px;overflow:hidden;background:var(--ui-subtle);display:flex;flex-direction:column;justify-content:center;align-items:center;gap:18px;padding:16px;box-sizing:border-box;color:var(--ui-secondary);width:100%}.cover img{width:100%;height:100%;object-fit:cover}.cover:has(img){padding:0}.cover span{font-size:15px;text-align:center;line-height:1.5;overflow-wrap:anywhere}.card h2{font-size:15px;line-height:1.5;font-weight:600;margin:14px 0 4px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;min-height:45px}.card .bookButton>p{font-size:13px;color:var(--ui-secondary);margin:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}.cardActions{margin-top:auto;flex-wrap:nowrap;gap:2px;justify-content:space-between;min-height:32px}.cardActions button{padding-inline:6px;min-width:0;font-size:12px}.bookButton:focus-visible{outline:2px solid var(--ui-accent)!important;outline-offset:5px}.bookButton:hover .cover{box-shadow:0 10px 24px rgba(0,0,0,.16)}.empty{display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:18px;min-height:300px;max-width:65ch;margin:auto;padding:40px 0;line-height:1.7;color:var(--ui-secondary)}.empty h2{color:var(--ui-text);font-size:24px;letter-spacing:-.02em;margin:0}.empty>p{margin:0}.empty>svg{width:28px;height:28px}.feedback{padding:12px 16px;background:var(--ui-subtle);color:var(--ui-text);border-radius:10px;margin:0;line-height:1.6;font-size:14px}.feedback[role=alert]{color:var(--ui-danger)}.albums{margin-top:48px}.albums h2{font-size:21px;margin:0 0 8px}.albums ul{list-style:none;padding:0;margin:20px 0;display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:20px}.albums li{display:flex;align-items:center;gap:14px}.albums li>svg{flex-shrink:0}.albums li p{color:var(--ui-secondary);font-size:13px;margin:4px 0}.notes{max-width:950px}.notesTools{align-items:flex-end;margin-bottom:28px}.notesTools label{display:flex;flex-direction:column;gap:8px;font-size:13px;color:var(--ui-secondary);flex:1;min-width:200px}.notesTools select{width:100%;min-height:38px;padding:8px 12px;background:var(--ui-base);color:var(--ui-text);border:1px solid var(--ui-border-subtle);border-radius:8px}.notes>h2{font-size:24px;line-height:1.4;margin:0 0 20px}.previewBar{justify-content:space-between;padding-block:0 20px;border-bottom:1px solid var(--ui-border-subtle)}.previewBar p{color:var(--ui-secondary);font-size:13px}.note{padding:24px 0;border-bottom:1px solid var(--ui-border-subtle);display:grid;gap:16px}.note blockquote{margin:0;line-height:1.85;white-space:pre-wrap;overflow-wrap:anywhere;max-width:72ch;font-size:17px}.note strong{font-size:13px}.note div p{margin:8px 0 0;white-space:pre-wrap;line-height:1.8;overflow-wrap:anywhere}.footer{justify-content:space-between;border-top:1px solid var(--ui-border-subtle);padding-top:16px}.footer p{max-width:75ch;font-size:12px}.workspace ::selection{background:var(--ui-accent-soft);color:var(--ui-text)}.workspace button:disabled{cursor:default}.workspace button:focus-visible,.workspace select:focus-visible{outline:2px solid var(--ui-accent);outline-offset:3px}@media(max-width:750px){.workspace{padding:20px;gap:20px}.grid{grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:28px 18px}.actions{gap:6px}.header h1{font-size:26px}.toolbar{align-items:stretch}.search{width:100%}.notesTools{align-items:stretch}.previewBar{align-items:flex-start}.footer{gap:6px}}
+diff --git a/src/reader-ui/weread/WeReadWorkspace.test.tsx b/src/reader-ui/weread/WeReadWorkspace.test.tsx
+new file mode 100644
+index 0000000..2c27b2e
+--- /dev/null
++++ b/src/reader-ui/weread/WeReadWorkspace.test.tsx
+@@ -0,0 +1,6 @@
++import React,{act} from 'react';import {createRoot} from 'react-dom/client';import {WeReadWorkspace} from './WeReadWorkspace';
++declare const jest:any,it:any,expect:any;
++jest.mock('../primitives/Controls',()=>({Button:({children,variant,size,tone,startIcon,...p}:any)=><button {...p}>{children}</button>,Input:(p:any)=><input {...p}/>}));
++const cache={version:1,books:[{key:'weread:book:a',bookId:'a',title:'API 返回的真实书名',author:'作者',readerLink:'https://weread.qq.com/web/reader/x'}],albums:[{key:'weread:album:z',bookId:'z',title:'有声书',author:'演播'}],articleCount:0,syncedAt:1700000000000};
++it('shows an actionable disconnected state without inventing books',async()=>{(globalThis as any).IS_REACT_ACT_ENVIRONMENT=true;const host=document.createElement('div'),root=createRoot(host);const request=jest.fn(async()=>({enabled:false,configured:false,cache:{...cache,books:[],albums:[],syncedAt:0}}));try{await act(async()=>root.render(<WeReadWorkspace request={request}/>));expect(host.textContent).toContain('连接微信读书');expect(host.textContent).not.toContain('API 返回的真实书名');expect(request.mock.calls.map((args:any)=>args[0].action)).toEqual(['status']);}finally{act(()=>root.unmount());}});
++it('renders separate source books and requires a notes preview before import',async()=>{const host=document.createElement('div'),root=createRoot(host);const request=jest.fn(async(command:any)=>{if(command.action==='status'||command.action==='syncShelf')return {enabled:true,configured:true,cache};if(command.action==='previewNotes')return {id:'preview-1',bookId:'a',items:[{id:'x',quote:'划线原文',note:'个人想法',chapter:'第一章',createdAt:1700000000000}]};if(command.action==='importNotes')return {annotations:1};return {};});try{await act(async()=>root.render(<WeReadWorkspace request={request}/>));expect(host.textContent).toContain('API 返回的真实书名');expect(host.textContent).toContain('有声书');expect(request.mock.calls.some((a:any)=>a[0].action==='importNotes')).toBe(false);const noteButton=[...host.querySelectorAll('button')].find(el=>el.getAttribute('aria-label')==='查看笔记：API 返回的真实书名')!;await act(async()=>noteButton.click());expect(host.textContent).toContain('划线原文');expect(host.textContent).toContain('个人想法');expect(request.mock.calls.some((a:any)=>a[0].action==='importNotes')).toBe(false);const write=[...host.querySelectorAll('button')].find(el=>el.textContent?.includes('导入这 1 条'))!;await act(async()=>write.click());expect(request.mock.calls.some((a:any)=>a[0].action==='importNotes'&&a[0].previewId==='preview-1')).toBe(true);}finally{act(()=>root.unmount());}});
+diff --git a/src/reader-ui/weread/WeReadWorkspace.tsx b/src/reader-ui/weread/WeReadWorkspace.tsx
+new file mode 100644
+index 0000000..5fd7f22
+--- /dev/null
++++ b/src/reader-ui/weread/WeReadWorkspace.tsx
+@@ -0,0 +1,41 @@
++import React from 'react';
++import {Button,Input} from '../primitives/Controls';
++import {ReaderIcon} from '../primitives/ReaderIcon';
++import {requestWeRead,WeReadBook,WeReadCommand,WeReadStatus,WeReadPreview} from './weReadBridge';
++import css from './WeReadWorkspace.module.css';
++type Request=(command:WeReadCommand,signal?:AbortSignal)=>Promise<any>;
++const initial:WeReadStatus={enabled:false,configured:false,cache:{books:[],albums:[],articleCount:0,syncedAt:0}};
++function Cover({book,request}:{book:WeReadBook;request:Request}){
++ const ref=React.useRef<HTMLDivElement>(null),[src,setSrc]=React.useState('');
++ React.useEffect(()=>{const controller=new AbortController();let observer:IntersectionObserver|undefined;let started=false;
++  const load=()=>{if(started||!book.cover)return;started=true;request({action:'cover',bookId:book.bookId},controller.signal).then(result=>{if(!controller.signal.aborted&&typeof result?.dataUrl==='string'&&/^data:image\/(?:jpeg|png|webp|gif);base64,/.test(result.dataUrl))setSrc(result.dataUrl);},()=>{});};
++  if(typeof IntersectionObserver==='function'&&ref.current){observer=new IntersectionObserver(entries=>{if(entries.some(entry=>entry.isIntersecting)){observer?.disconnect();load();}},{rootMargin:'120px'});observer.observe(ref.current);}else load();
++  return()=>{observer?.disconnect();controller.abort();};
++ },[book.key,book.cover,book.bookId,request]);
++ return <div ref={ref} className={css.cover}>{src?<img src={src} alt=""/>:<><ReaderIcon name="book"/><span>{book.title}</span></>}</div>;
++}
++export function WeReadWorkspace({request=requestWeRead}:{request?:Request}){
++ const [notebooks,setNotebooks]=React.useState<WeReadBook[]>([]);
++ const [status,setStatus]=React.useState<WeReadStatus>(initial),[tab,setTab]=React.useState<'books'|'notes'>('books'),[query,setQuery]=React.useState(''),[selected,setSelected]=React.useState(''),[preview,setPreview]=React.useState<WeReadPreview|null>(null),[busy,setBusy]=React.useState(''),[message,setMessage]=React.useState(''),[error,setError]=React.useState('');
++ const lifetime=React.useRef<AbortController|null>(null);
++ React.useEffect(()=>{const controller=new AbortController();lifetime.current=controller;request({action:'status'},controller.signal).then(value=>{if(!controller.signal.aborted)setStatus(value);},e=>{if(!controller.signal.aborted)setError(e.message);});return()=>{controller.abort();};},[request]);
++ const run=async(command:WeReadCommand)=>{if(busy)return;setBusy(command.action);setError('');setMessage('');try{const value=await request(command,lifetime.current?.signal);if(lifetime.current?.signal.aborted)return;if(command.action==='syncShelf'||command.action==='disconnect'){setStatus(value);setPreview(null);if(command.action==='disconnect'){setSelected('');setNotebooks([]);}setMessage(command.action==='syncShelf'?'微信读书书架已更新。':'API 已断开；已导入笔记保留。');}
++  else if(command.action==='notebooks'){setNotebooks(value.books);setPreview(null);setMessage(`已读取 ${value.books.length} 本有笔记的图书。`);}
++  else if(command.action==='previewNotes'){setPreview(value);setMessage(value.items.length?`已读取 ${value.items.length} 条摘录与想法，尚未写入 Obsidian。`:'这本书暂无可导出的个人划线或想法。');}
++  else if(command.action==='importNotes')setMessage(`已将 ${value.annotations} 条摘录与想法更新到 Obsidian，受管区外的手写内容保留。`);
++  else if(command.action==='progress')setStatus(old=>({...old,cache:{...old.cache,books:old.cache.books.map(book=>book.bookId===command.bookId?{...book,progress:value.progress}:book)}}));
++  else if(value?.message)setMessage(value.message);return value;
++ }catch(e){if(!lifetime.current?.signal.aborted)setError(e instanceof Error?e.message:'操作失败，请重试。');}finally{if(!lifetime.current?.signal.aborted)setBusy('');}};
++ const noteBooks=[...status.cache.books,...notebooks.filter(book=>!status.cache.books.some(item=>item.bookId===book.bookId))];
++ const books=status.cache.books.filter(book=>`${book.title} ${book.author}`.toLocaleLowerCase().includes(query.toLocaleLowerCase())),current=noteBooks.find(book=>book.bookId===selected);
++ const notes=(id:string)=>{setSelected(id);setPreview(null);setTab('notes');void run({action:'previewNotes',bookId:id});};
++ return <section className={css.workspace} aria-label="微信读书来源"><header className={css.header}><div><h1>微信读书</h1><p>{status.configured&&status.enabled?'已配置官方 API':'API 未连接'}{status.cache.syncedAt?` · 上次同步 ${new Date(status.cache.syncedAt).toLocaleString()}`:''}</p></div><div className={css.actions}><Button variant="ghost" onClick={()=>void run({action:'settings'})}>连接设置</Button><Button variant="outline" disabled={!!busy} onClick={()=>void run({action:'openShelf'})}>打开官方书架</Button><Button variant="solid" disabled={!!busy} onClick={()=>void run({action:'syncShelf'})}>{busy==='syncShelf'?'同步中…':'同步书架'}</Button></div></header>
++ <div className={css.toolbar}><div className={css.tabs} role="group" aria-label="微信读书内容"><Button aria-pressed={tab==='books'} variant={tab==='books'?'soft':'ghost'} onClick={()=>setTab('books')}>书架</Button><Button aria-pressed={tab==='notes'} variant={tab==='notes'?'soft':'ghost'} onClick={()=>setTab('notes')}>笔记</Button></div>{tab==='books'&&<Input className={css.search} value={query} aria-label="搜索微信读书" placeholder="搜索书名或作者" onChange={e=>setQuery(e.currentTarget.value)}/>}</div>
++ {error&&<div className={css.feedback} role="alert">{error}</div>}{message&&<p className={css.feedback} role="status">{message}</p>}
++ <div className={css.scroll}>
++ {!status.cache.syncedAt&&<div className={css.empty}><ReaderIcon name="book"/><h2>把微信读书带进你的书架</h2><p>关联官方 API Key 后，同步书架，在这里浏览图书和个人笔记。网页登录与 API 连接各自独立。</p><Button variant="solid" onClick={()=>void run({action:'settings'})}>连接微信读书</Button></div>}
++ {status.cache.syncedAt>0&&tab==='books'&&<><p className={css.summary}>{status.cache.books.length} 本电子书 · {status.cache.albums.length} 个有声书{status.cache.articleCount?' · 1 个文章收藏入口':''}</p>{books.length?<div className={css.grid}>{books.map(book=><article key={book.key} className={css.card}><button className={css.bookButton} onClick={()=>{setSelected(book.bookId);void run({action:'openBook',bookId:book.bookId});}} disabled={!!busy} aria-label={`打开阅读：${book.title}`}><Cover book={book} request={request}/><h2 title={book.title}>{book.title}</h2><p title={book.author}>{book.author||'作者信息未提供'}</p></button><div className={css.cardActions}><Button size="sm" variant="ghost" disabled={!!busy} onClick={()=>{setSelected(book.bookId);void run({action:'progress',bookId:book.bookId});}} aria-label={`刷新进度：${book.title}`}>{book.progress===undefined?'查看进度':`${book.progress}%`}</Button><Button size="sm" variant="ghost" disabled={!!busy} aria-label={`查看笔记：${book.title}`} onClick={()=>notes(book.bookId)}>笔记</Button><Button size="sm" variant="ghost" disabled={!!busy||!(book.readerLink||book.deepLink)} aria-label={`在浏览器打开：${book.title}`} onClick={()=>void run({action:'openBookBrowser',bookId:book.bookId})}><ReaderIcon name="next"/></Button></div></article>)}</div>:<p className={css.empty}>没有符合搜索条件的电子书。</p>}
++ {status.cache.albums.length>0&&<section className={css.albums}><h2>有声书</h2><p>这些是专辑条目；当前不在 Reader OS 中提供音频播放。</p><ul>{status.cache.albums.map(album=><li key={album.key}><ReaderIcon name="headphones"/><div><strong>{album.title}</strong><p>{album.author}</p></div></li>)}</ul></section>}</>}
++ {status.cache.syncedAt>0&&tab==='notes'&&<section className={css.notes}><div className={css.notesTools}><Button disabled={!!busy} onClick={()=>void run({action:'notebooks'})}>{busy==='notebooks'?'同步中…':'同步笔记目录'}</Button><label>来源图书<select value={selected} disabled={!!busy} onChange={e=>{setSelected(e.target.value);setPreview(null);setMessage('');}}><option value="">选择一本书</option>{noteBooks.map(book=><option key={book.key} value={book.bookId}>{book.title}</option>)}</select></label><Button disabled={!current||!!busy} onClick={()=>void run({action:'previewNotes',bookId:selected})}>{busy==='previewNotes'?'读取中…':'预览最新笔记'}</Button></div>{current&&<h2>{current.title}</h2>}{!preview&&<p className={css.hint}>可先同步笔记目录，包含已移出书架的图书；选择一本书预览后，再导入 Obsidian。</p>}{preview&&<><div className={css.previewBar}><p>{preview.items.length} 条摘录与想法 · 尚未自动写入</p><Button variant="solid" disabled={!!busy||!preview.items.length} onClick={()=>void run({action:'importNotes',previewId:preview.id})}>{busy==='importNotes'?'导入中…':`导入这 ${preview.items.length} 条到 Obsidian`}</Button></div><div>{preview.items.map(item=><article className={css.note} key={item.id}><p className={css.noteMeta}>{item.chapter} · {new Date(item.createdAt).toLocaleDateString()}</p>{item.quote&&<blockquote>{item.quote}</blockquote>}{item.note&&<div><strong>我的想法</strong><p>{item.note}</p></div>}</article>)}</div></>}</section>}
++ </div><footer className={css.footer}><p>网页阅读与云端进度由微信读书管理。笔记导入为单向操作，不写回微信读书。</p>{status.configured&&<Button size="sm" variant="ghost" disabled={!!busy} onClick={()=>void run({action:'disconnect'})}>断开 API</Button>}</footer></section>;
++}
+diff --git a/src/reader-ui/weread/weReadBridge.ts b/src/reader-ui/weread/weReadBridge.ts
+new file mode 100644
+index 0000000..eee2ba0
+--- /dev/null
++++ b/src/reader-ui/weread/weReadBridge.ts
+@@ -0,0 +1,18 @@
++export interface WeReadCommand {action:'status'|'syncShelf'|'notebooks'|'cover'|'progress'|'previewNotes'|'importNotes'|'openBook'|'openBookBrowser'|'openShelf'|'settings'|'disconnect';bookId?:string;previewId?:string;}
++export interface WeReadBook {key:string;bookId:string;title:string;author:string;cover?:string;readerLink?:string;deepLink?:string;progress?:number;}
++export interface WeReadCache {books:WeReadBook[];albums:WeReadBook[];articleCount:number;syncedAt:number;}
++export interface WeReadStatus {enabled:boolean;configured:boolean;cache:WeReadCache;}
++export interface WeReadPreview {id:string;bookId:string;items:{id:string;quote:string;note:string;chapter:string;createdAt:number}[];}
++export function requestWeRead(command:WeReadCommand,signal?:AbortSignal):Promise<any>{
++ return new Promise((resolve,reject)=>{
++  if(signal?.aborted){reject(Error('操作已取消'));return;}
++  if(window.parent===window){reject(Error('此功能需要在更新后的 Reader OS 插件内使用。'));return;}
++  const requestId=`weread-${Date.now()}-${Math.random().toString(36).slice(2)}`;
++  const cleanup=()=>{window.removeEventListener('message',receive);signal?.removeEventListener('abort',abort);clearTimeout(timer);};
++  const abort=()=>{cleanup();reject(Error('操作已取消'));};
++  const receive=(event:MessageEvent)=>{const data=event.data;if(event.source!==window.parent||!data||data.type!=='reader-center:weread-result'||data.requestId!==requestId)return;cleanup();if(typeof data.error==='string')reject(Error(data.error));else resolve(data.result);};
++  const timer=setTimeout(()=>{cleanup();reject(Error('连接 Reader OS 超时，请确认已安装新版插件，再重试。'));},command.action==='cover'?15000:60000);
++  window.addEventListener('message',receive);signal?.addEventListener('abort',abort,{once:true});
++  window.parent.postMessage({type:'reader-center:weread-request',requestId,...command},'*');
++ });
++}
+
+-- 
+Reader OS development snapshot

@@ -1,0 +1,88 @@
+/* Reader OS V3 · Real Obsidian runtime convergence.
+ * This file owns Reader chrome only. The rendition/page geometry stays immutable.
+ */
+
+.viewer .reader-center-context-panel--appearance {
+  position: absolute;
+  top: 72px;
+  right: 72px;
+  bottom: auto;
+  left: auto;
+  width: min(360px, calc(100vw - 96px));
+  max-width: 360px;
+  height: auto;
+  max-height: min(620px, calc(100vh - 128px));
+  overflow: hidden;
+}
+
+.viewer .reader-center-context-panel--appearance .reader-center-context-panel-header {
+  min-height: 44px;
+  padding: 0 14px;
+}
+
+.viewer .reader-center-context-panel--appearance .reader-center-context-panel-header h2 {
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.viewer .reader-center-context-panel--appearance .reader-center-context-panel-body {
+  flex: 0 1 auto;
+  max-height: calc(min(620px, 100vh - 128px) - 45px);
+  overflow-y: auto;
+  padding: 12px 14px 16px;
+}
+
+.viewer .reader-center-context-panel--appearance .reader-appearance-group {
+  margin: 0;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--ros-v3-line-soft);
+}
+
+.viewer .reader-center-context-panel--appearance .reader-appearance-group:first-child {
+  padding-top: 2px;
+}
+
+.viewer .reader-center-context-panel--appearance .reader-appearance-group:last-child {
+  padding-bottom: 2px;
+  border-bottom: 0;
+}
+
+.viewer .reader-center-context-panel--appearance .reader-appearance-group > label,
+.viewer .reader-center-context-panel--appearance .reader-appearance-group > span {
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.viewer .reader-center-context-panel--appearance .reader-appearance-group input[type="range"] {
+  margin-block: 5px;
+}
+
+.viewer .reader-center-context-panel--appearance :where(button, select, input:not([type="range"])) {
+  min-height: 34px;
+}
+
+@media (max-width: 880px) {
+  .viewer .reader-center-context-panel--appearance {
+    top: 72px;
+    right: 78px;
+    bottom: 16px;
+    left: 16px;
+    width: auto;
+    max-width: none;
+    height: auto;
+    max-height: none;
+  }
+
+  .viewer .reader-center-context-panel--appearance .reader-center-context-panel-body {
+    max-height: none;
+  }
+}
+
+@media (max-width: 680px) {
+  .viewer .reader-center-context-panel--appearance {
+    top: 60px;
+    right: 68px;
+    bottom: 12px;
+    left: 12px;
+  }
+}

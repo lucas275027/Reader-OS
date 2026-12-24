@@ -1,0 +1,16 @@
+/* Visual-only adversarial fixture: proves Reader OS does not inherit legacy/theme styling. */
+.is-hostile-legacy-style-fixture button,
+.is-hostile-legacy-style-fixture input,
+.is-hostile-legacy-style-fixture select {
+  font-family: Georgia, serif;
+  background: lime;
+  color: purple;
+  outline: 4px solid blue;
+  border-radius: 0;
+  box-shadow: 0 0 0 6px orange;
+}
+
+.is-hostile-legacy-style-fixture .reader-book-card-v3 {
+  background: lime;
+  outline: 4px solid blue;
+}

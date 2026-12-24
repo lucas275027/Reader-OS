@@ -1,0 +1,218 @@
+diff --git a/src/reader-ui/weread/WeReadWorkspace.tsx b/src/reader-ui/weread/WeReadWorkspace.tsx
+--- a/src/reader-ui/weread/WeReadWorkspace.tsx
++++ b/src/reader-ui/weread/WeReadWorkspace.tsx
+@@ -1,5 +1,6 @@
+-import {localEpubBooks,LocalLink} from '../../utils/reader/weReadLocalNotes';
++import {localEpubBooks,LocalLink,syncLocalWeRead} from '../../utils/reader/weReadLocalNotes';
+ import React from 'react';
++import {matchWeReadBooks} from '../../utils/reader/weReadBookMatching';
+ import {Button,Input} from '../primitives/Controls';
+ import {Menu} from '../overlays/Menu';
+ import {Popover} from '../overlays/Popover';
+@@ -49,9 +50,49 @@
+  React.useEffect(()=>{const controller=new AbortController();lifetime.current=controller;let sequence=0;
+   const load=()=>{const current=++sequence;request({action:'status'},controller.signal).then(value=>{if(!controller.signal.aborted&&current===sequence){setStatus(value);setStatusLoaded(true);}},e=>{if(!controller.signal.aborted&&current===sequence){setError(e.message);setStatusLoaded(true);}});};
+   load();window.addEventListener('focus',load);return()=>{controller.abort();window.removeEventListener('focus',load);};},[request]);
++ const syncNotebookLinks = async (books:WeReadBook[], signal?:AbortSignal) => {
++  const [catalog, current] = await Promise.all([
++   localEpubBooks(),
++   request({action:'localLinks'},signal),
++  ]);
++  const existing:LocalLink[] = current.links;
++  const syncedIds = new Set(books.map(book => book.bookId));
++  const localById = new Map<string, (typeof catalog)[number]>(catalog.map(book => [book.md5, book]));
++  const next = [...existing];
++  let linked = 0, updated = 0, failed = 0;
++  for (const candidate of matchWeReadBooks(books,catalog,existing)) {
++   if (signal?.aborted) return;
++   try {
++    const response = await request({action:'autoLinkLocalBook',...candidate},signal);
++    if (response.linked) {
++     next.push(candidate);
++     linked++;
++    }
++   } catch {
++    failed++;
++   }
++  }
++  if (signal?.aborted) return;
++  setLinks(next);
++  for (const link of next) {
++   if (signal?.aborted) return;
++   const book = localById.get(link.localMd5);
++   if (!book || !syncedIds.has(link.bookId)) continue;
++   try {
++    const result = await syncLocalWeRead(book,undefined,()=>!signal?.aborted,request);
++    updated += result.updated;
++   } catch {
++    failed++;
++   }
++  }
++  if (signal?.aborted) return;
++  const matched = new Set(next.filter(link=>localById.has(link.localMd5)).map(link=>link.bookId));
++  const unmatched = books.filter(book=>!matched.has(book.bookId)).length;
++  setMessage(`已同步 ${books.length} 本书的笔记目录 · 新关联 ${linked} 本 · 更新本地笔记 ${updated} 条${unmatched?` · ${unmatched} 本未找到唯一匹配`:''}${failed?` · ${failed} 项失败，可再次同步`:''}。`);
++ };
+  const run=async(command:WeReadCommand)=>{if(busy)return;if(command.action==='syncShelf')setShelfSynced(false);setBusy(command.action);setError('');setMessage('');try{const value=await request(command,lifetime.current?.signal);if(lifetime.current?.signal.aborted)return;if(command.action==='syncShelf'||command.action==='disconnect'){setStatus(value);setPreview(null);if(command.action==='disconnect'){setSelected('');setNotebooks([]);}if(command.action==='syncShelf')setShelfSynced(true);else setMessage('已断开连接。');}
+   else if(command.action==='linkLocalBook'){setLinks(old=>[...old.filter(l=>l.localMd5!==command.localMd5),...(command.bookId?[{localMd5:command.localMd5!,bookId:command.bookId}]:[])]);setMessage(command.bookId?'已关联。打开对应的本地 EPUB，即可同步笔记和恢复划线。':'已取消关联，已有笔记保留。');}
+-  else if(command.action==='notebooks'){setNotebooks(value.books);setPreview(null);setMessage(`已读取 ${value.books.length} 本有笔记的图书。`);}
++  else if(command.action==='notebooks'){setNotebooks(value.books);setPreview(null);await syncNotebookLinks(value.books,lifetime.current?.signal);}
+   else if(command.action==='previewNotes'){setPreview(value);setMessage(value.items.length?`已读取 ${value.items.length} 条摘录与想法，尚未写入 Obsidian。`:'这本书暂无可导出的个人划线或想法。');}
+   else if(command.action==='importNotes')setMessage(`已将 ${value.annotations} 条摘录与想法更新到 Obsidian。`);
+   else if(command.action==='progress')setStatus(old=>({...old,cache:{...old.cache,books:old.cache.books.map(book=>book.bookId===command.bookId?{...book,progress:value.progress}:book)}}));
+@@ -186,6 +227,6 @@
+    </article>
+  ))}</div>:<p className={css.empty}>没有符合搜索条件的电子书。</p>}
+  {status.cache.albums.length>0&&<section className={css.albums}><h2>有声书</h2><p>这些是专辑条目；当前不在 Reader OS 中提供音频播放。</p><ul>{status.cache.albums.map(album=><li key={album.key}><ReaderIcon name="headphones"/><div><strong>{album.title}</strong><p>{album.author}</p></div></li>)}</ul></section>}</>}
+- {status.cache.syncedAt>0&&tab==='notes'&&<section className={css.notes}><div className={css.notesTools}><Button disabled={!!busy} onClick={()=>void run({action:'notebooks'})}>{busy==='notebooks'?'同步中…':'同步笔记目录'}</Button><label>来源图书<select value={selected} disabled={!!busy} onChange={e=>{setSelected(e.target.value);setPreview(null);setMessage('');}}><option value="">选择一本书</option>{noteBooks.map(book=><option key={book.key} value={book.bookId}>{book.title}</option>)}</select></label><Button disabled={!current||!!busy} onClick={()=>void run({action:'previewNotes',bookId:selected})}>{busy==='previewNotes'?'读取中…':'预览最新笔记'}</Button></div>{current&&<h2>{current.title}</h2>}{current&&<div className={css.notesTools}><label>关联本地 EPUB<select aria-label="关联本地 EPUB" value={localMd5} disabled={!!busy} onChange={e=>setLocalMd5(e.target.value)}><option value="">选择本地图书</option>{localBooks.map(b=><option key={b.md5} value={b.md5}>{b.name} · {b.author||'作者未知'}</option>)}</select></label><Button disabled={!localMd5||!!busy} onClick={()=>void run({action:'linkLocalBook',bookId:selected,localMd5})}>确认关联</Button>{links.some(l=>l.bookId===selected)&&<Button variant="ghost" disabled={!!busy} onClick={()=>void run({action:'linkLocalBook',bookId:'',localMd5:links.find(l=>l.bookId===selected)!.localMd5})}>取消关联</Button>}<p className={css.hint}>关联后，打开本地图书会自动检查新笔记；仅原文唯一匹配的摘录恢复正文划线。</p></div>}{!preview&&<p className={css.hint}>可先同步笔记目录，包含已移出书架的图书；选择一本书预览后，再导入 Obsidian。</p>}{preview&&<><div className={css.previewBar}><p>{preview.items.length} 条摘录与想法 · 尚未自动写入</p><Button variant="solid" disabled={!!busy||!preview.items.length} onClick={()=>void run({action:'importNotes',previewId:preview.id})}>{busy==='importNotes'?'导入中…':`导入这 ${preview.items.length} 条到 Obsidian`}</Button></div><div>{preview.items.map(item=><article className={css.note} key={item.id}><p className={css.noteMeta}>{item.chapter} · {new Date(item.createdAt).toLocaleDateString()}</p>{item.quote&&<blockquote>{item.quote}</blockquote>}{item.note&&<div><strong>我的想法</strong><p>{item.note}</p></div>}</article>)}</div></>}</section>}
++ {status.cache.syncedAt>0&&tab==='notes'&&<section className={css.notes}><div className={css.notesTools}><Button disabled={!!busy} onClick={()=>void run({action:'notebooks'})}>{busy==='notebooks'?'同步中…':'同步笔记'}</Button><label>来源图书<select value={selected} disabled={!!busy} onChange={e=>{setSelected(e.target.value);setPreview(null);setMessage('');}}><option value="">选择一本书</option>{noteBooks.map(book=><option key={book.key} value={book.bookId}>{book.title}</option>)}</select></label><Button disabled={!current||!!busy} onClick={()=>void run({action:'previewNotes',bookId:selected})}>{busy==='previewNotes'?'读取中…':'预览最新笔记'}</Button></div>{current&&<h2>{current.title}</h2>}{current&&<div className={css.notesTools}><label>关联本地 EPUB<select aria-label="关联本地 EPUB" value={localMd5} disabled={!!busy} onChange={e=>setLocalMd5(e.target.value)}><option value="">选择本地图书</option>{localBooks.map(b=><option key={b.md5} value={b.md5}>{b.name} · {b.author||'作者未知'}</option>)}</select></label><Button disabled={!localMd5||!!busy} onClick={()=>void run({action:'linkLocalBook',bookId:selected,localMd5})}>确认关联</Button>{links.some(l=>l.bookId===selected)&&<Button variant="ghost" disabled={!!busy} onClick={()=>void run({action:'linkLocalBook',bookId:'',localMd5:links.find(l=>l.bookId===selected)!.localMd5})}>取消关联</Button>}<p className={css.hint}>打开本地 EPUB 时，原文唯一匹配的摘录会恢复为正文划线。</p></div>}{!preview&&<p className={css.hint}>同步时会自动关联能够唯一匹配的本地 EPUB 并写入笔记。其他书籍仍可单独预览和导入。</p>}{preview&&<><div className={css.previewBar}><p>{preview.items.length} 条摘录与想法 · 尚未自动写入</p><Button variant="solid" disabled={!!busy||!preview.items.length} onClick={()=>void run({action:'importNotes',previewId:preview.id})}>{busy==='importNotes'?'导入中…':`导入这 ${preview.items.length} 条到 Obsidian`}</Button></div><div>{preview.items.map(item=><article className={css.note} key={item.id}><p className={css.noteMeta}>{item.chapter} · {new Date(item.createdAt).toLocaleDateString()}</p>{item.quote&&<blockquote>{item.quote}</blockquote>}{item.note&&<div><strong>我的想法</strong><p>{item.note}</p></div>}</article>)}</div></>}</section>}
+  </div></section>;
+ }
+diff --git a/src/reader-ui/weread/weReadBridge.ts b/src/reader-ui/weread/weReadBridge.ts
+--- a/src/reader-ui/weread/weReadBridge.ts
++++ b/src/reader-ui/weread/weReadBridge.ts
+@@ -1,4 +1,4 @@
+-export interface WeReadCommand {action:'localLinks'|'linkLocalBook'|'syncLocalNotes'|'inlineLayout'|'inlineClose'|'status'|'syncShelf'|'notebooks'|'cover'|'progress'|'previewNotes'|'importNotes'|'openBook'|'openBookBrowser'|'openShelf'|'settings'|'disconnect';bookId?:string;localMd5?:string;previewId?:string;bounds?:{left:number;top:number;width:number;height:number;viewportWidth:number;viewportHeight:number};}
++export interface WeReadCommand {action:'localLinks'|'linkLocalBook'|'autoLinkLocalBook'|'syncLocalNotes'|'inlineLayout'|'inlineClose'|'status'|'syncShelf'|'notebooks'|'cover'|'progress'|'previewNotes'|'importNotes'|'openBook'|'openBookBrowser'|'openShelf'|'settings'|'disconnect';bookId?:string;localMd5?:string;previewId?:string;bounds?:{left:number;top:number;width:number;height:number;viewportWidth:number;viewportHeight:number};}
+ export interface WeReadBook {key:string;bookId:string;title:string;author:string;cover?:string;readerLink?:string;deepLink?:string;progress?:number;lastReadAt?:number;}
+ export interface WeReadCache {books:WeReadBook[];albums:WeReadBook[];articleCount:number;syncedAt:number;}
+ export interface WeReadStatus {enabled:boolean;configured:boolean;cache:WeReadCache;}
+diff --git a/src/utils/reader/weReadLocalNotes.ts b/src/utils/reader/weReadLocalNotes.ts
+--- a/src/utils/reader/weReadLocalNotes.ts
++++ b/src/utils/reader/weReadLocalNotes.ts
+@@ -9,7 +9,7 @@
+ export async function projectWeReadNote(remote:RemoteNote,book:any,bookId:string,existing:any,search:(quote:string)=>Promise<any[]>){
+  const previous=weReadMarker(existing||{}),quote=remote.quote.trim();let cfi:any=null;
+  if(quote.length>=8){
+-  if(existing?.text===quote&&!previous.pending&&existing?.cfi){try{cfi=JSON.parse(existing.cfi);}catch{}}
++  if(existing?.text===quote&&previous&&!previous.pending&&existing?.cfi){try{cfi=JSON.parse(existing.cfi);}catch{}}
+   if(!cfi){const results=await search(quote);const matches=results.map(r=>{try{return JSON.parse(r.cfi);}catch{return null;}}).filter(p=>p&&typeof p.text==='string'&&p.text.includes(quote));if(matches.length===1&&matches[0].text.split(quote).length===2)cfi={...matches[0],text:quote,keyword:quote};}
+  }
+  const local=existing?.notes||'',oldLength=previous?.remoteNoteLength||0;
+@@ -21,14 +21,15 @@
+ }
+ export async function localEpubBooks(){return (await DatabaseService.getAllRecords('books')).filter(b=>b.format==='EPUB'&&/^[a-f0-9]{32}$/.test(b.md5||''));}
+ const pending=new Map<string,Promise<{updated:number;unlocated:number}>>();
+-export function syncLocalWeRead(book:any,rendition:any,isCurrent:()=>boolean=()=>true):Promise<{updated:number;unlocated:number}>{
+- if(book?.format!=='EPUB'||!book.md5||!rendition?.doSearch)return Promise.resolve({updated:0,unlocated:0});
+- const active=pending.get(book.md5);if(active)return active;
++export function syncLocalWeRead(book:any,rendition:any,isCurrent:()=>boolean=()=>true,request=requestWeRead):Promise<{updated:number;unlocated:number}>{
++ if(book?.format!=='EPUB'||!book.md5)return Promise.resolve({updated:0,unlocated:0});
++ const active=pending.get(book.md5);
++ if(active)return rendition?.doSearch ? active.then(()=>isCurrent()?syncLocalWeRead(book,rendition,isCurrent,request):{updated:0,unlocated:0}) : active;
+  const task=(async()=>{
+-  const {links}=await requestWeRead({action:'localLinks'});const link=(links as LocalLink[]).find(l=>l.localMd5===book.md5);if(!link)return {updated:0,unlocated:0};
+-  const snapshot=await requestWeRead({action:'syncLocalNotes',localMd5:book.md5});
++  const {links}=await request({action:'localLinks'});const link=(links as LocalLink[]).find(l=>l.localMd5===book.md5);if(!link)return {updated:0,unlocated:0};
++  const snapshot=await request({action:'syncLocalNotes',localMd5:book.md5});
+   if(snapshot.bookId!==link.bookId||!Array.isArray(snapshot.items)||snapshot.items.length>10000)throw Error('微信读书笔记返回异常，已保留本地笔记。');
+-  const current=await requestWeRead({action:'localLinks'});if(!current.links.some((l:LocalLink)=>l.localMd5===book.md5&&l.bookId===link.bookId))throw Error('图书关联已变化，请重新同步。');
++  const current=await request({action:'localLinks'});if(!current.links.some((l:LocalLink)=>l.localMd5===book.md5&&l.bookId===link.bookId))throw Error('图书关联已变化，请重新同步。');
+   if(!isCurrent())return {updated:0,unlocated:0};
+   const records=await DatabaseService.getAllRecords('notes');let updated=0,unlocated=0;
+   for(const remote of snapshot.items as RemoteNote[]){
+@@ -37,7 +38,7 @@
+    const key=`weread-local-${book.md5}-${remote.id}`,old=records.find(n=>n.key===key);
+    if(isAnnotationDeleted(book.md5,key))continue;
+    if(old&&old.bookKey!==book.key)throw Error('笔记标识冲突，已停止同步。');
+-   let next=await projectWeReadNote(remote,book,link.bookId,old,q=>rendition.doSearch(q));
++   let next=await projectWeReadNote(remote,book,link.bookId,old,q=>rendition?.doSearch ? rendition.doSearch(q) : Promise.resolve([]));
+    const latest=await DatabaseService.getRecord(key,'notes');
+    if(isAnnotationDeleted(book.md5,key))continue;
+    if(JSON.stringify(latest||undefined)!==JSON.stringify(old||undefined))next=await projectWeReadNote(remote,book,link.bookId,latest,async()=>weReadMarker(next).pending?[]:[{cfi:next.cfi}]);
+@@ -45,7 +46,7 @@
+    if(next.notes.length>50000||next.cfi.length>20000||next.range.length>20000)throw Error('笔记内容超过同步长度限制，已保留本地内容，请缩短补充后重试。');
+    if(weReadMarker(next).pending)unlocated++;
+    if(JSON.stringify(old)===JSON.stringify(next))continue;
+-   await (old?DatabaseService.updateRecord(next,'notes'):DatabaseService.saveRecord(next,'notes'));
++   await (latest?DatabaseService.updateRecord(next,'notes'):DatabaseService.saveRecord(next,'notes'));
+    postAnnotationUpsert(next,book);updated++;
+   }
+   if(updated)window.dispatchEvent(new CustomEvent('reader-center:annotations-updated',{detail:{bookKey:book.key,source:'weread'}}));
+diff --git a/src/utils/reader/weReadBookMatching.ts b/src/utils/reader/weReadBookMatching.ts
+new file mode 100644
+--- /dev/null
++++ b/src/utils/reader/weReadBookMatching.ts
+@@ -0,0 +1,59 @@
++import type {WeReadBook} from '../../reader-ui/weread/weReadBridge';
++import type {LocalLink} from './weReadLocalNotes';
++
++interface LocalBook {
++  md5: string;
++  name: string;
++  author?: string;
++}
++
++function normalized(value: string | undefined): string {
++  return (value ?? '').normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
++}
++
++function authorKey(value: string | undefined): string {
++  const clean = (value ?? '').normalize('NFKC')
++    .replace(/^\s*(?:\[[^\]]{1,5}\]|\([^)]{1,5}\))\s*/, '')
++    .replace(/(?:\s|\))+(?:编著|著|编)\s*$/, '');
++  const key = normalized(clean);
++  return ['未知作者', '作者未知', '作者名', '佚名', 'unknown'].includes(key) ? '' : key;
++}
++
++function titleParts(value: string): {full: string; main: string; hasSubtitle: boolean} {
++  const clean = value.normalize('NFKC').replace(/\.epub$/i, '').replace(/[《》]/g, '').trim();
++  const parts = clean.split(/:|——/);
++  return {full: normalized(clean), main: normalized(parts[0]), hasSubtitle: parts.length > 1};
++}
++
++export function matchWeReadBooks(
++  remoteBooks: WeReadBook[],
++  localBooks: LocalBook[],
++  existing: LocalLink[],
++): LocalLink[] {
++  const matching = new Map<string, LocalBook[]>();
++  const candidatesPerLocal = new Map<string, number>();
++  const catalog = localBooks.map(book => ({book, title: titleParts(book.name), author: authorKey(book.author)}));
++  for (const remote of remoteBooks) {
++    const title = titleParts(remote.title);
++    const author = authorKey(remote.author);
++    if (!author || !title.full) continue;
++    const candidates = catalog.filter(local =>
++      local.author === author && (
++        title.full === local.title.full ||
++        (title.main.length >= 4 && title.main === local.title.main && title.hasSubtitle !== local.title.hasSubtitle)
++      ),
++    ).map(local => local.book);
++    matching.set(remote.bookId, candidates);
++    for (const candidate of candidates) {
++      candidatesPerLocal.set(candidate.md5, (candidatesPerLocal.get(candidate.md5) ?? 0) + 1);
++    }
++  }
++  const results: LocalLink[] = [];
++  for (const [bookId, candidates] of matching) {
++    if (candidates.length !== 1) continue;
++    const localMd5 = candidates[0].md5;
++    if (candidatesPerLocal.get(localMd5) !== 1 || existing.some(link => link.bookId === bookId || link.localMd5 === localMd5)) continue;
++    results.push({bookId, localMd5});
++  }
++  return results;
++}
+diff --git a/src/utils/reader/weReadBookMatching.test.ts b/src/utils/reader/weReadBookMatching.test.ts
+new file mode 100644
+--- /dev/null
++++ b/src/utils/reader/weReadBookMatching.test.ts
+@@ -0,0 +1,18 @@
++import {matchWeReadBooks} from './weReadBookMatching';
++
++declare const it: any;
++declare const expect: any;
++const remote = {key:'remote', bookId:'wx', title:'《以利为利：财政关系与地方政府行为》', author:'周飞舟'};
++const local = {md5:'a'.repeat(32), name:'以利为利', author:'周飞舟'};
++
++it('links a unique local title and author despite a missing subtitle', () => {
++  expect(matchWeReadBooks([remote], [local], [])).toEqual([{bookId:'wx', localMd5:local.md5}]);
++});
++
++it('leaves duplicate editions, different authors, conflicting subtitles and existing links alone', () => {
++  expect(matchWeReadBooks([remote], [local, {...local, md5:'b'.repeat(32)}], [])).toEqual([]);
++  expect(matchWeReadBooks([remote], [{...local, author:'另一作者'}], [])).toEqual([]);
++  expect(matchWeReadBooks([remote], [{...local, name:'以利为利：不同的副标题'}], [])).toEqual([]);
++  expect(matchWeReadBooks([remote, {...remote, bookId:'other', title:'以利为利：别的版本'}], [local], [])).toEqual([]);
++  expect(matchWeReadBooks([remote], [local], [{localMd5:local.md5,bookId:'other'}])).toEqual([]);
++});

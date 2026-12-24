@@ -1,0 +1,38 @@
+From 92eb3d95f6dec13a0ebdfd89ec58c097a2be73f1 Mon Sep 17 00:00:00 2001
+From: lucas275027 <lucas.yelei@icloud.com>
+Date: Sun, 18 Oct 2026 19:09:47 +0800
+Subject: [PATCH] fix(reader-ui): identify metadata AI tasks explicitly
+
+---
+ src/components/dialogs/editDialog/component.tsx | 2 +-
+ src/utils/reader/readerCenterHostBridge.ts      | 1 +
+ 2 files changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/src/components/dialogs/editDialog/component.tsx b/src/components/dialogs/editDialog/component.tsx
+index 1e8b808..5632e5b 100644
+--- a/src/components/dialogs/editDialog/component.tsx
++++ b/src/components/dialogs/editDialog/component.tsx
+@@ -55,7 +55,7 @@ export default function EditDialog(p: EditDialogProps) {
+     p.handleRefreshBookCover(loaded.book.key);
+     p.handleFetchBooks();
+     p.handleActionDialog(false);
+-  }} onAiFill={async (draft,signal)=>{if(window.parent===window)throw new Error("请在 Obsidian Reader OS 中配置 AI 后使用补齐功能。");const status=await requestReaderCenterAiStatus({signal});if(!status.configured)throw new Error("请先在 Reader OS 设置中配置 AI 服务。");return parseAiBookMetadata(await requestReaderCenterAi({bookKey:loaded.book.key,bookTitle:draft.name.slice(0,300),chapter:"图书信息补齐",selectedText:"",history:[],context:JSON.stringify({name:draft.name,author:draft.author,publisher:draft.publisher,description:draft.description}).slice(0,8000),question:'请根据提供的书名、作者等信息补齐缺失的书目信息。只返回JSON对象，字段仅name、author、publisher、description，值为字符串；不能确认的字段留空。简介使用简洁中性文字，不编造出版信息、版次或ISBN。不修改已有信息，不返回封面地址。'},{signal,timeoutMs:45000}));}} onLookup={async (name, author) => {
++  }} onAiFill={async (draft,signal)=>{if(window.parent===window)throw new Error("请在 Obsidian Reader OS 中配置 AI 后使用补齐功能。");const status=await requestReaderCenterAiStatus({signal});if(!status.configured)throw new Error("请先在 Reader OS 设置中配置 AI 服务。");return parseAiBookMetadata(await requestReaderCenterAi({purpose:"book-metadata",bookKey:loaded.book.key,bookTitle:draft.name.slice(0,300),chapter:"图书信息补齐",selectedText:"",history:[],context:JSON.stringify({name:draft.name,author:draft.author,publisher:draft.publisher,description:draft.description}).slice(0,8000),question:'请根据提供的书名、作者等信息补齐缺失的书目信息。只返回JSON对象，字段仅name、author、publisher、description，值为字符串；不能确认的字段留空。简介使用简洁中性文字，不编造出版信息、版次或ISBN。不修改已有信息，不返回封面地址。'},{signal,timeoutMs:45000}));}} onLookup={async (name, author) => {
+     if (!p.isAuthed) throw new Error('当前账号无法使用元数据服务，可以手动编辑图书信息。');
+     const result = await getBookMetadata(name, author);
+     if (result?.code !== 200) throw new Error('元数据查询失败，请重试');
+diff --git a/src/utils/reader/readerCenterHostBridge.ts b/src/utils/reader/readerCenterHostBridge.ts
+index 6f9f8c9..7a54d9b 100644
+--- a/src/utils/reader/readerCenterHostBridge.ts
++++ b/src/utils/reader/readerCenterHostBridge.ts
+@@ -15,6 +15,7 @@ interface BridgeDependencies {
+ 
+ export interface ReaderCenterAiReadingMessage { role: "user" | "assistant"; content: string; }
+ export interface ReaderCenterAiReadingQuery {
++  purpose?: "book-metadata";
+   bookKey: string; bookTitle: string; chapter: string; question: string;
+   selectedText: string; context: string; history: ReaderCenterAiReadingMessage[];
+ }
+-- 
+2.50.1 (Apple Git-155)
+

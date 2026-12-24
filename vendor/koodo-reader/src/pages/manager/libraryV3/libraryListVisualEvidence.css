@@ -1,0 +1,68 @@
+/* Dedicated deterministic browser evidence for 0144's production List-mode
+ * structure. Column ownership stays in readerUiBookshelfFilterListV12.css. */
+.reader-v3-list-evidence {
+  position: fixed;
+  z-index: 410;
+  top: 182px;
+  right: 40px;
+  bottom: 34px;
+  left: 260px;
+  box-sizing: border-box;
+  overflow: hidden auto;
+  padding: 18px 20px 24px;
+  border: 1px solid var(--ros-v3-line-soft);
+  border-radius: 18px;
+  background: var(--ros-v3-bg-app);
+  box-shadow: var(--ros-v3-shadow-card);
+  color: var(--ros-v3-text-primary);
+}
+
+.reader-v3-list-evidence .reader-center-list-view,
+.reader-v3-list-evidence .reader-center-list-rows {
+  position: static;
+  width: 100%;
+  max-width: none;
+  height: auto;
+  margin: 0;
+  box-sizing: border-box;
+}
+
+.reader-v3-list-evidence .reader-center-list-columns {
+  margin: 0 0 10px;
+}
+
+.reader-v3-list-evidence .reader-center-list-rows {
+  display: block;
+  padding: 0;
+  list-style: none;
+}
+
+.reader-v3-list-evidence .book-list-item-container {
+  width: 100%;
+  margin: 0 0 8px;
+}
+
+.reader-v3-list-evidence-cover {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  color: rgba(255, 255, 255, 0.88);
+  font-size: 17px;
+  font-weight: 760;
+  letter-spacing: -0.04em;
+}
+
+.reader-v3-list-evidence-cover.tone-sand { background: #b88b62; }
+.reader-v3-list-evidence-cover.tone-stone { background: #78736d; }
+.reader-v3-list-evidence-cover.tone-sage { background: #71806c; }
+.reader-v3-list-evidence-cover.tone-mist { background: #7b8790; }
+.reader-v3-list-evidence-cover.tone-clay { background: #9c6755; }
+.reader-v3-list-evidence-cover.tone-gold { background: #9e7b3f; }
+
+@media (max-width: 1180px) {
+  .reader-v3-list-evidence {
+    right: 24px;
+    left: 228px;
+  }
+}

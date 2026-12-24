@@ -1,0 +1,265 @@
+.setting-panel-title {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  width: calc(100% - 44px);
+  height: 38px;
+  font-weight: 500;
+  margin: 4px 22px;
+}
+.setting-panel-parent {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  animation: fade-right 0.2s ease-in-out 0s 1;
+  z-index: 10;
+  opacity: 1;
+}
+
+.setting-panel {
+  opacity: 1;
+  width: 100%;
+  height: calc(100% - 55px);
+  overflow-y: auto;
+  box-sizing: border-box;
+  padding: 5px 0 18px;
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+
+  /* display: none; */
+}
+.setting-panel:hover {
+  scrollbar-color: rgba(127, 127, 127, 0.38) transparent;
+}
+.setting-panel::-webkit-scrollbar {
+  width: 6px;
+}
+.setting-panel::-webkit-scrollbar-track {
+  background: transparent;
+}
+.setting-panel::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: transparent;
+}
+.setting-panel:hover::-webkit-scrollbar-thumb {
+  background: rgba(127, 127, 127, 0.38);
+}
+.single-control-switch-container {
+  margin: 15px 20px 10px;
+  /* height: 20px; */
+  display: flex;
+  justify-content: space-between;
+  cursor: pointer;
+}
+.single-control-switch-title {
+  font-size: 15px;
+  line-height: 16px;
+  font-weight: 500;
+  max-width: calc(100% - 40px);
+}
+.single-control-switch {
+  display: flex;
+  width: 40px;
+  height: 20px;
+  opacity: 1;
+  border-radius: 10px;
+  cursor: pointer;
+}
+.single-control-button {
+  display: inline-block;
+  height: 16px;
+  width: 16px;
+  border-radius: 50%;
+  margin: 2px;
+}
+.lock-icon {
+  display: none;
+  position: absolute;
+  top: 0px;
+  left: 0px;
+  font-size: 20px;
+  opacity: 0.3;
+  margin: 10px;
+  cursor: pointer;
+  font-size: 20px;
+}
+.setting-panel-menu {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  cursor: pointer;
+}
+
+/* Aa: two everyday groups and one folded advanced group. No page geometry. */
+.setting-panel .reader-appearance-group {
+  margin: 0 22px;
+  padding: 16px 0;
+  border-bottom: 1px solid rgba(127, 127, 127, 0.16);
+}
+.reader-appearance-group h3,
+.reader-appearance-advanced > summary {
+  margin: 0 0 14px;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 22px;
+  color: inherit;
+}
+.reader-appearance-group .background-color-setting,
+.reader-appearance-group .font-size-setting,
+.reader-appearance-group .paragraph-character-setting {
+  margin: 0;
+  width: 100%;
+  list-style: none;
+  padding: 0;
+}
+.reader-appearance-group .background-color-text {
+  margin: 14px 0 8px;
+  height: auto;
+  font-size: 13px;
+}
+.setting-panel .reader-mode-segments {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+  padding: 4px;
+  border-radius: 12px;
+  background: rgba(127, 127, 127, 0.09);
+}
+.setting-panel .reader-mode-segments button {
+  min-width: 0;
+  height: 34px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.setting-panel .reader-mode-segments button[aria-pressed="true"] {
+  background: var(--reader-center-control-background, #fff);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.12);
+  color: #3b8eed;
+}
+.reader-appearance-group .preset-theme-list {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+}
+.reader-appearance-group .preset-theme-item {
+  margin: 0;
+  height: 38px;
+  min-width: 0;
+  border-radius: 10px;
+  border-width: 1px;
+  border-style: solid;
+  box-sizing: border-box;
+  box-shadow: none;
+}
+.reader-appearance-group .preset-theme-item[aria-pressed="true"] {
+  outline: 2px solid #3b8eed;
+  outline-offset: 2px;
+}
+.reader-appearance-group button:focus-visible,
+.reader-appearance-group summary:focus-visible,
+.reader-appearance-group select:focus-visible {
+  outline: 2px solid #3b8eed;
+  outline-offset: 2px;
+}
+.reader-more-themes { margin-top: 12px; }
+.reader-more-themes summary {
+  font-size: 12px;
+  cursor: pointer;
+  opacity: 0.8;
+}
+.reader-more-themes[open] summary { margin-bottom: 12px; }
+.reader-font-size-heading {
+  display: flex;
+  justify-content: space-between;
+  font-size: 13px;
+}
+.reader-font-size-heading output { font-variant-numeric: tabular-nums; opacity: 0.7; }
+.reader-font-size-track { display: flex; align-items: center; gap: 12px; height: 36px; }
+.reader-font-size-track input { flex: 1; min-width: 0; width: 100%; accent-color: #3b8eed; cursor: pointer; }
+.reader-font-size-track span { font-size: 12px; opacity: 0.6; }
+.reader-font-size-track span:last-child { font-size: 20px; }
+.reader-appearance-group .paragraph-character-container { margin-bottom: 12px; list-style: none; }
+.reader-appearance-group .general-setting-title { margin: 12px 0 8px; font-size: 13px; }
+.reader-appearance-group .general-setting-dropdown {
+  position: static;
+  width: 100%;
+  height: 36px;
+  margin: 0;
+  padding: 0 10px;
+  border: 1px solid rgba(127, 127, 127, 0.25);
+  border-radius: 9px;
+  font-size: 13px;
+  font-weight: 400;
+  text-align: left;
+}
+.reader-appearance-group .reader-local-font-button {
+  width: auto;
+  margin: 6px 0 0;
+  padding: 0;
+  min-height: 24px;
+  border: 0;
+  background: transparent;
+  color: #3b8eed;
+  font-size: 12px;
+}
+.reader-appearance-advanced > summary { cursor: pointer; margin: 0; }
+.reader-appearance-advanced[open] > summary { margin-bottom: 16px; }
+.reader-appearance-hint { font-size: 13px; line-height: 1.6; opacity: 0.7; }
+.setting-panel .reader-appearance-reset {
+  width: 100%;
+  min-height: 36px;
+  margin-top: 14px;
+  border: 1px solid rgba(127, 127, 127, 0.25);
+  border-radius: 9px;
+  cursor: pointer;
+}
+
+/* Phase B: compact numeric ranges use the same quiet grammar as font size. */
+.reader-compact-range-track {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 36px;
+}
+.reader-compact-range-track input {
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+  accent-color: #3b8eed;
+  cursor: pointer;
+}
+.reader-compact-range-track span {
+  min-width: 24px;
+  font-size: 12px;
+  line-height: 1;
+  text-align: center;
+  opacity: 0.6;
+  font-variant-numeric: tabular-nums;
+}
+
+
+/* Phase H: native selects belong to the Reader appearance surface, not Obsidian/OS chrome. */
+.reader-appearance-group {
+  --reader-center-control-background: rgba(127, 127, 127, 0.08);
+}
+
+.reader-appearance-group .general-setting-dropdown {
+  appearance: auto;
+  background: var(--reader-center-control-background, rgba(127, 127, 127, 0.08)) !important;
+  color: inherit !important;
+  border: 1px solid rgba(127, 127, 127, 0.16) !important;
+  color-scheme: inherit;
+}
+
+.reader-appearance-group .general-setting-dropdown option {
+  background: Canvas;
+  color: CanvasText;
+}

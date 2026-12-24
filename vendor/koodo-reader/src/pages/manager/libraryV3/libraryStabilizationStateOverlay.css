@@ -1,0 +1,64 @@
+/* Stateful acceptance harness only. These surfaces intentionally mirror the
+ * current real-host open states; production ownership is migrated separately. */
+.reader-v3-state-evidence {
+  position: fixed;
+  z-index: 420;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  box-sizing: border-box;
+  padding: 10px;
+  border: 1px solid var(--ros-v3-line-soft);
+  border-radius: 14px;
+  background: var(--ros-v3-surface-primary);
+  box-shadow: var(--ros-v3-shadow-hover);
+}
+
+.reader-v3-state-evidence button {
+  min-height: 36px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--ros-v3-text-primary);
+  text-align: left;
+  font: inherit;
+}
+
+.reader-v3-state-evidence button:hover,
+.reader-v3-state-evidence button:focus-visible {
+  background: var(--ros-v3-surface-secondary);
+}
+
+.reader-v3-state-evidence-import {
+  top: 86px;
+  right: 30px;
+  width: 190px;
+}
+
+.reader-v3-state-evidence-shelf {
+  top: 180px;
+  left: 244px;
+  width: 238px;
+}
+
+.reader-v3-state-evidence-shelf strong {
+  padding: 8px 10px 4px;
+  font-size: 13px;
+}
+
+.reader-v3-state-evidence-eyebrow {
+  padding: 2px 10px 6px;
+  color: var(--ros-v3-text-tertiary);
+  font-size: 11px;
+}
+
+@media (max-width: 1180px) {
+  .reader-v3-state-evidence-import {
+    right: 18px;
+  }
+
+  .reader-v3-state-evidence-shelf {
+    left: 228px;
+  }
+}

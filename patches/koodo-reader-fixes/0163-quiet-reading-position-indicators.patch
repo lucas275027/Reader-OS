@@ -1,0 +1,173 @@
+diff --git a/src/reader-ui/reader/ReaderSurface.module.css b/src/reader-ui/reader/ReaderSurface.module.css
+--- a/src/reader-ui/reader/ReaderSurface.module.css
++++ b/src/reader-ui/reader/ReaderSurface.module.css
+@@ -3,6 +3,9 @@
+  background:var(--ui-canvas);
+  color:var(--ui-text);
+  --reader-control-bg:var(--ui-base);
++ --reader-page-top:calc(var(--reader-center-shell-top) + var(--reader-center-page-top-inset));
++ --reader-page-bottom:calc(var(--reader-center-shell-bottom) + var(--reader-center-page-bottom-inset));
++ --reader-page-side:calc(var(--reader-center-shell-margin) + var(--reader-center-page-inline-inset));
+ }
+ .surface :global(.previous-chapter-single-container),.surface :global(.reader-center-next-page-control){display:none;}
+ 
+@@ -50,6 +53,9 @@
+  --reader-dock-gutter:calc(max(var(--reader-left-column), var(--reader-right-column)) + 14px);
+  --reader-stage-left:var(--reader-dock-gutter);
+  --reader-stage-right:var(--reader-dock-gutter);
++ --reader-page-top:74px;
++ --reader-page-bottom:68px;
++ --reader-page-side:var(--reader-stage-right);
+  --reader-rule:color-mix(in srgb, var(--ui-text) 11%, var(--ui-canvas));
+  background:var(--reader-center-page-background, var(--ui-canvas));
+ }
+@@ -57,8 +63,8 @@
+ .surface[data-reader-split][data-reader-split] :global(#page-area.html-viewer-page) {
+  left:var(--reader-stage-left) !important;
+  right:var(--reader-stage-right) !important;
+- top:74px !important;
+- bottom:68px !important;
++ top:var(--reader-page-top) !important;
++ bottom:var(--reader-page-bottom) !important;
+  width:auto !important;
+  border-radius:0 !important;
+ }
+@@ -68,7 +74,10 @@
+  --reader-book-width:min(var(--reader-book-max), calc(100% - var(--reader-book-left) - var(--reader-book-right)));
+ }
+ .surface[data-reader-document-flow] { --reader-book-max:704px; }
+-.surface[data-reader-document-spread] { --reader-book-max:1180px; }
++.surface[data-reader-document-spread] {
++ --reader-book-max:1180px;
++ --reader-page-side:max(var(--reader-book-right), (100% - var(--reader-book-max)) / 2);
++}
+ .surface:is([data-reader-document-flow], [data-reader-document-spread]) :global(#page-area.html-viewer-page),
+ .surface[data-reader-split]:is([data-reader-document-flow], [data-reader-document-spread]) :global(#page-area.html-viewer-page) {
+  left:var(--reader-book-left) !important;
+@@ -76,7 +85,7 @@
+  width:var(--reader-book-width) !important;
+  margin-inline:auto !important;
+ }
+-/* A paged book already exposes its position in the footer. */
++/* The paged position indicator follows page progress, independent of iframe overflow. */
+ .surface[data-reader-document-paged] :global(#page-area.html-viewer-page) {
+  scrollbar-width:none;
+ }
+@@ -85,20 +94,26 @@
+ }
+ .surface :global(#page-area[data-reader-restoring] iframe) { visibility:hidden; }
+ 
+-.surface[data-reader-document-flow] :global(.scrolling-html-viewer-page) {
+- --reader-scroll-thumb:color-mix(in srgb, var(--ui-secondary) 28%, transparent);
++.surface[data-reader-document-flow] :global(#page-area.scrolling-html-viewer-page) {
++ --reader-scroll-thumb:color-mix(in srgb, var(--ui-secondary) 15%, transparent);
+  scrollbar-color:var(--reader-scroll-thumb) transparent;
+ }
+-.surface[data-reader-document-flow] :global(.scrolling-html-viewer-page:hover),
+-.surface[data-reader-document-flow] :global(.scrolling-html-viewer-page:focus-within) {
+- --reader-scroll-thumb:color-mix(in srgb, var(--ui-secondary) 44%, transparent);
++.surface[data-reader-document-flow] :global(#page-area.scrolling-html-viewer-page:is([data-reader-scrolling], :focus-within)) {
++ --reader-scroll-thumb:color-mix(in srgb, var(--ui-secondary) 48%, transparent);
+ }
+-.surface[data-reader-document-flow] :global(.scrolling-html-viewer-page::-webkit-scrollbar-thumb),
+-.surface[data-reader-document-flow] :global(.scrolling-html-viewer-page:hover::-webkit-scrollbar-thumb) {
+- background:var(--reader-scroll-thumb);
++.surface[data-reader-document-flow] :global(#page-area.scrolling-html-viewer-page::-webkit-scrollbar-thumb) {
++ background-color:var(--reader-scroll-thumb);
++}
++.surface[data-reader-document-flow] :global(#page-area.scrolling-html-viewer-page::-webkit-scrollbar-thumb:hover) {
++ background-color:color-mix(in srgb, var(--ui-secondary) 62%, transparent);
++}
++@media (prefers-reduced-motion: no-preference) {
++ .surface[data-reader-document-flow] :global(#page-area.scrolling-html-viewer-page) {
++  transition:scrollbar-color 180ms ease-out;
++ }
+ }
+ @media (forced-colors:active) {
+- .surface[data-reader-document-flow] :global(.scrolling-html-viewer-page) { scrollbar-color:auto; }
++ .surface[data-reader-document-flow] :global(#page-area.scrolling-html-viewer-page) { scrollbar-color:auto; }
+ }
+ .leftDock, .rightDock {
+  inset-block-start:54px;
+diff --git a/src/reader-ui/reader/ReaderChrome.module.css b/src/reader-ui/reader/ReaderChrome.module.css
+--- a/src/reader-ui/reader/ReaderChrome.module.css
++++ b/src/reader-ui/reader/ReaderChrome.module.css
+@@ -203,3 +203,30 @@
+   transition:background-color 120ms ease-out, color 120ms ease-out;
+  }
+ }
++
++.pagePosition {
++ position:absolute;
++ z-index:6;
++ inset-block:calc(var(--reader-page-top) + 8px) calc(var(--reader-page-bottom) + 8px);
++ inset-inline-end:max(0px, calc(var(--reader-page-side) - 15px));
++ inline-size:14px;
++ --reader-position-thumb:clamp(20px, 8%, 40px);
++}
++.pagePosition > span {
++ position:absolute;
++ inset-block-start:calc((100% - var(--reader-position-thumb)) * var(--reader-page-position));
++ inset-inline-start:4px;
++ inline-size:4px;
++ block-size:var(--reader-position-thumb);
++ border-radius:999px;
++ background:var(--ui-secondary);
++ opacity:.15;
++}
++.pagePosition[data-active="true"] > span,
++.pagePosition:hover > span { opacity:.48; }
++@media (prefers-reduced-motion: no-preference) {
++ .pagePosition > span { transition:opacity 180ms ease-out; }
++}
++@media (forced-colors:active) {
++ .pagePosition > span { background:CanvasText; opacity:1; }
++}
+diff --git a/src/reader-ui/reader/ReadingFooter.tsx b/src/reader-ui/reader/ReadingFooter.tsx
+--- a/src/reader-ui/reader/ReadingFooter.tsx
++++ b/src/reader-ui/reader/ReadingFooter.tsx
+@@ -74,7 +74,15 @@
+   catch(reason){if(owned.current&&token===generation.current)setError(reason instanceof Error?reason.message:'定位失败，请重试');}
+   finally{if(owned.current&&token===generation.current){inFlight.current=false;session.current=null;setBusy(false);setDraft(null);wake();}}
+  };
+- return <div ref={root} className={css.readingFooter} hidden={p.blocked} data-active={active||info||draft!==null||busy} onPointerEnter={()=>{hovering.current=true;wake();}} onPointerLeave={()=>{hovering.current=false;wake();}} onFocusCapture={wake} onKeyDown={event=>{if(event.key==='Escape')setInfo(false);}}>
++ const pagedEpub=p.currentBook.format==='EPUB' && p.readerMode!=='scroll';
++ const position=ready && max>1 ? (value-1)/(max-1) : value/100;
++ return <>{pagedEpub && rendition && !p.blocked && <div
++  className={css.pagePosition}
++  aria-hidden="true"
++  data-active={active||draft!==null||busy}
++  style={{'--reader-page-position':Math.max(0,Math.min(1,position))} as React.CSSProperties}
++ ><span/></div>}
++ <div ref={root} className={css.readingFooter} hidden={p.blocked} data-active={active||info||draft!==null||busy} onPointerEnter={()=>{hovering.current=true;wake();}} onPointerLeave={()=>{hovering.current=false;wake();}} onFocusCapture={wake} onKeyDown={event=>{if(event.key==='Escape')setInfo(false);}}>
+   <div className={css.footerScrubber} onPointerCancel={()=>{session.current=null;setDraft(null);}}>
+    {draft!==null&&<div className={css.scrubPreview} role="status">{preview&&<strong>{preview}</strong>}<span>{ready?`第 ${draft} / ${max} 页`:`${Math.round(draft)}% · 页码计算中`}</span></div>}
+    <Slider.Root aria-label="阅读位置" ariaValueText={value=>ready?`第 ${Math.round(value)} / ${max} 页`:`${Math.round(value)}%`} value={[value]} min={ready?1:0} max={max} step={1} readOnly={!rendition||busy} onValueChange={values=>{session.current??={ready:availableReady,max:availableMax,map:rendition?.bookPageMap};setDraft(Array.isArray(values)?values[0]:values);wake();}} onValueCommit={values=>{void jump(Array.isArray(values)?values[0]:values);}}>
+@@ -91,5 +99,5 @@
+    <Button variant="ghost" size="sm" onClick={event=>{setInfo(false);p.onProgress(event.currentTarget as HTMLButtonElement);}}>跳转页码或章节</Button>
+   </section>}
+   {error&&<p className={css.footerError} role="alert">{error}</p>}
+- </div>;
++ </div></>;
+ }
+diff --git a/src/reader-ui/reader/ReadingFooter.test.tsx b/src/reader-ui/reader/ReadingFooter.test.tsx
+--- a/src/reader-ui/reader/ReadingFooter.test.tsx
++++ b/src/reader-ui/reader/ReadingFooter.test.tsx
+@@ -79,3 +79,17 @@
+   await act(async()=>root.unmount());expect(jest.getTimerCount()).toBe(0);
+  }finally{outer.remove();jest.useRealTimers();}
+ });
++
++it('tracks the current page with the edge indicator in paged EPUB only',async()=>{
++ const host=document.createElement('div'),root=createRoot(host),f=fixture();
++ try {
++  await act(async()=>root.render(<ReadingFooter {...f.props}/>));
++  const indicator=host.querySelector<HTMLElement>('[aria-hidden="true"]')!;
++  expect(Number(indicator.style.getPropertyValue('--reader-page-position'))).toBeCloseTo(1/9);
++  f.rendition.getBookProgress=async()=>({isReady:true,currentPage:8,totalPage:10});
++  await act(async()=>f.rendition.callbacks.base['page-changed'][0]());
++  expect(Number(indicator.style.getPropertyValue('--reader-page-position'))).toBeCloseTo(7/9);
++  await act(async()=>root.render(<ReadingFooter {...f.props} readerMode="scroll"/>));
++  expect(host.contains(indicator)).toBe(false);
++ } finally {await act(async()=>root.unmount());}
++});

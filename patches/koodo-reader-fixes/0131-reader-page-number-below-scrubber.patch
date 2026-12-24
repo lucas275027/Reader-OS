@@ -1,0 +1,37 @@
+diff --git a/src/reader-ui/reader/ReaderChrome.module.css b/src/reader-ui/reader/ReaderChrome.module.css
+index 6e12af5..e1498d9 100644
+--- a/src/reader-ui/reader/ReaderChrome.module.css
++++ b/src/reader-ui/reader/ReaderChrome.module.css
+@@ -41,7 +41,7 @@
+ .readingFooter[data-active=true] .footerScrubber,.readingFooter:focus-within .footerScrubber,.readingFooter:hover .footerScrubber{opacity:1;}
+ .footerMeta{display:flex;align-items:center;justify-content:center;min-height:26px;font-size:11px;}
+ .footerMeta>button{font-size:11px;min-height:24px;height:24px;padding:0 8px;color:var(--ui-secondary);}
+-.chapterRemaining{position:absolute;right:0;bottom:7px;display:flex;align-items:center;height:44px;max-width:90px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;}
++.chapterRemaining{position:absolute;right:0;bottom:33px;display:flex;align-items:center;height:44px;max-width:90px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;}
+ .footerScrubber{opacity:0;transition:opacity 180ms ease-out;position:relative;width:calc(100% - 200px);max-width:680px;margin:2px auto 0;}
+ .footerScrubber :global(.brick-slider){--brick-slider-track-size:3px;--brick-slider-thumb-size:10px;--brick-slider-range-background:var(--ui-secondary);--brick-slider-thumb-border:var(--ui-secondary);}
+ .scrubPreview{position:absolute;bottom:calc(100% + 12px);left:50%;transform:translateX(-50%);max-width:min(360px,80vw);min-width:140px;padding:10px 14px;border:1px solid var(--ui-border-subtle);border-radius:10px;background:var(--ui-overlay);box-shadow:var(--ui-shadow);display:grid;gap:3px;text-align:center;pointer-events:none;font-size:12px;}
+diff --git a/src/reader-ui/reader/ReadingFooter.tsx b/src/reader-ui/reader/ReadingFooter.tsx
+index fc20853..2181c22 100644
+--- a/src/reader-ui/reader/ReadingFooter.tsx
++++ b/src/reader-ui/reader/ReadingFooter.tsx
+@@ -75,15 +75,15 @@ export function ReadingFooter(p:Props){
+   finally{if(owned.current&&token===generation.current){inFlight.current=false;session.current=null;setBusy(false);setDraft(null);wake();}}
+  };
+  return <div ref={root} className={css.readingFooter} hidden={p.blocked} data-active={active||info||draft!==null||busy} onPointerEnter={()=>{hovering.current=true;wake();}} onPointerLeave={()=>{hovering.current=false;wake();}} onFocusCapture={wake} onKeyDown={event=>{if(event.key==='Escape')setInfo(false);}}>
+-  <div className={css.footerMeta}>
+-   <Button variant="ghost" size="sm" aria-label="阅读信息" aria-expanded={info} onClick={()=>{setInfo(!info);wake();}}>{ready?`${pageLabel(snapshot.currentPage)} / ${snapshot.totalPage} 页`:`${Math.round(snapshot.percentage)}% · 页码计算中`}</Button>
+-   <span className={css.chapterRemaining}>{snapshot.left!==null?`本章还剩 ${snapshot.left} 页`:''}</span>
+-  </div>
+   <div className={css.footerScrubber} onPointerCancel={()=>{session.current=null;setDraft(null);}}>
+    {draft!==null&&<div className={css.scrubPreview} role="status">{preview&&<strong>{preview}</strong>}<span>{ready?`第 ${draft} / ${max} 页`:`${Math.round(draft)}% · 页码计算中`}</span></div>}
+    <Slider.Root aria-label="阅读位置" ariaValueText={value=>ready?`第 ${Math.round(value)} / ${max} 页`:`${Math.round(value)}%`} value={[value]} min={ready?1:0} max={max} step={1} readOnly={!rendition||busy} onValueChange={values=>{session.current??={ready:availableReady,max:availableMax,map:rendition?.bookPageMap};setDraft(Array.isArray(values)?values[0]:values);wake();}} onValueCommit={values=>{void jump(Array.isArray(values)?values[0]:values);}}>
+     <Slider.Track><Slider.Range/><Slider.Thumb index={0}/></Slider.Track></Slider.Root>
+   </div>
++  <div className={css.footerMeta}>
++   <Button variant="ghost" size="sm" aria-label="阅读信息" aria-expanded={info} onClick={()=>{setInfo(!info);wake();}}>{ready?`${pageLabel(snapshot.currentPage)} / ${snapshot.totalPage} 页`:`${Math.round(snapshot.percentage)}% · 页码计算中`}</Button>
++   <span className={css.chapterRemaining}>{snapshot.left!==null?`本章还剩 ${snapshot.left} 页`:''}</span>
++  </div>
+   {info&&<section className={css.footerInfo} aria-label="阅读统计"><div className={css.infoHeader}><strong>阅读信息</strong><Button variant="ghost" size="sm" onClick={()=>setInfo(false)}>关闭</Button></div>
+    <p>{ready?`第 ${pageLabel(snapshot.currentPage)} / ${snapshot.totalPage} 页`:'页码计算中'}{snapshot.left!==null?` · 本章还剩 ${snapshot.left} 页`:''}</p>
+    {words.error?<p>{words.error}</p>:<dl><div><dt>全书字数</dt><dd>{words.total||'统计中…'}</dd></div><div><dt>剩余字数</dt><dd>{words.remaining||'统计中…'}</dd></div><div><dt>本章剩余</dt><dd>{words.chapter||'统计中…'}</dd></div></dl>}

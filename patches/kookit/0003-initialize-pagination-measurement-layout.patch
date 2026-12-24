@@ -1,0 +1,86 @@
+From 8cc3bf95315e2488d060efcbb6d7b2095e1007d0 Mon Sep 17 00:00:00 2001
+From: lucas275027 <lucas.yelei@icloud.com>
+Date: Sat, 24 Oct 2026 11:26:12 +0800
+Subject: [PATCH] Measure live double-page geometry and record completed page
+ jumps
+
+---
+ src/renders/GeneralRender.ts | 20 +++++++++++++++-----
+ 1 file changed, 15 insertions(+), 5 deletions(-)
+
+diff --git a/src/renders/GeneralRender.ts b/src/renders/GeneralRender.ts
+index 4bd9219..e479000 100644
+--- a/src/renders/GeneralRender.ts
++++ b/src/renders/GeneralRender.ts
+@@ -5,6 +5,7 @@ import {
+   convertStyleNum,
+   getSelectedElement,
+   handleOneChapterDoc,
++  handleLayout,
+   progressInfo,
+ } from "../utils/layoutUtil";
+ import {
+@@ -486,7 +487,7 @@ class GeneralRender extends EventEmitter {
+       );
+     }
+   }
+-  async goToChapter(chapterDocIndex, chapterHref, chapterTitle) {
++  async goToChapter(chapterDocIndex, chapterHref, chapterTitle, recordPosition = true) {
+     let doc = this.getDocument();
+     let iframe = this.getIframe();
+     if (!doc || !iframe) return;
+@@ -522,7 +523,7 @@ class GeneralRender extends EventEmitter {
+         doc
+       );
+     }
+-    await this.record();
++    if (recordPosition) await this.record();
+     this.trigger("rendered");
+     this.addPageAnimation();
+   }
+@@ -1172,7 +1173,14 @@ class GeneralRender extends EventEmitter {
+     const anchors =
+       this.bookPageMap.chapterPageAnchors[location.chapterIndex] || [];
+     const hasAnchor = Number.isFinite(anchors[location.chapterPage - 1]);
+-    await this.goToChapterDocIndex(location.chapterIndex);
++    const chapter = this.chapterDocList[location.chapterIndex];
++    // Record the final page only: an intermediate chapter record locks out the page record.
++    await this.goToChapter(location.chapterIndex, chapter.href, chapter.label, false);
++    if (this.readerMode === "double") {
++      // Canonical pagination is measured in this exact layout; use its page stride.
++      await this.goToPage(location.chapterPage);
++      return;
++    }
+     if (hasAnchor) {
+       const node = this.getLiveBookBlocks()[location.blockIndex];
+       if (node) {
+@@ -1230,7 +1238,7 @@ class GeneralRender extends EventEmitter {
+       ? (this.readerMode as PaginationLayout["readerMode"])
+       : "single";
+     return {
+-      width: this.logicalPaginationWidth || this.element.clientWidth,
++      width: this.readerMode === "double" ? this.element.clientWidth : this.logicalPaginationWidth || this.element.clientWidth,
+       height: this.element.clientHeight,
+       readerMode,
+       textOrientation: this.textOrientation || "horizontal",
+@@ -1252,7 +1260,7 @@ class GeneralRender extends EventEmitter {
+       return { chapterPages: [], chapterPageAnchors: [] };
+     }
+     const canonicalWidth =
+-      this.logicalPaginationWidth || this.element.clientWidth;
++      this.readerMode === "double" ? this.element.clientWidth : this.logicalPaginationWidth || this.element.clientWidth;
+     const measurement = createPaginationMeasurementHost(
+       this.element.ownerDocument || document,
+       canonicalWidth,
+@@ -1267,6 +1275,8 @@ class GeneralRender extends EventEmitter {
+         return { chapterPages: [], chapterPageAnchors: [] };
+       }
+       measureDoc.head.innerHTML = currentDoc.head.innerHTML;
++      // Measurement needs the same column geometry as a live double-page document.
++      handleLayout(host, "double", measureDoc);
+       const chapterPages = await paginateChapterPages(
+         this.chapterDocList.length,
+         async (chapterIndex) => {
+-- 
+2.50.1 (Apple Git-155)
+

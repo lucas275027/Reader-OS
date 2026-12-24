@@ -1,0 +1,94 @@
+From 69183090885303fe6f3295836b5b2973e45f15fd Mon Sep 17 00:00:00 2001
+From: lucas275027 <lucas.yelei@icloud.com>
+Date: Thu, 15 Oct 2026 21:08:54 +0800
+Subject: [PATCH] fix: isolate selection menu positioning and preserve fresh
+ page selections
+
+---
+ public/assets/styles/default.css                |  2 +-
+ .../popups/popupMenu/component.test.tsx         | 17 +++++++++++++++++
+ src/components/popups/popupMenu/component.tsx   |  6 ++++--
+ 3 files changed, 22 insertions(+), 3 deletions(-)
+
+diff --git a/public/assets/styles/default.css b/public/assets/styles/default.css
+index 9dfa783..a74f0a6 100644
+--- a/public/assets/styles/default.css
++++ b/public/assets/styles/default.css
+@@ -95,7 +95,7 @@ a {
+ .voice-add-confirm,
+ .new-version-open,
+ .update-dialog-container-button,
+-.import-from-local,
++.manager:not(.is-bookshelf-v42) .import-from-local,
+ .active-tag,
+ .single-control-switch,
+ .side-menu-selector-container,
+diff --git a/src/components/popups/popupMenu/component.test.tsx b/src/components/popups/popupMenu/component.test.tsx
+index b3ec67c..0db073a 100644
+--- a/src/components/popups/popupMenu/component.test.tsx
++++ b/src/components/popups/popupMenu/component.test.tsx
+@@ -116,6 +116,23 @@ describe("Reader Center selection toolbar", () => {
+     menu.UNSAFE_componentWillReceiveProps({...menu.props, chapterDocIndex: 1});
+     expect(menu.props.handleOpenMenu).toHaveBeenLastCalledWith(false);
+   });
++  it("positions only its own menu without revealing the reference preview", () => {
++    const menu = createMenu();
++    const reference = document.createElement("div"); reference.className = "popup-menu-container popup-ref-container"; reference.style.display = "none";
++    const selection = document.createElement("div"); selection.className = "popup-menu-container";
++    document.body.append(reference, selection);
++    try {
++      menu.menuElement = {current: selection};
++      menu.showMenu();
++      expect(reference.style.display).toBe("none");
++      expect(selection.style.position).toBe("fixed");
++    } finally { reference.remove(); selection.remove(); }
++  });
++  it("opens a fresh highlight selection on another page", () => {
++    const menu = createMenu();
++    menu.UNSAFE_componentWillReceiveProps({...menu.props, chapterDocIndex: 1, noteKey: "new-highlight", rect: {...menu.props.rect, left: 200}});
++    expect(menu.props.handleOpenMenu).toHaveBeenLastCalledWith(true);
++  });
+   it("binds scroll dismissal to an iframe loaded after the menu mounts", () => {
+     const menu = createMenu();
+     menu.componentDidMount();
+diff --git a/src/components/popups/popupMenu/component.tsx b/src/components/popups/popupMenu/component.tsx
+index 0037651..774b531 100644
+--- a/src/components/popups/popupMenu/component.tsx
++++ b/src/components/popups/popupMenu/component.tsx
+@@ -26,6 +26,7 @@ const MENU_HEIGHT_SELECTION = 82;
+ const MENU_HEIGHT_HIGHLIGHT = 154;
+ 
+ class PopupMenu extends React.Component<PopupMenuProps, PopupMenuStates> {
++  private menuElement = React.createRef<HTMLDivElement>();
+   highlighter: any;
+   highlightUtil: any;
+   timer!: NodeJS.Timeout;
+@@ -52,7 +53,7 @@ class PopupMenu extends React.Component<PopupMenuProps, PopupMenuStates> {
+     };
+   }
+   UNSAFE_componentWillReceiveProps(nextProps: PopupMenuProps) {
+-    if (nextProps.chapterDocIndex !== this.props.chapterDocIndex || nextProps.readerMode !== this.props.readerMode) {
++    if (nextProps.readerMode !== this.props.readerMode || (nextProps.chapterDocIndex !== this.props.chapterDocIndex && (!nextProps.rect || nextProps.rect === this.props.rect))) {
+       this.props.handleOpenMenu(false);
+       return;
+     }
+@@ -144,7 +145,7 @@ class PopupMenu extends React.Component<PopupMenuProps, PopupMenuStates> {
+     this.setState({ isRightEdge: false }, () => {
+       let { posX, posY } = this.getHtmlPosition(rect);
+       this.props.handleOpenMenu(true);
+-      let popupMenu = document.querySelector(".popup-menu-container");
++      const popupMenu = this.menuElement.current;
+       popupMenu?.setAttribute("style", `position:fixed;left:${posX}px;top:${posY}px`);
+     });
+   };
+@@ -363,6 +364,7 @@ class PopupMenu extends React.Component<PopupMenuProps, PopupMenuStates> {
+     return (
+       <ReaderOverlayPortal>
+         <div
++          ref={this.menuElement}
+           className={`popup-menu-container${
+             this.props.noteKey || this.state.isHighlightPickerOpen
+               ? " has-highlight-options"
+-- 
+2.50.1 (Apple Git-155)
+

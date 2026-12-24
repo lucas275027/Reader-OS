@@ -1,0 +1,73 @@
+From 379904dd4de58ba4ef9c94c6ea2c5665ba927945 Mon Sep 17 00:00:00 2001
+From: lucas275027 <lucas.yelei@icloud.com>
+Date: Wed, 21 Oct 2026 08:06:42 +0800
+Subject: [PATCH] Preserve manually scrolled contents during mouse focus before
+ click
+
+---
+ src/reader-ui/reader/ContentsPanel.test.tsx | 18 +++++++++++++++++-
+ src/reader-ui/reader/ContentsPanel.tsx      | 10 +++++++++-
+ 2 files changed, 26 insertions(+), 2 deletions(-)
+
+diff --git a/src/reader-ui/reader/ContentsPanel.test.tsx b/src/reader-ui/reader/ContentsPanel.test.tsx
+index 8209576..2583e3e 100644
+--- a/src/reader-ui/reader/ContentsPanel.test.tsx
++++ b/src/reader-ui/reader/ContentsPanel.test.tsx
+@@ -7,7 +7,7 @@ const mockReveal=jest.fn();
+ jest.mock('@flowstack-ui/brick',()=>{
+  const React=require('react'),Selection=React.createContext(()=>{});
+  return {Tree:{
+-  Root:({children,onValueChange}:any)=><Selection.Provider value={onValueChange}><div role="tree">{children}</div></Selection.Provider>,
++  Root:React.forwardRef(({children,onValueChange,onFocus,onPointerDownCapture,value}:any,ref:any)=><Selection.Provider value={onValueChange}><div role="tree" tabIndex={0} ref={ref} onPointerDownCapture={onPointerDownCapture} onFocus={event=>{onFocus?.(event);if(!event.defaultPrevented)mockReveal(value);}}>{children}</div></Selection.Provider>),
+   Item:({children,value,onPointerMove,'aria-current':current}:any)=>{
+    const select=React.useContext(Selection);
+    return <div role="treeitem" aria-current={current} onPointerMove={event=>{onPointerMove?.(event);if(!event.defaultPrevented)mockReveal(value);}} onClick={()=>select(value)}>{children}</div>;
+@@ -66,3 +66,19 @@ it('does not pull back if the user scrolls before the current chapter becomes av
+   expect(host.querySelector('[aria-current="location"]')?.textContent).toBe('Late');
+  } finally {act(()=>root.unmount());HTMLElement.prototype.scrollIntoView=original;}
+ });
++
++it('focuses a mouse-clicked tree without revealing the old chapter before the click, while retaining keyboard focus reveal',async()=>{
++ (globalThis as any).IS_REACT_ACT_ENVIRONMENT=true;
++ const original=HTMLElement.prototype.scrollIntoView;HTMLElement.prototype.scrollIntoView=jest.fn();mockReveal.mockClear();
++ const host=document.body.appendChild(document.createElement('div')),root=createRoot(host),jump=jest.fn(async()=>{});
++ const nodes=['2.1','10.1'].map((id,index)=>({id,label:id,href:`${id}.xhtml`,index,ancestors:[],children:[]}));
++ try{
++  await act(async()=>root.render(<ContentsPanel nodes={nodes} current="2.1" expanded={[]} onExpandedChange={()=>{}} onJump={jump}/>));
++  const tree=host.querySelector('[role=tree]') as HTMLElement,row=host.querySelectorAll('[role=treeitem]')[1];
++  const focus=jest.spyOn(tree,'focus');
++  act(()=>Simulate.pointerDown(row,{pointerType:'mouse',button:0} as any));
++  expect(document.activeElement).toBe(tree);expect(focus).toHaveBeenCalledWith({preventScroll:true});expect(mockReveal).not.toHaveBeenCalled();
++  await act(async()=>Simulate.click(row));expect(jump).toHaveBeenCalledTimes(1);expect(jump).toHaveBeenCalledWith(nodes[1]);
++  act(()=>{tree.blur();tree.focus();});expect(mockReveal).toHaveBeenCalledWith('2.1');
++ }finally{act(()=>root.unmount());host.remove();HTMLElement.prototype.scrollIntoView=original;}
++});
+diff --git a/src/reader-ui/reader/ContentsPanel.tsx b/src/reader-ui/reader/ContentsPanel.tsx
+index deb07c1..97df0a1 100644
+--- a/src/reader-ui/reader/ContentsPanel.tsx
++++ b/src/reader-ui/reader/ContentsPanel.tsx
+@@ -11,6 +11,14 @@ export function ContentsPanel({nodes,current,expanded,onExpandedChange,onJump}:{
+  const flat=React.useMemo(()=>flattenContents(nodes),[nodes]);
+  const contentsRef=React.useRef<HTMLElement|null>(null),revealed=React.useRef(false);
+  const keepManualPosition=()=>{revealed.current=true;};
++ const treeRef=React.useRef<HTMLDivElement|null>(null),pointerFocus=React.useRef(false);
++ // Native mouse focus and Tree's initial-active reveal both happen before click.
++ // Keep focus on the composite, but do not move the scrolled list under the pointer.
++ const focusFromPointer=(event:React.PointerEvent<HTMLElement>)=>{
++  if(event.pointerType!=='mouse'||event.button!==0)return;
++  event.preventDefault();pointerFocus.current=true;
++  try{treeRef.current?.focus({preventScroll:true});}finally{pointerFocus.current=false;}
++ };
+  React.useLayoutEffect(()=>{
+   if(revealed.current||!current)return;
+   const row=contentsRef.current?.querySelector<HTMLElement>('[aria-current="location"] > [data-slot="tree-item-content"]');
+@@ -27,5 +35,5 @@ export function ContentsPanel({nodes,current,expanded,onExpandedChange,onJump}:{
+  };
+  // Pointer hover must not invoke Tree scroll-reveal; clicks and keyboard retain its focus/navigation behavior.
+  const renderNode=(node:ContentsNode):React.ReactNode=><Tree.Item key={node.id} value={node.id} label={node.label} onPointerMove={event=>event.preventDefault()} expandable={!keyword&&!!node.children.length} aria-current={current===node.id?'location':undefined}><Tree.ItemContent><Tree.Indicator/><Tree.ItemText title={node.label}>{node.label}</Tree.ItemText></Tree.ItemContent>{!keyword&&!!node.children.length&&<Tree.Group>{node.children.map(renderNode)}</Tree.Group>}</Tree.Item>;
+- return <section ref={contentsRef} className={css.contents} aria-label="章节浏览" onWheelCapture={keepManualPosition} onTouchMoveCapture={keepManualPosition} onPointerDownCapture={keepManualPosition}><NavigationSearchField><Input size="md" type="search" aria-label="搜索章节标题" placeholder="搜索章节标题" value={query} onChange={e=>setQuery(e.target.value)}/></NavigationSearchField><div className={css.actions}><span>{keyword?`找到 ${results.length} 个章节`:`共 ${flat.length} 个章节`}</span>{!keyword&&<div className={css.expandActions}><Button size="xs" variant="ghost" tone="neutral" onClick={()=>onExpandedChange(flat.filter(n=>n.children.length).map(n=>n.id))}>展开全部</Button><Button size="xs" variant="ghost" tone="neutral" onClick={()=>onExpandedChange([])}>收起全部</Button></div>}</div>{busy&&<Message>正在定位章节…</Message>}{error&&<Message error>{error}</Message>}{!results.length?<Message>{keyword?'没有匹配的章节':'本书暂无目录'}</Message>:<Tree.Root aria-label={keyword?'章节搜索结果':'章节目录'} value={current || null} onValueChange={value=>{void jump(value);}} expandedValue={keyword?[]:expanded} onExpandedValueChange={onExpandedChange} variant="plain" size="md">{results.map(renderNode)}</Tree.Root>}</section>;
++ return <section ref={contentsRef} className={css.contents} aria-label="章节浏览" onWheelCapture={keepManualPosition} onTouchMoveCapture={keepManualPosition} onPointerDownCapture={keepManualPosition}><NavigationSearchField><Input size="md" type="search" aria-label="搜索章节标题" placeholder="搜索章节标题" value={query} onChange={e=>setQuery(e.target.value)}/></NavigationSearchField><div className={css.actions}><span>{keyword?`找到 ${results.length} 个章节`:`共 ${flat.length} 个章节`}</span>{!keyword&&<div className={css.expandActions}><Button size="xs" variant="ghost" tone="neutral" onClick={()=>onExpandedChange(flat.filter(n=>n.children.length).map(n=>n.id))}>展开全部</Button><Button size="xs" variant="ghost" tone="neutral" onClick={()=>onExpandedChange([])}>收起全部</Button></div>}</div>{busy&&<Message>正在定位章节…</Message>}{error&&<Message error>{error}</Message>}{!results.length?<Message>{keyword?'没有匹配的章节':'本书暂无目录'}</Message>:<Tree.Root ref={treeRef} onPointerDownCapture={focusFromPointer} onFocus={event=>{if(pointerFocus.current)event.preventDefault();}} aria-label={keyword?'章节搜索结果':'章节目录'} value={current || null} onValueChange={value=>{void jump(value);}} expandedValue={keyword?[]:expanded} onExpandedValueChange={onExpandedChange} variant="plain" size="md">{results.map(renderNode)}</Tree.Root>}</section>;
+ }
+-- 
+2.50.1 (Apple Git-155)
+

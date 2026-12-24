@@ -1,0 +1,97 @@
+From 5f4342d7d5a49bf750e0af3d437d256b64a43404 Mon Sep 17 00:00:00 2001
+From: Reader OS <reader-os@local.invalid>
+Date: Wed, 14 Oct 2026 21:30:53 +0800
+Subject: [PATCH] test: resolve semantic CSS owners in Reader Jest fixtures
+
+---
+ .../panels/operationPanel/component.test.tsx       |  3 ++-
+ src/pages/reader/readerPanelLayout.test.ts         | 12 ++++++++----
+ src/testUtils/readCssWithImports.ts                | 14 ++++++++++++++
+ 3 files changed, 24 insertions(+), 5 deletions(-)
+ create mode 100644 src/testUtils/readCssWithImports.ts
+
+diff --git a/src/containers/panels/operationPanel/component.test.tsx b/src/containers/panels/operationPanel/component.test.tsx
+index 54a046f..639143b 100644
+--- a/src/containers/panels/operationPanel/component.test.tsx
++++ b/src/containers/panels/operationPanel/component.test.tsx
+@@ -4,6 +4,7 @@ import { MemoryRouter } from "react-router-dom";
+ import localforage from "localforage";
+ import fs from "fs";
+ import path from "path";
++import { readCssWithImports } from "../../../testUtils/readCssWithImports";
+ import OperationPanel from "./component";
+ import DatabaseService from "../../../utils/storage/databaseService";
+ import { ConfigService } from "../../../assets/lib/kookit-extra-browser.min";
+@@ -48,7 +49,7 @@ describe("Direct reader actions", () => {
+     };
+     container = document.createElement("div"); document.body.append(container); root = createRoot(container);
+     readerStyle = document.createElement("style");
+-    readerStyle.textContent = fs.readFileSync(path.join(__dirname, "../../../pages/reader/index.css"), "utf8");
++    readerStyle.textContent = readCssWithImports(path.join(__dirname, "../../../pages/reader/index.css"));
+     document.head.append(readerStyle);
+   });
+   afterEach(() => { act(() => root.unmount()); container.remove(); readerStyle.remove(); });
+diff --git a/src/pages/reader/readerPanelLayout.test.ts b/src/pages/reader/readerPanelLayout.test.ts
+index 928136e..04454ad 100644
+--- a/src/pages/reader/readerPanelLayout.test.ts
++++ b/src/pages/reader/readerPanelLayout.test.ts
+@@ -1,11 +1,12 @@
+ import fs from "fs";
+ import path from "path";
++import { readCssWithImports } from "../../testUtils/readCssWithImports";
+ 
+ declare const describe: any;
+ declare const it: any;
+ declare const expect: any;
+ 
+-const readerCss = fs.readFileSync(path.join(__dirname, "index.css"), "utf8");
++const readerCss = readCssWithImports(path.join(__dirname, "index.css"));
+ const readerSource = fs.readFileSync(path.join(__dirname, "component.tsx"), "utf8");
+ const readerReducerSource = fs.readFileSync(
+   path.join(__dirname, "../../store/reducers/reader.tsx"),
+@@ -53,8 +54,10 @@ const settingCss = fs.readFileSync(
+ 
+ const ruleFor = (selector: string) => {
+   const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+-  const match = readerCss.match(new RegExp(`${escaped}\\s*\\{([^}]*)\\}`));
+-  return match?.[1] || "";
++  return Array.from(
++    readerCss.matchAll(new RegExp(`${escaped}\\s*\\{([^}]*)\\}`, "g")),
++    (match) => match[1]
++  ).join("\n");
+ };
+ 
+ const ruleFrom = (css: string, selector: string) => {
+@@ -89,7 +92,8 @@ describe("Reader Center context-panel shell layout", () => {
+     expect(menu).toContain("background: transparent");
+     expect(menuItem).toContain("border-radius: 50%");
+     expect(previous).toContain("--reader-center-shell-margin");
+-    expect(pageControls).toContain("!important");
++    expect(pageControls).toContain("color: var(--reader-center-stage-foreground");
++    expect(pageControls).toContain("background: var(--reader-center-control-background");
+   });
+ 
+   it("renders one shared context panel instead of independent navigation/settings stacks", () => {
+diff --git a/src/testUtils/readCssWithImports.ts b/src/testUtils/readCssWithImports.ts
+new file mode 100644
+index 0000000..d1eddfb
+--- /dev/null
++++ b/src/testUtils/readCssWithImports.ts
+@@ -0,0 +1,14 @@
++import fs from "fs";
++import path from "path";
++
++export function readCssWithImports(entryPath: string, seen = new Set<string>()): string {
++  const absolutePath = path.resolve(entryPath);
++  if (seen.has(absolutePath)) return "";
++  seen.add(absolutePath);
++
++  const css = fs.readFileSync(absolutePath, "utf8");
++  return css.replace(/@import\s+["']([^"']+)["']\s*;?/g, (_match, importPath: string) => {
++    if (!importPath.startsWith(".")) return _match;
++    return readCssWithImports(path.resolve(path.dirname(absolutePath), importPath), seen);
++  });
++}
+-- 
+2.50.1 (Apple Git-155)
+

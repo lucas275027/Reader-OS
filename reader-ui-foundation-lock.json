@@ -1,0 +1,58 @@
+{
+  "schema": "reader-os.ui-foundation-lock.v1",
+  "flowstack": {
+    "brick": {
+      "package": "@flowstack-ui/brick",
+      "version": "0.2.2",
+      "tag": "v0.2.2",
+      "tagCommit": "6e5a02acbc0ab1277853dd02550b9036fee88320",
+      "directAtomImportsAllowed": false,
+      "cssEntryPolicy": "exactly-once",
+      "reactPeer": ">=18",
+      "atomDependency": {
+        "package": "@flowstack-ui/atom",
+        "version": "0.26.1",
+        "ownership": "brick-transitive"
+      },
+      "themeAdoption": "deferred"
+    },
+    "theme": {
+      "status": "qualified-build-time-deferred",
+      "package": "@flowstack-ui/theme",
+      "version": "0.1.1",
+      "tag": "v0.1.1",
+      "tagCommit": "cbb44a500d040bf9f4cad4254566cd7ebcefc617",
+      "agentKnowledge": "@flowstack-ui/theme/agents/theme-system.md",
+      "themeSchema": "flowstack.theme.v1",
+      "brickContractSchema": "flowstack.brick-theme-contract.v1",
+      "minimumBrickContractVersion": 2,
+      "qualifiedBrickContractVersion": 4,
+      "qualifiedBrickVersion": "0.2.2",
+      "runtimePolicy": "build-time-only",
+      "adoption": "deferred-separate-theme-migration"
+    }
+  },
+  "requiredVisualStates": [
+    "library-v3-import-open",
+    "library-v3-shelf-open",
+    "knowledge-center-v3-mixed-cards",
+    "knowledge-center-v3-long-excerpts"
+  ],
+  "requiredDesktopViewports": [
+    "1600x900",
+    "1180x900"
+  ],
+  "frozenScopes": [
+    "reader-renderer",
+    "pagination",
+    "spread-geometry",
+    "reader-typography",
+    "user-data-models"
+  ],
+  "readerContextPresentation": {
+    "sheetMaxWidth": 759,
+    "drawerMinWidth": 760,
+    "drawerMaxWidth": 1279,
+    "floatingMinWidth": 1280
+  }
+}

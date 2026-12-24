@@ -1,0 +1,86 @@
+From 55e63fede4f7d6ceddd3b58f12866ccfcea456fc Mon Sep 17 00:00:00 2001
+From: lucas275027 <lucas.yelei@icloud.com>
+Date: Thu, 15 Oct 2026 22:16:40 +0800
+Subject: [PATCH] fix: mount book action menus inside the independent theme
+ boundary
+
+---
+ .../dialogs/readerBookActionMenu/component.tsx     | 14 +++++++++-----
+ 1 file changed, 9 insertions(+), 5 deletions(-)
+
+diff --git a/src/components/dialogs/readerBookActionMenu/component.tsx b/src/components/dialogs/readerBookActionMenu/component.tsx
+index 58a632b..24ca96c 100644
+--- a/src/components/dialogs/readerBookActionMenu/component.tsx
++++ b/src/components/dialogs/readerBookActionMenu/component.tsx
+@@ -1,3 +1,4 @@
++import { ensureReaderOverlayRoot } from "../../../pages/manager/readerOverlayFoundationV4";
+ import React from "react";
+ import { DropdownMenu } from "@flowstack-ui/brick";
+ import { Trans } from "react-i18next";
+@@ -51,6 +52,7 @@ interface ReaderBookActionMenuOwnProps {
+ 
+ const ReaderBookActionMenu: React.FC<any> = (props) => {
+   const book = props.book;
++  const [portalContainer, setPortalContainer] = React.useState<HTMLElement | null>(null);
+ 
+   const closeMenu = () => {
+     props.handleActionDialog(false);
+@@ -65,6 +67,7 @@ const ReaderBookActionMenu: React.FC<any> = (props) => {
+   const handleOpenChange = (open: boolean) => {
+     props.handleActionDialog(open);
+     if (open) {
++      setPortalContainer(ensureReaderOverlayRoot());
+       props.handleReadingBook(book);
+     }
+   };
+@@ -318,9 +321,10 @@ const ReaderBookActionMenu: React.FC<any> = (props) => {
+   return (
+     <DropdownMenu.Root onOpenChange={handleOpenChange}>
+       <DropdownMenu.Trigger asChild>{props.children}</DropdownMenu.Trigger>
+-      <DropdownMenu.Portal>
++      <DropdownMenu.Portal container={portalContainer}>
+         <DropdownMenu.Content
+           className="reader-book-action-menu-content"
++          data-ros-overlay-surface="true" data-ros-overlay-layer="dropdown"
+           align="end"
+           sideOffset={6}
+         >
+@@ -402,7 +406,7 @@ const ReaderBookActionMenu: React.FC<any> = (props) => {
+                   <span className="icon-dropdown reader-book-action-menu-chevron" />
+                 </DropdownMenu.SubTrigger>
+                 <DropdownMenu.Portal>
+-                  <DropdownMenu.SubContent className="reader-book-action-menu-content reader-book-action-subcontent">
++                  <DropdownMenu.SubContent className="reader-book-action-menu-content reader-book-action-subcontent" data-ros-overlay-surface="true" data-ros-overlay-layer="dropdown">
+                     <DropdownMenu.Item
+                       className="reader-book-action-menu-item" value="mark-finished"
+                       onSelect={handleMarkFinished}
+@@ -436,7 +440,7 @@ const ReaderBookActionMenu: React.FC<any> = (props) => {
+                   <span className="icon-dropdown reader-book-action-menu-chevron" />
+                 </DropdownMenu.SubTrigger>
+                 <DropdownMenu.Portal>
+-                  <DropdownMenu.SubContent className="reader-book-action-menu-content reader-book-action-subcontent">
++                  <DropdownMenu.SubContent className="reader-book-action-menu-content reader-book-action-subcontent" data-ros-overlay-surface="true" data-ros-overlay-layer="dropdown">
+                     <DropdownMenu.Item
+                       className="reader-book-action-menu-item" value="export-book"
+                       onSelect={() => void exportBook()}
+@@ -456,7 +460,7 @@ const ReaderBookActionMenu: React.FC<any> = (props) => {
+                         <span className="icon-dropdown reader-book-action-menu-chevron" />
+                       </DropdownMenu.SubTrigger>
+                       <DropdownMenu.Portal>
+-                        <DropdownMenu.SubContent className="reader-book-action-menu-content reader-book-action-subcontent">
++                        <DropdownMenu.SubContent className="reader-book-action-menu-content reader-book-action-subcontent" data-ros-overlay-surface="true" data-ros-overlay-layer="dropdown">
+                           {renderFormatItems("notes")}
+                         </DropdownMenu.SubContent>
+                       </DropdownMenu.Portal>
+@@ -468,7 +472,7 @@ const ReaderBookActionMenu: React.FC<any> = (props) => {
+                         <span className="icon-dropdown reader-book-action-menu-chevron" />
+                       </DropdownMenu.SubTrigger>
+                       <DropdownMenu.Portal>
+-                        <DropdownMenu.SubContent className="reader-book-action-menu-content reader-book-action-subcontent">
++                        <DropdownMenu.SubContent className="reader-book-action-menu-content reader-book-action-subcontent" data-ros-overlay-surface="true" data-ros-overlay-layer="dropdown">
+                           {renderFormatItems("highlights")}
+                         </DropdownMenu.SubContent>
+                       </DropdownMenu.Portal>
+-- 
+2.50.1 (Apple Git-155)
+

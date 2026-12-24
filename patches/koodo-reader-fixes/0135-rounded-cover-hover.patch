@@ -1,0 +1,66 @@
+--- a/src/reader-ui/library/LibraryWorkspace.tsx
++++ b/src/reader-ui/library/LibraryWorkspace.tsx
+@@ -6,6 +6,7 @@
+ import {classificationCategoryMatches} from '../adapters/bookClassification';
+ import {BookClassificationDialog} from './BookClassificationDialog';
+ import React from 'react';
++import {useCoverMotionPreference} from '../motion/coverMotionPreference';
+ import {createPortal} from 'react-dom';
+ import {useMobileLibraryHeader,useLibraryPhone} from './LibraryShell';
+ import { ToggleGroup } from '@flowstack-ui/brick';
+@@ -48,6 +49,7 @@
+ const hydratedShelves = new WeakMap<Book[], Book[]>();
+ export function LibraryWorkspace(p: LibraryWorkspaceProps) {
+   const phone=useLibraryPhone();
++  const coverMotion=useCoverMotionPreference();
+   const {target:mobileHeader}=useMobileLibraryHeader();
+   const [syncStatus,setSyncStatus]=React.useState(getReaderStateStatus);
+   React.useEffect(()=>{const changed=(e:Event)=>setSyncStatus((e as CustomEvent).detail);window.addEventListener(STATE_STATUS,changed);return()=>window.removeEventListener(STATE_STATUS,changed);},[]);
+@@ -142,7 +144,7 @@
+   const categoryActions=[{id:'all',label:'全部分类',onSelect:()=>setCategory('')},...[...PRIMARY_CATEGORIES,'未分类'].map(name=>({id:name,label:name,onSelect:()=>setCategory(name==='未分类'?':unclassified':name)}))];
+   const tagActions=[{id:'clear',label:'清除标签筛选',onSelect:()=>setTag('')},...tags.map(t=>({id:t.tag,label:`${t.tag} · ${t.count}`,onSelect:()=>setTag(t.tag)}))];
+   const showDetails=(book:Book,trigger:HTMLElement|null)=>{detailTrigger.current=trigger;setSelectedKey(book.key);setDetailOpen(true);};
+-  return <><section className={css.library} aria-label={title} style={{'--library-cover-size':`${coverSize}px`} as React.CSSProperties} data-selecting={p.isSelectBook||undefined}><div ref={motion} className={css.libraryMain}>
++  return <><section className={css.library} aria-label={title} data-cover-motion={coverMotion} style={{'--library-cover-size':`${coverSize}px`} as React.CSSProperties} data-selecting={p.isSelectBook||undefined}><div ref={motion} className={css.libraryMain}>
+   <header className={`${css.topbar} ${css.quietHeader}`} data-phone-search={phone&&(searchOpen||!!query)||undefined}>
+     <div className={css.titleGroup}><h1>{title}</h1><span className={css.bookCount}>{loading?'正在读取…':`${items.length} 本图书`}</span></div>
+     {phone ? <>{mobileHeader?createPortal(headerActions,mobileHeader):headerActions}{(searchOpen||!!query)&&searchInput}</> : <div className={css.topbarActions}>{searchInput}{headerActions}</div>}
+@@ -152,7 +154,7 @@
+               const active = p.isSelectBook ? p.selectedBooks.includes(book.key) : selected?.key === book.key;
+               return <article className={`${css.book}${active ? ' ' + css.selected : ''}`} key={book.key}><Button asChild variant="ghost" className={css.bookSelect}><button type="button" aria-label={`${p.isSelectBook ? '选择图书' : '打开阅读'}：${book.name}`} aria-pressed={p.isSelectBook?active:undefined} onClick={() => {
+                     if (p.isSelectBook) p.handleSelectedBooks(toggleNativeSelection(p.selectedBooks,book.key));else read(book);
+-                  }}><div className={css.bookCover} data-reader-book-cover="" data-reader-book-key={book.key}><div className={css.coverArtwork}><BookCover book={book} fit="contain" />{plannedKeys.includes(book.key)&&<span className={css.planBadge} aria-label="参与阅读计划"><ReaderIcon name="spark"/>阅读计划</span>}</div></div><div className={css.bookCopy}><h2 title={book.name}>{book.name}</h2><div className={css.bookMeta}><p title={book.author || '未知作者'}>{book.author || '未知作者'}</p></div></div></button></Button><div className={css.bookFooter}><div className={css.progressSlot}>{Number(locations[book.key]?.percentage)>0&&<BookProgress value={locations[book.key]?.percentage} label={`${book.name} 阅读进度`}/>}</div>{!p.isSelectBook && <div className={css.bookActions}><Button size="sm" variant="ghost" tone="neutral" className={css.detailsButton} aria-label={`查看详情：${book.name}`} onClick={e=>showDetails(book,e.currentTarget)}>详情</Button><ReaderBookActionMenu book={book} onDetails={trigger=>{showDetails(book,trigger);}}><Button size="sm" variant="ghost" aria-label={`更多操作：${book.name}`}><ReaderIcon name="more" /></Button></ReaderBookActionMenu></div>}</div></article>;
++                  }}><div className={css.bookCover} data-reader-book-cover="" data-reader-book-key={book.key}><div className={css.coverArtwork}><BookCover book={book} fit="cover" />{plannedKeys.includes(book.key)&&<span className={css.planBadge} aria-label="参与阅读计划"><ReaderIcon name="spark"/>阅读计划</span>}</div></div><div className={css.bookCopy}><h2 title={book.name}>{book.name}</h2><div className={css.bookMeta}><p title={book.author || '未知作者'}>{book.author || '未知作者'}</p></div></div></button></Button><div className={css.bookFooter}><div className={css.progressSlot}>{Number(locations[book.key]?.percentage)>0&&<BookProgress value={locations[book.key]?.percentage} label={`${book.name} 阅读进度`}/>}</div>{!p.isSelectBook && <div className={css.bookActions}><Button size="sm" variant="ghost" tone="neutral" className={css.detailsButton} aria-label={`查看详情：${book.name}`} onClick={e=>showDetails(book,e.currentTarget)}>详情</Button><ReaderBookActionMenu book={book} onDetails={trigger=>{showDetails(book,trigger);}}><Button size="sm" variant="ghost" aria-label={`更多操作：${book.name}`}><ReaderIcon name="more" /></Button></ReaderBookActionMenu></div>}</div></article>;
+             })}</div>{!items.length && <div className={css.empty}><h2>{query || category || tag ? '没有找到图书' : filter === 'finished' ? '还没有已读图书' : filter === 'reading' ? '还没有在读图书' : p.section === 'favorite' ? '收藏喜欢的图书' : p.section === 'recent' ? '从一本书开始' : '你的书库，从这里开始'}</h2><p>{category?'试试其他分类，或清除筛选。':query ? '试试其他书名、作者、标签或分类。' : '导入图书后，点按封面即可开始阅读。'}</p>{query || category || tag || filter !== 'all' ? <Button onClick={() => {
+               setQuery('');
+               setFilter('all');setCategory('');setTag('');
+--- a/src/reader-ui/library/LibraryWorkspace.module.css
++++ b/src/reader-ui/library/LibraryWorkspace.module.css
+@@ -19,7 +19,8 @@
+ .libraryScroll{overflow:auto;min-block-size:0;padding:4px 28px 32px;scrollbar-gutter:stable;scroll-padding-block:16px}
+ .books{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,var(--library-cover-size,96px)),min(100%,var(--library-cover-size,96px))));gap:28px 18px;align-items:stretch;justify-content:start}
+ .book{position:relative;display:flex;flex-direction:column;min-inline-size:0;border-radius:4px}.library .bookSelect.bookSelect{display:flex;flex-direction:column;align-items:stretch;justify-content:flex-start;inline-size:100%;flex:1;min-block-size:0;padding:0;gap:0;white-space:normal;text-align:start;background:transparent;color:var(--ui-text)}
+-.bookCover{position:relative;flex-shrink:0;aspect-ratio:2/3;min-block-size:0;overflow:hidden;inline-size:100%;min-inline-size:0;margin-block-end:8px;border-radius:4px;transition:transform 160ms ease-out}.coverArtwork{position:relative;inline-size:100%;block-size:100%}.coverImage.coverImage{border-radius:4px;overflow:hidden;background:transparent;box-shadow:none}.coverImage img{border-radius:inherit}.bookSelect:hover .bookCover{transform:translateY(-2px)}
++.bookCover{position:relative;flex-shrink:0;aspect-ratio:2/3;min-block-size:0;overflow:hidden;inline-size:100%;min-inline-size:0;margin-block-end:8px;border-radius:10px;transition:transform 220ms cubic-bezier(.16,1,.3,1),box-shadow 220ms ease-out}.coverArtwork{position:absolute;inset:0;inline-size:100%;block-size:100%}.coverImage.coverImage{border-radius:inherit;overflow:hidden;background:transparent;box-shadow:none}.coverImage img{border-radius:inherit;object-fit:cover;transition:transform 280ms cubic-bezier(.16,1,.3,1)}
++@media(hover:hover) and (pointer:fine){.bookSelect:hover .bookCover,.bookSelect:focus-visible .bookCover{transform:translateY(-4px);box-shadow:0 10px 20px rgb(0 0 0 / .22)}.bookSelect:hover .coverImage img,.bookSelect:focus-visible .coverImage img{transform:scale(1.045)}}
+ .bookCopy{display:flex;flex-direction:column;flex:1;gap:1px;min-inline-size:0}.bookCopy h2{margin:0;font-size:12px;line-height:18px;font-weight:500;letter-spacing:0;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:1;overflow:hidden;overflow-wrap:anywhere}.bookMeta{display:flex;align-items:center;min-inline-size:0}.bookMeta>p{flex:1;min-inline-size:0;margin:0;font-size:10px;line-height:16px;color:var(--ui-secondary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+ .planBadge{position:absolute;z-index:1;inset:5px auto auto 5px;display:inline-flex;align-items:center;gap:3px;max-inline-size:calc(100% - 10px);padding:2px 5px;border-radius:3px;background:#bd2837;color:#fff;font-size:9px;font-weight:600;line-height:15px;white-space:nowrap}.planBadge svg{inline-size:10px;block-size:10px}
+ .bookFooter{display:flex;align-items:center;justify-content:space-between;gap:2px;min-block-size:26px;margin-block-start:0}.progressSlot{flex:1;min-inline-size:0;min-block-size:16px;display:flex;align-items:center}.progress{display:flex;align-items:center;gap:6px;font-size:11px;color:var(--ui-secondary);inline-size:100%;min-inline-size:0}.progress meter{display:block;appearance:none;inline-size:100%;block-size:2px;min-inline-size:0;background:var(--ui-border-subtle);border:0;border-radius:2px;overflow:hidden}.progress meter::-webkit-meter-bar{background:var(--ui-border-subtle);border:0}.progress meter::-webkit-meter-optimum-value{background:var(--library-progress);border-radius:2px}.progress meter::-moz-meter-bar{background:var(--library-progress)}.progress span{flex-shrink:0;font-size:10px;font-variant-numeric:tabular-nums}.books .progress meter{display:none}.books .progressSlot{flex:0 0 auto}
+@@ -51,6 +52,7 @@
+ }
+ 
+ @media(hover:none){.bookActions{opacity:1}}
+-@media(prefers-reduced-motion:reduce){.bookCover,.bookActions{transition:none}.bookSelect:hover .bookCover{transform:none}}
++@media(prefers-reduced-motion:reduce){.library:not([data-cover-motion="on"]) .bookCover,.library:not([data-cover-motion="on"]) .coverImage img,.bookActions{transition:none}.library:not([data-cover-motion="on"]) .bookSelect:hover .bookCover,.library:not([data-cover-motion="on"]) .bookSelect:focus-visible .bookCover,.library:not([data-cover-motion="on"]) .bookSelect:hover .coverImage img,.library:not([data-cover-motion="on"]) .bookSelect:focus-visible .coverImage img{transform:none}}
++.library[data-cover-motion="off"] .bookCover,.library[data-cover-motion="off"] .coverImage img{transition:none!important;transform:none!important}
+ 
+ .coverSizeControl{display:flex;align-items:center;justify-content:flex-end;gap:8px;margin-block-start:8px;color:var(--ui-secondary);font-size:11px}.coverSizeControl input{inline-size:112px;block-size:24px;margin:0;accent-color:var(--ui-accent);cursor:pointer}.coverSizeControl input:focus-visible{outline:2px solid var(--ui-accent);outline-offset:3px;border-radius:4px}.coverSizeControl output{min-inline-size:3ch;text-align:end;font-variant-numeric:tabular-nums}
+--- a/src/reader-ui/settings/CoverMotionControl.tsx
++++ b/src/reader-ui/settings/CoverMotionControl.tsx
+@@ -8,5 +8,5 @@
+  return <><Select label="书籍动态效果" value={value} onChange={next=>{
+   try{setCoverMotionPreference(next as CoverMotionPreference);setError('');}
+   catch{setError('设置未能保存，请重试。');}
+- }} options={[{value:'system',label:'跟随系统'},{value:'on',label:'始终开启'},{value:'off',label:'关闭'}]}/><p className={css.help}>控制书封的轻微 3D 悬浮及进入阅读、返回书架时的轻量过渡。“始终开启”可仅为 Reader OS 开启完整动效；触屏不使用悬停倾斜。</p>{error&&<Message error>{error}</Message>}</>;
++ }} options={[{value:'system',label:'跟随系统'},{value:'on',label:'始终开启'},{value:'off',label:'关闭'}]}/><p className={css.help}>控制书封的轻微放大与悬浮及进入阅读、返回书架时的轻量过渡。“始终开启”可仅为 Reader OS 开启完整动效；触屏不使用悬停效果。</p>{error&&<Message error>{error}</Message>}</>;
+ }

@@ -1,0 +1,168 @@
+/* Reader OS Bookshelf filter and list convergence v12:
+ * one reading-status owner, one stable four-column list contract. */
+.reader-os-app {
+  --reader-center-list-columns: 56px minmax(0, 1fr) 160px 92px;
+}
+
+.reader-os-app.ros-library-shell:not(.is-knowledge-center)
+  .reader-center-library-shelf-trigger {
+  flex: 0 0 36px;
+  width: 36px;
+  min-width: 36px;
+  padding-inline: 0;
+  justify-content: center;
+}
+
+.reader-os-app.ros-library-shell:not(.is-knowledge-center)
+  .reader-center-library-shelf-trigger
+  .icon-folder {
+  font-size: 16px;
+}
+
+.reader-os-app.ros-library-shell:not(.is-knowledge-center)
+  .reader-center-library-status-filter {
+  flex: 0 0 112px;
+  width: 112px;
+  min-width: 112px;
+  max-width: 132px;
+  justify-content: space-between;
+}
+
+.reader-os-app .reader-center-list-view {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  align-content: stretch;
+  flex-wrap: nowrap;
+  min-height: 0;
+}
+
+.reader-os-app .reader-center-list-columns {
+  display: grid;
+  grid-template-columns: var(--reader-center-list-columns);
+  column-gap: 16px;
+  align-items: center;
+  box-sizing: border-box;
+  width: 100%;
+  padding: 0 44px 8px 12px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.4;
+  opacity: 0.58;
+}
+
+.reader-os-app .reader-center-list-columns > span:last-child {
+  text-align: right;
+}
+
+.reader-os-app .reader-center-list-rows {
+  position: relative;
+  top: auto;
+  min-height: 0;
+  height: auto;
+  width: 100%;
+  margin: 0;
+  padding: 0 0 16px;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+.reader-os-app .reader-center-list-rows .book-list-item-container {
+  display: grid;
+  grid-template-columns: var(--reader-center-list-columns);
+  column-gap: 16px;
+  align-items: center;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  height: auto;
+  min-height: 72px;
+  margin: 0;
+  padding: 7px 44px 7px 12px;
+  position: relative;
+}
+
+.reader-os-app .reader-center-list-rows .book-item-list-cover {
+  position: static;
+  grid-column: 1;
+  align-self: center;
+  width: 44px;
+  height: 58px;
+  min-width: 44px;
+  margin: 0;
+  inset: auto;
+  overflow: hidden;
+  transform: none;
+}
+
+.reader-os-app .reader-center-list-rows .book-item-list-title {
+  display: contents;
+  position: static;
+  width: auto;
+  height: auto;
+  margin: 0;
+  inset: auto;
+}
+
+.reader-os-app .reader-center-list-rows .book-item-list-subtitle {
+  grid-column: 2;
+  min-width: 0;
+  width: auto;
+  float: none;
+  padding: 0;
+  border: 0;
+}
+
+.reader-os-app .reader-center-list-rows .book-item-list-title-text {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.reader-os-app .reader-center-list-rows .book-item-list-author {
+  grid-column: 3;
+  min-width: 0;
+  width: auto;
+  height: auto;
+  float: none;
+  padding: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.reader-os-app .reader-center-list-rows .book-item-list-percentage {
+  grid-column: 4;
+  justify-self: end;
+  width: auto;
+  margin: 0;
+  padding: 0;
+  float: none;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.reader-os-app .reader-center-list-rows .reader-center-book-action-trigger--list {
+  position: absolute;
+  inset-inline-end: 8px;
+  inset-block-start: 50%;
+  transform: translateY(-50%);
+}
+
+@media (max-width: 900px) {
+  .reader-os-app {
+    --reader-center-list-columns: 48px minmax(0, 1fr) 120px 76px;
+  }
+
+  .reader-os-app .reader-center-list-columns,
+  .reader-os-app .reader-center-list-rows .book-list-item-container {
+    column-gap: 10px;
+  }
+
+  .reader-os-app .reader-center-list-rows .book-item-list-cover {
+    width: 40px;
+    height: 54px;
+    min-width: 40px;
+  }
+}

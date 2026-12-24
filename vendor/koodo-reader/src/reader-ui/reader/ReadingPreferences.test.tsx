@@ -1,0 +1,21 @@
+import React,{act} from 'react';
+import {createRoot} from 'react-dom/client';
+import {ReadingPreferences} from './ReadingPreferences';
+import {ConfigService} from '../../assets/lib/kookit-extra-browser.min';
+declare const jest:any,it:any,expect:any;
+jest.mock('../../assets/lib/kookit-extra-browser.min',()=>({ConfigService:{getReaderConfig:(key:string)=>({isDisablePopup:'yes',isOverwriteText:'yes',isOverwriteBackground:'no'} as any)[key]||'',setReaderConfig:require('@jest/globals').jest.fn()}}));
+jest.mock('../settings/SettingsFields',()=>({SettingsSection:({children}:any)=><section>{children}</section>,SettingsToggle:({label,checked,onChange}:any)=><button aria-pressed={checked} onClick={()=>onChange(!checked)}>{label}</button>}));
+jest.mock('../primitives/Controls',()=>({Message:({children}:any)=><p>{children}</p>}));
+it('preserves mixed legacy values and changes only the selected reading option',async()=>{
+ (globalThis as any).IS_REACT_ACT_ENVIRONMENT=true;
+ const host=document.createElement('div'),root=createRoot(host),apply=jest.fn();
+ act(()=>root.render(<ReadingPreferences onApply={apply}/>));
+ const buttons=Array.from(host.querySelectorAll('button'));
+ expect(ConfigService.setReaderConfig).not.toHaveBeenCalled();
+ expect(buttons.find(b=>b.textContent==='选中文字时显示工具栏')!.getAttribute('aria-pressed')).toBe('false');
+ expect(buttons.find(b=>b.textContent==='使用原书字体与文字样式')!.getAttribute('aria-pressed')).toBe('false');
+ expect(buttons.find(b=>b.textContent==='使用原书背景')!.getAttribute('aria-pressed')).toBe('true');
+ await act(async()=>buttons.find(b=>b.textContent==='使用原书背景')!.click());
+ expect(ConfigService.setReaderConfig).toHaveBeenCalledTimes(1);expect(ConfigService.setReaderConfig).toHaveBeenCalledWith('isOverwriteBackground','yes');expect(apply).toHaveBeenCalledTimes(1);
+ act(()=>root.unmount());
+});

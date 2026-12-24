@@ -1,0 +1,291 @@
+From 1067609cef255dad735c10c8017ccae50ab9b112 Mon Sep 17 00:00:00 2001
+From: lucas275027 <lucas.yelei@icloud.com>
+Date: Sun, 1 Nov 2026 23:04:07 +0800
+Subject: [PATCH] feat(reader-ui): integrate spatial covers and hinged book
+ transitions
+
+---
+ src/reader-ui/entry.css                       |  22 +++-
+ src/reader-ui/motion/BookTilt.tsx             |  16 +--
+ src/reader-ui/motion/bookTransition.test.ts   |  23 +++-
+ src/reader-ui/motion/bookTransition.ts        | 111 +++++++++++-------
+ src/reader-ui/motion/coverMotionPreference.ts |   6 +
+ src/reader-ui/settings/CoverMotionControl.tsx |   4 +-
+ 6 files changed, 126 insertions(+), 56 deletions(-)
+
+diff --git a/src/reader-ui/entry.css b/src/reader-ui/entry.css
+index 603d7ab..57695cf 100644
+--- a/src/reader-ui/entry.css
++++ b/src/reader-ui/entry.css
+@@ -28,10 +28,20 @@
+   [data-reader-ui-root] [role=tabpanel][data-state=active] {animation:none;}
+ }
+ 
+-/* The existing MIT tilt component owns pointer tracking. Restrict its transition to transform. */
++/* The MIT tilt component tracks only the cover, never metadata or the whole shelf. */
+ .reader-cover-static,.reader-cover-tilt {width:100%;height:100%;border-radius:10px;}
+-.reader-cover-tilt {transition-property:transform !important;will-change:auto !important;}
+-.reader-cover-tilt [data-slot="image"] {border-radius:10px;overflow:hidden;}
+-.reader-cover-tilt:hover {will-change:transform !important;box-shadow:0 12px 22px -8px rgb(0 0 0 / .3);}
+-/* A small cover texture, never a snapshot of the entire reader or book text. */
+-[data-reader-cover-flight] {position:fixed;z-index:2147483000;pointer-events:none;border-radius:10px;transform-origin:center;box-shadow:0 16px 40px rgb(0 0 0 / .22);}
++.reader-cover-tilt {transition-property:transform,translate !important;will-change:auto !important;transform-style:preserve-3d;}
++.reader-cover-tilt:is(:hover,:focus-within) {translate:0 -5px;will-change:transform !important;}
++.reader-cover-volume {position:relative;width:100%;height:100%;border-radius:10px;transform-style:preserve-3d;box-shadow:3px 8px 12px rgb(15 28 45 / .14);}
++.reader-cover-jacket {position:relative;width:100%;height:100%;border-radius:10px;transform:translateZ(5px);backface-visibility:hidden;}
++.reader-cover-back {position:absolute;inset:0;border-radius:10px;background:var(--ui-subtle);transform:translateZ(-4px);}
++.reader-cover-pages {position:absolute;top:2px;bottom:2px;right:0;width:9px;border-radius:1px;background:#dddcd6;transform-origin:right center;transform:rotateY(90deg);}
++.reader-cover-light {position:absolute;inset:0;pointer-events:none;border-radius:10px;background:linear-gradient(105deg,rgb(255 255 255 / .2),transparent 48%,rgb(0 0 0 / .08));opacity:.15;}
++.reader-cover-tilt:hover .reader-cover-volume {box-shadow:6px 18px 24px rgb(15 28 45 / .2);}
++.reader-cover-tilt:hover .reader-cover-light {opacity:.4;}
++.reader-cover-static[data-reader-cover-motion="on"]:active {transform:translateY(2px) scale(.99);}
++/* Only a small decoded cover texture flies; book text and rendition never get snapshotted. */
++[data-reader-cover-flight] {position:fixed;z-index:2147483000;pointer-events:none;border-radius:10px;transform-origin:center;transform-style:preserve-3d;box-shadow:6px 20px 42px rgb(0 0 0 / .2);}
++.reader-flight-paper {position:absolute;inset:0;border-radius:10px;background:var(--reader-flight-paper,#fffefb);transform:translateZ(-4px);}
++.reader-flight-edge {position:absolute;top:2px;bottom:2px;right:0;width:9px;background:#dddcd6;transform-origin:right center;transform:rotateY(90deg);}
++.reader-flight-jacket {position:absolute;inset:0;width:100%;height:100%;border-radius:10px;transform-origin:left center;transform:translateZ(5px);backface-visibility:hidden;}
+diff --git a/src/reader-ui/motion/BookTilt.tsx b/src/reader-ui/motion/BookTilt.tsx
+index 221b47b..c385719 100644
+--- a/src/reader-ui/motion/BookTilt.tsx
++++ b/src/reader-ui/motion/BookTilt.tsx
+@@ -4,7 +4,7 @@ import {useCoverMotionPreference} from './coverMotionPreference';
+ 
+ const pointerQuery = '(hover: hover) and (pointer: fine)';
+ const motionQuery = '(prefers-reduced-motion: no-preference)';
+-const TiltAllowed = React.createContext(false);
++const TiltAllowed = React.createContext({tilt:false,motion:false});
+ /** One media listener for the library, never React state updates on pointer movement. */
+ export function BookTiltProvider({children}: {children: React.ReactNode}) {
+  const preference=useCoverMotionPreference();
+@@ -16,13 +16,15 @@ export function BookTiltProvider({children}: {children: React.ReactNode}) {
+   update();pointer.addEventListener?.('change',update);motion.addEventListener?.('change',update);
+   return ()=>{pointer.removeEventListener?.('change',update);motion.removeEventListener?.('change',update);};
+  },[]);
+- const allowed=capabilities.pointer && preference!=='off' && (preference==='on' || capabilities.motion);
+- return <TiltAllowed.Provider value={allowed}>{children}</TiltAllowed.Provider>;
++ const motion=preference!=='off' && (preference==='on' || capabilities.motion);
++ return <TiltAllowed.Provider value={{tilt:capabilities.pointer&&motion,motion}}>{children}</TiltAllowed.Provider>;
+ }
+ export function BookTilt({enabled,children}: {enabled:boolean;children:React.ReactNode}) {
+  const allowed=React.useContext(TiltAllowed);
+- if(!enabled || !allowed)return <div className="reader-cover-static">{children}</div>;
+- return <Tilt className="reader-cover-tilt" tiltMaxAngleX={5} tiltMaxAngleY={5}
+-  perspective={1000} scale={1.025} transitionSpeed={160} glareEnable={false}
+-  trackOnWindow={false} gyroscope={false}>{children}</Tilt>;
++ if(!enabled)return <div className="reader-cover-static">{children}</div>;
++ const volume=<div className="reader-cover-volume"><span className="reader-cover-back" aria-hidden="true"/><span className="reader-cover-pages" aria-hidden="true"/><div className="reader-cover-jacket">{children}<span className="reader-cover-light" aria-hidden="true"/></div></div>;
++ if(!allowed.tilt)return <div className="reader-cover-static" data-reader-cover-motion={allowed.motion?'on':'off'}>{volume}</div>;
++ return <Tilt className="reader-cover-tilt" tiltMaxAngleX={4} tiltMaxAngleY={5}
++  perspective={1200} scale={1.018} transitionSpeed={220} glareEnable={false}
++  trackOnWindow={false} gyroscope={false}>{volume}</Tilt>;
+ }
+diff --git a/src/reader-ui/motion/bookTransition.test.ts b/src/reader-ui/motion/bookTransition.test.ts
+index 2d09d53..6cc8fa6 100644
+--- a/src/reader-ui/motion/bookTransition.test.ts
++++ b/src/reader-ui/motion/bookTransition.test.ts
+@@ -33,7 +33,7 @@ it('navigates synchronously without waiting for reader readiness and cleans afte
+ it('cancels an interrupted effect and a stale completion cannot remove the new effect',()=>{
+  cover('first');cover('second');const navigate=jest.fn();
+  transitionBook('first','open',navigate);const stale=complete;
+- transitionBook('second','open',navigate);expect(cancel).toHaveBeenCalledTimes(1);stale?.();
++ transitionBook('second','open',navigate);expect(cancel).toHaveBeenCalledTimes(2);stale?.();
+  expect(document.querySelectorAll('[data-reader-cover-flight]')).toHaveLength(1);
+  expect(document.documentElement.getAttribute('data-reader-book-transition')).toBe('open');
+  expect(navigate).toHaveBeenCalledTimes(2);
+@@ -58,3 +58,24 @@ it('returns to the cached cover without depending on the old blob URL or a ready
+  expect(document.querySelector('[data-reader-cover-flight]')?.getAttribute('data-reader-cover-flight')).toBe('close');
+  complete?.();expect(document.querySelector('[data-reader-cover-flight]')).toBeNull();
+ });
++it('uses a paper body and a separately hinged cover without delaying navigation',()=>{
++ cover('volume');const navigate=jest.fn();transitionBook('volume','open',navigate);
++ const flight=document.querySelector('[data-reader-cover-flight]');
++ expect(flight?.querySelector('.reader-flight-paper')).not.toBeNull();
++ expect(flight?.querySelector('.reader-flight-jacket')).not.toBeNull();
++ expect(navigate).toHaveBeenCalledTimes(1);
++});
++it('honors explicit book motion opt-in under system reduction',()=>{
++ localStorage.setItem('reader-os:cover-motion','on');
++ try{cover('override');window.matchMedia=(()=>({matches:true,addEventListener:jest.fn(),removeEventListener:jest.fn()})) as any;
++ transitionBook('override','open',jest.fn());expect(document.querySelector('[data-reader-cover-flight]')).not.toBeNull();
++ }finally{localStorage.removeItem('reader-os:cover-motion');}
++});
++it('restores a late-mounted shelf scroll and keyboard focus even after flight completion',async()=>{
++ const source=cover('late'),scroller=document.createElement('div');scroller.setAttribute('data-reader-library-scroll','');scroller.scrollTop=380;document.body.append(scroller);
++ transitionBook('late','open',()=>{source.remove();scroller.remove();});complete?.();
++ transitionBook('late','close',()=>{});complete?.();
++ const destination=document.createElement('button'),target=document.createElement('div'),scroll=document.createElement('div');
++ target.dataset.readerBookKey='late';destination.append(target);scroll.setAttribute('data-reader-library-scroll','');scroll.append(destination);document.body.append(scroll);
++ await Promise.resolve();expect(scroll.scrollTop).toBe(380);expect(document.activeElement).toBe(destination);
++});
+diff --git a/src/reader-ui/motion/bookTransition.ts b/src/reader-ui/motion/bookTransition.ts
+index 6cd2a41..fdefb80 100644
+--- a/src/reader-ui/motion/bookTransition.ts
++++ b/src/reader-ui/motion/bookTransition.ts
+@@ -1,64 +1,95 @@
+ import {animate} from 'motion/mini';
++import {isBookMotionEnabled} from './coverMotionPreference';
+ 
+-type Cover = {key:string;bitmap:HTMLCanvasElement;rect:DOMRect;viewport:string;scrollTop:number};
++type Cover = {key:string;bitmap?:HTMLCanvasElement;rect:DOMRect;viewport:string;scrollTop:number;paper:string};
+ let lastCover:Cover|undefined;
+ let cancelFlight:(()=>void)|undefined;
++let cancelRestore:(()=>void)|undefined;
+ const viewport=()=>`${window.innerWidth}:${window.innerHeight}`;
+-function capture(key:string):Cover|undefined {
+- const node=Array.from(document.querySelectorAll<HTMLElement>('[data-reader-book-key]')).find(el=>el.dataset.readerBookKey===key);
+- const image=node?.querySelector('img');
+- if(!node || !image?.complete || !image.naturalWidth)return;
++const findCover=(key:string)=>Array.from(document.querySelectorAll<HTMLElement>('[data-reader-book-key]')).find(el=>el.dataset.readerBookKey===key);
++function capture(key:string,texture:boolean):Cover|undefined {
++ const node=findCover(key);
++ if(!node)return;
+  const rect=node.getBoundingClientRect();
+  if(rect.width<=0 || rect.height<=0 || rect.bottom<=0 || rect.top>=window.innerHeight)return;
+- const bitmap=document.createElement('canvas');
+- bitmap.width=240;bitmap.height=Math.round(240*rect.height/rect.width);
+- const context=bitmap.getContext('2d');if(!context)return;
+- // Match the cover's object-fit: cover, without retaining a route-owned blob URL.
+- const scale=Math.max(bitmap.width/image.naturalWidth,bitmap.height/image.naturalHeight);
+- const width=image.naturalWidth*scale,height=image.naturalHeight*scale;
+- context.drawImage(image,(bitmap.width-width)/2,(bitmap.height-height)/2,width,height);
+- return {key,bitmap,rect,viewport:viewport(),scrollTop:document.querySelector('[data-reader-library-scroll]')?.scrollTop || 0};
++ const cover:Cover={key,rect,viewport:viewport(),scrollTop:document.querySelector('[data-reader-library-scroll]')?.scrollTop || 0,paper:getComputedStyle(node).getPropertyValue('--ui-base').trim()||'#fffefb'};
++ const image=node.querySelector('img');
++ if(!texture || !image?.complete || !image.naturalWidth)return cover;
++ try {
++  const bitmap=document.createElement('canvas');
++  bitmap.width=Math.min(720,Math.max(360,Math.ceil(rect.width*2)));bitmap.height=Math.round(bitmap.width*rect.height/rect.width);
++  const context=bitmap.getContext('2d');if(!context)return cover;
++  // Keep a decoded texture, never a route-owned blob URL or a snapshot of book text.
++  const scale=Math.max(bitmap.width/image.naturalWidth,bitmap.height/image.naturalHeight);
++  const width=image.naturalWidth*scale,height=image.naturalHeight*scale;
++  context.drawImage(image,(bitmap.width-width)/2,(bitmap.height-height)/2,width,height);
++  cover.bitmap=bitmap;
++ }catch{/* An unavailable cover must never prevent reading. */}
++ return cover;
++}
++/** Wait for asynchronous shelf hydration independently of the short visual flight. */
++function restoreShelf(cover:Cover) {
++ let ready=false,stopped=false;
++ const stop=()=>{if(stopped)return;stopped=true;observer.disconnect();window.clearTimeout(timeout);if(cancelRestore===stop)cancelRestore=undefined;};
++ const restore=()=>{
++  if(stopped)return;
++  const scroll=document.querySelector<HTMLElement>('[data-reader-library-scroll]');
++  const button=findCover(cover.key)?.closest('button');
++  if(scroll)scroll.scrollTop=cover.scrollTop;
++  if(scroll && button && ready){button.focus({preventScroll:true});stop();}
++ };
++ const observer=new MutationObserver(restore);
++ observer.observe(document.body,{childList:true,subtree:true});
++ const timeout=window.setTimeout(stop,2000);
++ cancelRestore=stop;
++ return ()=>{ready=true;restore();};
+ }
+-/** Motion's native animation driver owns frames. Routing never waits for a snapshot or book parsing. */
++/** Routing is synchronous; the existing Motion driver owns only the cover's visual flight. */
+ export function transitionBook(key:string,direction:'open'|'close',navigate:()=>void):void {
+- cancelFlight?.();
+- if(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches){navigate();return;}
++ cancelRestore?.();cancelFlight?.();
++ const enabled=isBookMotionEnabled();
+  let cover:Cover|undefined;
+- try {cover=direction==='open'?capture(key):lastCover;}catch {/* Missing/undecoded cover: ordinary route transition. */}
++ try{cover=direction==='open'?capture(key,enabled):lastCover;}catch{/* Ordinary routing fallback. */}
+  if(direction==='open')lastCover=cover;
+- if(!cover || cover.key!==key || cover.viewport!==viewport()){navigate();return;}
++ const onComplete=direction==='close' && cover?.key===key?restoreShelf(cover):()=>{};
++ if(!enabled || !cover?.bitmap || cover.key!==key || cover.viewport!==viewport()){
++  try{navigate();}finally{onComplete();}return;
++ }
+  const {rect,bitmap}=cover;
+- const layer=document.createElement('canvas');layer.width=bitmap.width;layer.height=bitmap.height;
+- try {const context=layer.getContext('2d');if(!context){navigate();return;}context.drawImage(bitmap,0,0);}catch{navigate();return;}
+- layer.setAttribute('aria-hidden','true');layer.setAttribute('data-reader-cover-flight',direction);
++ const layer=document.createElement('div'),paper=document.createElement('div'),edge=document.createElement('div'),jacket=document.createElement('canvas');
++ jacket.width=bitmap.width;jacket.height=bitmap.height;
++ let textureReady=false;
++ try{const context=jacket.getContext('2d');if(context){context.drawImage(bitmap,0,0);textureReady=true;}}catch{/* Route outside this guard, exactly once. */}
++ if(!textureReady){try{navigate();}finally{onComplete();}return;}
++ paper.className='reader-flight-paper';edge.className='reader-flight-edge';jacket.className='reader-flight-jacket';
++ layer.append(paper,edge,jacket);layer.setAttribute('aria-hidden','true');layer.setAttribute('data-reader-cover-flight',direction);
+  Object.assign(layer.style,{left:`${rect.left}px`,top:`${rect.top}px`,width:`${rect.width}px`,height:`${rect.height}px`});
++ layer.style.setProperty('--reader-flight-paper',cover.paper);
+  const root=document.documentElement;
+  root.setAttribute('data-reader-book-transition',direction);document.body.append(layer);
+  const media=window.matchMedia?.('(prefers-reduced-motion: reduce)');
+- let controls:ReturnType<typeof animate>|undefined;
+- let observer:MutationObserver|undefined;
++ const controls:ReturnType<typeof animate>[]=[];
++ let finished=false;
+  const cleanup=()=>{
+-  controls?.cancel();observer?.disconnect();layer.remove();media?.removeEventListener?.('change',cleanup);
++  if(finished)return;finished=true;
++  controls.forEach(control=>control.cancel());layer.remove();media?.removeEventListener?.('change',cleanup);
+   if(cancelFlight===cleanup){cancelFlight=undefined;root.removeAttribute('data-reader-book-transition');}
++  onComplete();
+  };
+  cancelFlight=cleanup;media?.addEventListener?.('change',cleanup);
+  const size=Math.min(1.65,(window.innerHeight*.65)/rect.height);
+  const x=window.innerWidth/2-(rect.left+rect.width/2),y=window.innerHeight/2-(rect.top+rect.height/2);
+- const shelf='perspective(1000px) translate(0px, 0px) scale(1) rotateY(0deg)';
+- const opened=`perspective(1000px) translate(${x}px, ${y}px) scale(${size}) rotateY(-32deg)`;
+- try {
+-  controls=animate(layer,{transform:direction==='open'?[shelf,opened]:[opened,shelf],opacity:direction==='open'?[1,0]:[0,1]},
+-   {duration:.28,ease:[.23,1,.32,1]});
+-  void controls.then(cleanup,cleanup);
+-  if(direction==='close'){
+-   const restore=()=>{
+-    const scroll=document.querySelector<HTMLElement>('[data-reader-library-scroll]');
+-    if(scroll){scroll.scrollTop=cover!.scrollTop;observer?.disconnect();}
+-   };
+-   observer=new MutationObserver(restore);observer.observe(document.body,{childList:true,subtree:true});
+-   restore();
+-  }
++ const shelf='perspective(1200px) translate(0px, 0px) scale(1) rotateY(0deg)';
++ const opened=`perspective(1200px) translate(${x}px, ${y}px) scale(${size}) rotateY(-5deg)`;
++ const shut='translateZ(5px) rotateY(0deg)',hinged='translateZ(5px) rotateY(-108deg)';
++ const duration=direction==='open'?.44:.36;
++ try{
++  const hinge=animate(jacket,{transform:direction==='open'?[shut,hinged]:[hinged,shut]},{duration:duration-.035,ease:[.16,1,.3,1]});
++  controls.push(hinge);void hinge.then(()=>{},()=>{});
++  const flight=animate(layer,{transform:direction==='open'?[shelf,opened]:[opened,shelf],opacity:direction==='open'?[1,1,0]:[0,1,1]},
++   {duration,ease:[.16,1,.3,1],times:direction==='open'?[0,.72,1]:[0,.18,1]});
++  controls.push(flight);void flight.then(cleanup,cleanup);
+  }catch{cleanup();}
+- // Exactly one synchronous navigation, even when animation setup fails.
+- try {navigate();}catch(error){cleanup();throw error;}
++ // Exactly one navigation; animation failures and reader parsing never gate it.
++ try{navigate();}catch(error){cleanup();cancelRestore?.();throw error;}
+ }
+diff --git a/src/reader-ui/motion/coverMotionPreference.ts b/src/reader-ui/motion/coverMotionPreference.ts
+index 3d9cd45..9625953 100644
+--- a/src/reader-ui/motion/coverMotionPreference.ts
++++ b/src/reader-ui/motion/coverMotionPreference.ts
+@@ -19,3 +19,9 @@ export function setCoverMotionPreference(value: CoverMotionPreference) {
+ export function useCoverMotionPreference() {
+  return useSyncExternalStore(subscribe, read, () => 'system' as CoverMotionPreference);
+ }
++
++/** Shared by cover hover and open/close flights; explicit opt-in stays local to Reader OS. */
++export function isBookMotionEnabled():boolean {
++ const value=read();
++ return value==='on'||(value!=='off'&&!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
++}
+diff --git a/src/reader-ui/settings/CoverMotionControl.tsx b/src/reader-ui/settings/CoverMotionControl.tsx
+index cd893e4..dc835f0 100644
+--- a/src/reader-ui/settings/CoverMotionControl.tsx
++++ b/src/reader-ui/settings/CoverMotionControl.tsx
+@@ -5,8 +5,8 @@ import css from './SettingsWorkspace.module.css';
+ export function CoverMotionControl() {
+  const value=useCoverMotionPreference();
+  const [error,setError]=React.useState('');
+- return <><Select label="封面悬停效果" value={value} onChange={next=>{
++ return <><Select label="书籍动态效果" value={value} onChange={next=>{
+   try{setCoverMotionPreference(next as CoverMotionPreference);setError('');}
+   catch{setError('设置未能保存，请重试。');}
+- }} options={[{value:'system',label:'跟随系统'},{value:'on',label:'始终开启'},{value:'off',label:'关闭'}]}/><p className={css.help}>仅控制鼠标悬停书架封面时的 3D 浮动。“始终开启”可单独覆盖系统的减少动态效果设置。</p>{error&&<Message error>{error}</Message>}</>;
++ }} options={[{value:'system',label:'跟随系统'},{value:'on',label:'始终开启'},{value:'off',label:'关闭'}]}/><p className={css.help}>控制书封的 3D 浮动及打开、返回书架时的开合过渡。“始终开启”可仅为 Reader OS 开启完整动效；触屏不使用悬停倾斜。</p>{error&&<Message error>{error}</Message>}</>;
+ }
+-- 
+2.50.1 (Apple Git-155)
+

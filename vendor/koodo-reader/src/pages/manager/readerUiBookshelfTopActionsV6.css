@@ -1,0 +1,134 @@
+/* Reader OS 0115 · Bookshelf top-action topology.
+ * The real Obsidian host showed that merely reserving flex space was not enough:
+ * utility controls could still float over the first book row. 0115 therefore
+ * gives the page header, content toolbar, and book canvas three explicit lanes.
+ */
+
+.reader-os-app.reader-os-app.ros-library-shell:not(.is-knowledge-center) {
+  --ros-library-actions-top: 26px;
+  --ros-library-toolbar-top: 94px;
+  --ros-library-toolbar-height: var(--ros-control-height);
+  --ros-library-content-top: 148px;
+  --ros-isolation-toolbar-top: 0px;
+}
+
+@media (min-width: 1081px) {
+  /* Row 1: page actions. Search / sort / import live in the legacy Header,
+   * while More owns the fixed slot immediately after Import. */
+  .reader-os-app.ros-library-shell:not(.is-knowledge-center)
+    > .header {
+    top: var(--ros-library-actions-top) !important;
+    right: calc(
+      var(--ros-library-header-right) +
+      var(--ros-library-header-more-width) +
+      var(--ros-library-header-more-gap)
+    ) !important;
+    height: var(--ros-control-height) !important;
+    max-height: var(--ros-control-height) !important;
+    align-items: center !important;
+    overflow: visible !important;
+  }
+
+  .reader-os-app.ros-library-shell:not(.is-knowledge-center)
+    > .reader-center-library-topbar {
+    position: absolute !important;
+    top: 0 !important;
+    left: var(--ros-library-header-left) !important;
+    right: var(--ros-library-header-right) !important;
+    width: auto !important;
+    height: calc(
+      var(--ros-library-toolbar-top) + var(--ros-library-toolbar-height)
+    ) !important;
+    min-height: 0 !important;
+    overflow: visible !important;
+    pointer-events: none;
+  }
+
+  .reader-os-app.ros-library-shell:not(.is-knowledge-center)
+    > .reader-center-library-topbar > * {
+    pointer-events: auto;
+  }
+
+  .reader-os-app.reader-os-app.ros-library-shell:not(.is-knowledge-center)
+    .reader-center-library-more-trigger {
+    position: absolute !important;
+    top: var(--ros-library-actions-top) !important;
+    right: 0 !important;
+    left: auto !important;
+    width: var(--ros-library-header-more-width) !important;
+    min-width: var(--ros-library-header-more-width) !important;
+    max-width: var(--ros-library-header-more-width) !important;
+    height: var(--ros-control-height) !important;
+    margin: 0 !important;
+    z-index: 48;
+  }
+
+  /* Row 2: content toolbar. Shelf/filter is left-aligned; count, state and
+   * view controls are right-aligned. This row is independent of the book grid. */
+  .reader-os-app.ros-library-shell:not(.is-knowledge-center)
+    .reader-center-library-shelf-trigger {
+    position: absolute !important;
+    top: var(--ros-library-toolbar-top) !important;
+    left: 0 !important;
+    right: auto !important;
+    height: var(--ros-library-toolbar-height) !important;
+    margin: 0 !important;
+    z-index: 44;
+  }
+
+  .reader-os-app.ros-library-shell:not(.is-knowledge-center)
+    .book-list-header:not(:has(.book-manage-title)) {
+    position: absolute !important;
+    top: var(--ros-library-toolbar-top) !important;
+    left: calc(var(--ros-library-header-left) + 160px) !important;
+    right: var(--ros-library-header-right) !important;
+    bottom: auto !important;
+    width: auto !important;
+    height: var(--ros-library-toolbar-height) !important;
+    min-height: var(--ros-library-toolbar-height) !important;
+    display: flex !important;
+    align-items: center !important;
+    justify-content: flex-end !important;
+    overflow: visible !important;
+    z-index: 43;
+  }
+
+  .reader-os-app.ros-library-shell:not(.is-knowledge-center)
+    .book-list-header:not(:has(.book-manage-title))
+    .book-list-header-right {
+    display: flex !important;
+    align-items: center !important;
+    justify-content: flex-end !important;
+    gap: 10px !important;
+    flex-wrap: nowrap !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
+  }
+
+  /* Row 3: books. Reserve the complete header stack so no toolbar can ever
+   * sit on top of a cover, regardless of cover scale or real-host pane size. */
+  .reader-os-app.ros-library-shell:not(.is-knowledge-center)
+    .book-list-container-parent {
+    top: var(--ros-library-content-top) !important;
+    height: calc(100% - var(--ros-library-content-top)) !important;
+    box-sizing: border-box;
+  }
+}
+
+/* Standard panes keep the same topology; only the utility lane becomes denser. */
+@media (min-width: 1081px) and (max-width: 1240px) {
+  .reader-os-app.ros-library-shell:not(.is-knowledge-center) {
+    --ros-library-toolbar-top: 92px;
+    --ros-library-content-top: 146px;
+  }
+
+  .reader-os-app.ros-library-shell:not(.is-knowledge-center)
+    .book-list-header:not(:has(.book-manage-title)) {
+    left: calc(var(--ros-library-header-left) + 142px) !important;
+  }
+
+  .reader-os-app.ros-library-shell:not(.is-knowledge-center)
+    .book-list-header-right {
+    gap: 8px !important;
+  }
+}

@@ -1,0 +1,5 @@
+import {handdrawnHighlightPreview,handdrawnHighlightStyle} from './handdrawnHighlight';
+declare const it:any,expect:any;
+it('uses a continuous pen stroke without changing text layout',()=>{const p=handdrawnHighlightPreview('#ff0000');expect(p.backgroundRepeat).toBe('no-repeat');expect(p.backgroundSize).toBe('100% 7px');expect(p.backgroundImage).toContain('data:image/svg+xml,');expect(p.boxDecorationBreak).toBe('clone');expect(p).not.toHaveProperty('borderBottom');});
+it('puts the pen stroke on the right for vertical EPUB and underneath PDF fragments',()=>{expect(handdrawnHighlightStyle('#60a5fa',false,true)).toContain('background-position: right');expect(handdrawnHighlightStyle('#60a5fa',true,true)).toContain('background-position: bottom');});
+it('rejects markup in a stored color before constructing an SVG image',()=>{const result=handdrawnHighlightStyle("red' onload='alert(1)",false,false);expect(decodeURIComponent(result.split('data:image/svg+xml,')[1].split('"')[0])).not.toContain('onload');expect(decodeURIComponent(result.split('data:image/svg+xml,')[1].split('"')[0])).toContain('#e34a4a');});

@@ -1,0 +1,227 @@
+From 638df35c571e3bf6826818019b37775a3b4f46b9 Mon Sep 17 00:00:00 2001
+From: lucas275027 <lucas.yelei@icloud.com>
+Date: Thu, 15 Oct 2026 04:38:33 +0800
+Subject: [PATCH] Refresh iframe selection dismissal and portal control styling
+
+---
+ .../popups/popupMenu/component.test.tsx       | 16 +++++++++++
+ src/components/popups/popupMenu/component.tsx | 15 ++++++++--
+ src/pages/manager/manager.css                 |  1 -
+ .../reader/readerUiReaderFoundationV4.css     | 28 +++++++++----------
+ 4 files changed, 43 insertions(+), 17 deletions(-)
+
+diff --git a/src/components/popups/popupMenu/component.test.tsx b/src/components/popups/popupMenu/component.test.tsx
+index b5aff65..b3ec67c 100644
+--- a/src/components/popups/popupMenu/component.test.tsx
++++ b/src/components/popups/popupMenu/component.test.tsx
+@@ -111,6 +111,22 @@ describe("Reader Center selection toolbar", () => {
+     expect(openContainer.props.className).toContain("has-highlight-options");
+     expect(openChildren[1]).not.toBeNull();
+   });
++  it("dismisses selection when pagination changes the source page", () => {
++    const menu = createMenu();
++    menu.UNSAFE_componentWillReceiveProps({...menu.props, chapterDocIndex: 1});
++    expect(menu.props.handleOpenMenu).toHaveBeenLastCalledWith(false);
++  });
++  it("binds scroll dismissal to an iframe loaded after the menu mounts", () => {
++    const menu = createMenu();
++    menu.componentDidMount();
++    const area = document.createElement("div"); area.id = "page-area";
++    const iframe = document.createElement("iframe"); area.append(iframe); document.body.append(area);
++    try {
++      menu.showMenu();
++      iframe.contentDocument!.dispatchEvent(new Event("scroll"));
++      expect(menu.props.handleOpenMenu).toHaveBeenLastCalledWith(false);
++    } finally { menu.componentWillUnmount(); area.remove(); }
++  });
+ 
+   it("creates a new highlight once with the value selected in the picker", () => {
+     const menu = createMenu();
+diff --git a/src/components/popups/popupMenu/component.tsx b/src/components/popups/popupMenu/component.tsx
+index 071a915..0037651 100644
+--- a/src/components/popups/popupMenu/component.tsx
++++ b/src/components/popups/popupMenu/component.tsx
+@@ -35,6 +35,7 @@ class PopupMenu extends React.Component<PopupMenuProps, PopupMenuStates> {
+   isFirstShow: boolean;
+   rect: any;
+   private isCreatingHighlight = false;
++  private selectionDocs: Document[] = [];
+   constructor(props: PopupMenuProps) {
+     super(props);
+     this.highlightUtil = new HighlightUtil(ConfigService);
+@@ -51,6 +52,10 @@ class PopupMenu extends React.Component<PopupMenuProps, PopupMenuStates> {
+     };
+   }
+   UNSAFE_componentWillReceiveProps(nextProps: PopupMenuProps) {
++    if (nextProps.chapterDocIndex !== this.props.chapterDocIndex || nextProps.readerMode !== this.props.readerMode) {
++      this.props.handleOpenMenu(false);
++      return;
++    }
+     if (nextProps.noteKey !== this.props.noteKey) {
+       void this.loadActiveNote(nextProps.noteKey);
+     }
+@@ -69,13 +74,18 @@ class PopupMenu extends React.Component<PopupMenuProps, PopupMenuStates> {
+   componentDidMount() {
+     window.addEventListener("resize", this.hideStaleMenu);
+     document.addEventListener("scroll", this.hideStaleMenu, true);
+-    for (const doc of getIframeDoc(this.props.currentBook.format)) doc?.addEventListener("scroll", this.hideStaleMenu, true);
++    this.bindSelectionScroll();
+   }
+   componentWillUnmount() {
+     window.removeEventListener("resize", this.hideStaleMenu);
+     document.removeEventListener("scroll", this.hideStaleMenu, true);
+-    for (const doc of getIframeDoc(this.props.currentBook.format)) doc?.removeEventListener("scroll", this.hideStaleMenu, true);
++    for (const doc of this.selectionDocs) doc.removeEventListener("scroll", this.hideStaleMenu, true);
+   }
++  bindSelectionScroll = () => {
++    for (const doc of this.selectionDocs) doc.removeEventListener("scroll", this.hideStaleMenu, true);
++    this.selectionDocs = getIframeDoc(this.props.currentBook.format).filter((doc): doc is Document => Boolean(doc));
++    for (const doc of this.selectionDocs) doc.addEventListener("scroll", this.hideStaleMenu, true);
++  };
+   hideStaleMenu = () => { if (this.props.menuMode === "menu") this.props.handleOpenMenu(false); };
+   loadActiveNote = async (noteKey: string) => {
+     if (!noteKey) {
+@@ -130,6 +140,7 @@ class PopupMenu extends React.Component<PopupMenuProps, PopupMenuStates> {
+   showMenu = () => {
+     let rect = this.state.rect;
+     if (!rect) return;
++    this.bindSelectionScroll();
+     this.setState({ isRightEdge: false }, () => {
+       let { posX, posY } = this.getHtmlPosition(rect);
+       this.props.handleOpenMenu(true);
+diff --git a/src/pages/manager/manager.css b/src/pages/manager/manager.css
+index 2e20356..ae00e34 100644
+--- a/src/pages/manager/manager.css
++++ b/src/pages/manager/manager.css
+@@ -483,4 +483,3 @@
+   text-overflow: ellipsis;
+   white-space: nowrap;
+ }
+-
+diff --git a/src/pages/reader/readerUiReaderFoundationV4.css b/src/pages/reader/readerUiReaderFoundationV4.css
+index 595437d..2b9797e 100644
+--- a/src/pages/reader/readerUiReaderFoundationV4.css
++++ b/src/pages/reader/readerUiReaderFoundationV4.css
+@@ -80,7 +80,7 @@
+   font: inherit;
+ }
+ 
+-.viewer :where(
++:is(.viewer, .ros-reader-overlay) :where(
+   .reader-center-library-button,
+   .reader-center-reading-header-actions button,
+   .reader-center-quick-menu-item,
+@@ -143,19 +143,19 @@
+   padding-bottom: 18px;
+ }
+ 
+-.viewer .reader-follow-theme-control {
++:is(.viewer, .ros-reader-overlay) .reader-follow-theme-control {
+   position: relative;
+   padding-right: 42px;
+ }
+ 
+-.viewer .reader-follow-theme-control[aria-pressed="true"] {
++:is(.viewer, .ros-reader-overlay) .reader-follow-theme-control[aria-pressed="true"] {
+   border-color: color-mix(in srgb, var(--ros-reader-ui-brand) 36%, var(--ros-reader-ui-line));
+   background: var(--ros-reader-ui-brand-soft);
+   color: var(--ros-reader-ui-text);
+   font-weight: 650;
+ }
+ 
+-.viewer .reader-follow-theme-control[aria-pressed="true"]::after {
++:is(.viewer, .ros-reader-overlay) .reader-follow-theme-control[aria-pressed="true"]::after {
+   content: "✓";
+   position: absolute;
+   right: 12px;
+@@ -173,14 +173,14 @@
+   font-weight: 800;
+ }
+ 
+-.viewer .reader-font-size-heading {
++:is(.viewer, .ros-reader-overlay) .reader-font-size-heading {
+   display: flex;
+   align-items: center;
+   justify-content: space-between;
+   gap: 12px;
+ }
+ 
+-.viewer .reader-font-size-heading output {
++:is(.viewer, .ros-reader-overlay) .reader-font-size-heading output {
+   min-width: 38px;
+   padding: 2px 8px;
+   border: 1px solid var(--ros-reader-ui-line);
+@@ -191,7 +191,7 @@
+   text-align: center;
+ }
+ 
+-.viewer :where(.reader-font-size-track, .reader-compact-range-track) {
++:is(.viewer, .ros-reader-overlay) :where(.reader-font-size-track, .reader-compact-range-track) {
+   display: grid;
+   grid-template-columns: 24px minmax(0, 1fr) 34px;
+   align-items: center;
+@@ -199,7 +199,7 @@
+   min-width: 0;
+ }
+ 
+-.viewer :where(
++:is(.viewer, .ros-reader-overlay) :where(
+   .reader-font-size-track input[type="range"],
+   .reader-compact-range-track input[type="range"]
+ ) {
+@@ -215,7 +215,7 @@
+   cursor: pointer;
+ }
+ 
+-.viewer :where(
++:is(.viewer, .ros-reader-overlay) :where(
+   .reader-font-size-track input[type="range"],
+   .reader-compact-range-track input[type="range"]
+ )::-webkit-slider-runnable-track {
+@@ -224,7 +224,7 @@
+   background: color-mix(in srgb, var(--ros-reader-ui-text-secondary) 24%, transparent);
+ }
+ 
+-.viewer :where(
++:is(.viewer, .ros-reader-overlay) :where(
+   .reader-font-size-track input[type="range"],
+   .reader-compact-range-track input[type="range"]
+ )::-webkit-slider-thumb {
+@@ -240,14 +240,14 @@
+     0 2px 6px rgba(0, 0, 0, 0.16);
+ }
+ 
+-.viewer :where(
++:is(.viewer, .ros-reader-overlay) :where(
+   .reader-font-size-track input[type="range"],
+   .reader-compact-range-track input[type="range"]
+ ):focus-visible::-webkit-slider-thumb {
+   box-shadow: 0 0 0 4px var(--ros-reader-ui-focus);
+ }
+ 
+-.viewer :where(
++:is(.viewer, .ros-reader-overlay) :where(
+   .reader-font-size-track input[type="range"],
+   .reader-compact-range-track input[type="range"]
+ )::-moz-range-track {
+@@ -257,7 +257,7 @@
+   background: color-mix(in srgb, var(--ros-reader-ui-text-secondary) 24%, transparent);
+ }
+ 
+-.viewer :where(
++:is(.viewer, .ros-reader-overlay) :where(
+   .reader-font-size-track input[type="range"],
+   .reader-compact-range-track input[type="range"]
+ )::-moz-range-thumb {
+@@ -311,7 +311,7 @@
+   overflow: hidden;
+ }
+ 
+-.viewer
++:is(.viewer, .ros-reader-overlay)
+   .reader-center-context-panel--appearance
+   .reader-center-context-panel-body {
+   min-height: 0;
+-- 
+2.50.1 (Apple Git-155)
+

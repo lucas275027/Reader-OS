@@ -1,0 +1,262 @@
+diff --git a/src/reader-ui/reader/ReadingFooter.tsx b/src/reader-ui/reader/ReadingFooter.tsx
+--- a/src/reader-ui/reader/ReadingFooter.tsx
++++ b/src/reader-ui/reader/ReadingFooter.tsx
+@@ -7,6 +7,14 @@
+ import {chapterPagesLeft,pagePreview,countBookCharacters,remainingCharacters} from '../adapters/readingStatistics';
+ import {Button} from '../primitives/Controls';
+ import css from './ReaderChrome.module.css';
++type PageDrag = {
++ map: unknown;
++ requested: number;
++ displayed: number | null;
++ frame: number | null;
++ running: boolean;
++ released: boolean;
++};
+ type Props=Pick<ReaderProps,'currentBook'|'htmlBook'|'readerMode'|'percentage'|'handleFetchPercentage'> & {blocked:boolean;onProgress:(trigger:HTMLButtonElement)=>void};
+ export function ReadingFooter(p:Props){
+  const rendition=p.htmlBook && p.htmlBook.key===p.currentBook.key?p.htmlBook.rendition:null;
+@@ -87,17 +95,69 @@
+  const pagedEpub=p.currentBook.format==='EPUB' && p.readerMode!=='scroll';
+  const position=ready?(max>1?(value-1)/(max-1):0):value/100;
+  const edgeInput=React.useRef<HTMLInputElement>(null);
+- const edgeCommit=React.useRef(jump);
+- edgeCommit.current=jump;
++ const edgeDrag=React.useRef<PageDrag|null>(null);
+  const draggable=Boolean(pagedEpub && p.readerMode==='double' && rendition && !p.blocked);
++ const closeEdgeDrag=(drag:PageDrag)=>{
++  if(edgeDrag.current!==drag)return;
++  if(drag.frame!==null)cancelAnimationFrame(drag.frame);
++  edgeDrag.current=null;
++  cancelDraft();
++ };
++ const scheduleEdgePage=(drag:PageDrag)=>{
++  if(drag.running || drag.frame!==null)return;
++  drag.frame=requestAnimationFrame(async()=>{
++   drag.frame=null;
++   if(edgeDrag.current!==drag)return;
++   drag.running=true;
++   const target=drag.requested;
++   try {
++    if(rendition.bookPageMap!==drag.map)throw new Error('版面已更新，请重新选择位置');
++    if(drag.displayed!==target) {
++     const painted=await rendition.previewBookPage(target,()=>edgeDrag.current===drag &&
++      rendition.bookPageMap===drag.map && drag.requested===target);
++     if(painted)drag.displayed=target;
++    }
++    if(edgeDrag.current!==drag)return;
++    if(drag.released && drag.requested===target) {
++     if(drag.displayed!==null)await rendition.finishBookPagePreview();
++     closeEdgeDrag(drag);
++    }
++   } catch(reason) {
++    if(edgeDrag.current!==drag)return;
++    setError(reason instanceof Error?reason.message:'定位失败，请重试');
++    closeEdgeDrag(drag);
++   } finally {
++    drag.running=false;
++    if(edgeDrag.current===drag && (drag.requested!==target || drag.released))scheduleEdgePage(drag);
++   }
++  });
++ };
++ const updateEdgePage=(target:number,released=false)=>{
++  if(!availableReady)return;
++  const drag=edgeDrag.current??={map:rendition.bookPageMap,requested:target,displayed:null,frame:null,running:false,released:false};
++  drag.requested=target;
++  drag.released=released;
++  stageValue(target);
++  scheduleEdgePage(drag);
++ };
++ const releaseEdgePage=React.useRef(updateEdgePage);
++ releaseEdgePage.current=updateEdgePage;
+  React.useEffect(()=>{
+   const input=edgeInput.current;
+   if(!draggable || !input)return;
+-  // The browser dispatches input while the thumb moves and change on release.
+-  const commit=()=>{void edgeCommit.current(input.valueAsNumber);};
++  const commit=()=>releaseEdgePage.current(input.valueAsNumber,true);
+   input.addEventListener('change',commit);
+-  return()=>input.removeEventListener('change',commit);
+- },[draggable]);
++  return()=>{
++   input.removeEventListener('change',commit);
++   const drag=edgeDrag.current;
++   if(drag?.frame!=null)cancelAnimationFrame(drag.frame);
++   edgeDrag.current=null;
++  };
++ },[draggable,rendition]);
++ const releaseActiveEdgePage=()=>{
++  const drag=edgeDrag.current;
++  if(drag && !drag.released)updateEdgePage(drag.requested,true);
++ };
+  return <>{pagedEpub && rendition && !p.blocked && <div
+   className={css.pagePosition}
+   aria-hidden={draggable?undefined:true}
+@@ -105,13 +165,13 @@
+   style={{'--reader-page-position':Math.max(0,Math.min(1,position))} as React.CSSProperties}
+  >{draggable?<input type="range" ref={edgeInput} aria-label="书页滚动条" aria-orientation="vertical"
+     aria-valuetext={valueText(value)} min={ready?1:0} max={max} step={1} value={value}
+-    disabled={busy||max<=1} onChange={event=>stageValue(event.currentTarget.valueAsNumber)}
+-    onPointerCancel={cancelDraft} onBlur={()=>{if(!inFlight.current)cancelDraft();}}
++    disabled={busy||!availableReady||max<=1} onChange={event=>updateEdgePage(event.currentTarget.valueAsNumber)}
++    onPointerUp={releaseActiveEdgePage} onPointerCancel={releaseActiveEdgePage} onBlur={releaseActiveEdgePage}
+    />:<span aria-hidden="true"/>}</div>}
+  <div ref={root} className={css.readingFooter} hidden={p.blocked} data-active={active||info||draft!==null||busy} onPointerEnter={()=>{hovering.current=true;wake();}} onPointerLeave={()=>{hovering.current=false;wake();}} onFocusCapture={wake} onKeyDown={event=>{if(event.key==='Escape')setInfo(false);}}>
+   <div className={css.footerScrubber} onPointerCancel={cancelDraft}>
+    {draft!==null&&<div className={css.scrubPreview} role="status">{preview&&<strong>{preview}</strong>}<span>{ready?`第 ${draft} / ${max} 页`:`${Math.round(draft)}% · 页码计算中`}</span></div>}
+-   <Slider.Root aria-label="阅读位置" ariaValueText={valueText} value={[value]} min={ready?1:0} max={max} step={1} readOnly={!rendition||busy} onValueChange={stageValue} onValueCommit={values=>{void jump(Array.isArray(values)?values[0]:values);}}>
++   <Slider.Root aria-label="阅读位置" ariaValueText={valueText} value={[value]} min={ready?1:0} max={max} step={1} readOnly={!rendition||busy||edgeDrag.current!==null} onValueChange={stageValue} onValueCommit={values=>{void jump(Array.isArray(values)?values[0]:values);}}>
+     <Slider.Track><Slider.Range/><Slider.Thumb index={0}/></Slider.Track></Slider.Root>
+   </div>
+   <div className={css.footerMeta}>
+diff --git a/src/reader-ui/reader/ReadingFooter.test.tsx b/src/reader-ui/reader/ReadingFooter.test.tsx
+--- a/src/reader-ui/reader/ReadingFooter.test.tsx
++++ b/src/reader-ui/reader/ReadingFooter.test.tsx
+@@ -94,22 +94,42 @@
+  } finally {await act(async()=>root.unmount());}
+ });
+ 
+-it('uses the double-page edge scrollbar to preview while dragging and jump once on release',async()=>{
++it('follows the newest drag target and saves the final spread once',async()=>{
++ jest.useFakeTimers();
+  const host=document.createElement('div'),root=createRoot(host),f=fixture();
++ let finish:(painted:boolean)=>void=()=>{};
++ let allowed:()=>boolean=()=>false;
++ const preview=jest.fn().mockImplementationOnce((_page,guard)=>{
++  allowed=guard;
++  return new Promise(resolve=>{finish=resolve;});
++ }).mockResolvedValue(true);
++ const save=jest.fn();
++ Object.assign(f.rendition,{previewBookPage:preview,finishBookPagePreview:save});
+  try {
+   await act(async()=>root.render(<ReadingFooter {...f.props} readerMode="double"/>));
+   const edge=host.querySelector<HTMLInputElement>('input[type="range"]')!;
+   const setValue=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')!.set!;
++  const move=(page:number)=>{
++   setValue.call(edge,String(page));
++   edge.dispatchEvent(new Event('input',{bubbles:true}));
++  };
+   expect(edge.getAttribute('aria-orientation')).toBe('vertical');
+-  expect(edge.valueAsNumber).toBe(2);
+-  await act(async()=>{
+-   setValue.call(edge,'7');
+-   edge.dispatchEvent(new Event('input',{bubbles:true}));
+-  });
+-  expect(host.querySelector('[role="status"]')?.textContent).toContain('第 7 / 10 页');
+-  expect(f.rendition.goToBookPage).not.toHaveBeenCalled();
++  await act(async()=>move(4));
++  await act(async()=>jest.advanceTimersByTime(20));
++  expect(preview.mock.calls.map((call:any[])=>call[0])).toEqual([4]);
++  await act(async()=>move(6));
++  await act(async()=>move(8));
++  expect(allowed()).toBe(false);
++  await act(async()=>finish(false));
++  await act(async()=>jest.advanceTimersByTime(20));
++  expect(preview.mock.calls.map((call:any[])=>call[0])).toEqual([4,8]);
++  expect(save).not.toHaveBeenCalled();
+   await act(async()=>edge.dispatchEvent(new Event('change',{bubbles:true})));
+-  expect(f.rendition.goToBookPage).toHaveBeenCalledTimes(1);
+-  expect(f.rendition.goToBookPage).toHaveBeenCalledWith(7);
+- } finally {await act(async()=>root.unmount());}
++  await act(async()=>jest.advanceTimersByTime(20));
++  expect(preview).toHaveBeenCalledTimes(2);
++  expect(save).toHaveBeenCalledTimes(1);
++ } finally {
++  await act(async()=>root.unmount());
++  jest.useRealTimers();
++ }
+ });
+diff --git a/src/reader-ui/reader/ReaderSurface.module.css b/src/reader-ui/reader/ReaderSurface.module.css
+--- a/src/reader-ui/reader/ReaderSurface.module.css
++++ b/src/reader-ui/reader/ReaderSurface.module.css
+@@ -95,17 +95,31 @@
+ .surface :global(#page-area[data-reader-restoring] iframe) { visibility:hidden; }
+ 
+ .surface[data-reader-document-flow] :global(#page-area.scrolling-html-viewer-page) {
+- --reader-scroll-thumb:color-mix(in srgb, var(--ui-secondary) 15%, transparent);
++ --reader-scroll-thumb:color-mix(in srgb, var(--ui-secondary) 13%, transparent);
+  scrollbar-color:var(--reader-scroll-thumb) transparent;
+ }
+-.surface[data-reader-document-flow] :global(#page-area.scrolling-html-viewer-page:is([data-reader-scrolling], :focus-within)) {
+- --reader-scroll-thumb:color-mix(in srgb, var(--ui-secondary) 48%, transparent);
++.surface[data-reader-document-flow] :global(#page-area.scrolling-html-viewer-page[data-reader-scrolling]),
++.surface[data-reader-document-flow] :global(#page-area.scrolling-html-viewer-page:has(iframe:focus-visible)) {
++ --reader-scroll-thumb:color-mix(in srgb, var(--ui-secondary) 38%, transparent);
+ }
+-.surface[data-reader-document-flow] :global(#page-area.scrolling-html-viewer-page::-webkit-scrollbar-thumb) {
+- background-color:var(--reader-scroll-thumb);
+-}
+-.surface[data-reader-document-flow] :global(#page-area.scrolling-html-viewer-page::-webkit-scrollbar-thumb:hover) {
+- background-color:color-mix(in srgb, var(--ui-secondary) 62%, transparent);
++@supports selector(::-webkit-scrollbar) {
++ /* Keep the native grab area wider than the visible thumb. */
++ .surface[data-reader-document-flow] :global(#page-area.scrolling-html-viewer-page) {
++  scrollbar-width:auto;
++  scrollbar-color:auto;
++ }
++ .surface[data-reader-document-flow] :global(#page-area.scrolling-html-viewer-page::-webkit-scrollbar:vertical) {
++  width:7px;
++ }
++ .surface[data-reader-document-flow] :global(#page-area.scrolling-html-viewer-page::-webkit-scrollbar-thumb:vertical) {
++  border:2px solid transparent;
++  border-radius:99px;
++  background:var(--reader-scroll-thumb) padding-box;
++ }
++ .surface[data-reader-document-flow] :global(#page-area.scrolling-html-viewer-page::-webkit-scrollbar-thumb:vertical:hover),
++ .surface[data-reader-document-flow] :global(#page-area.scrolling-html-viewer-page::-webkit-scrollbar-thumb:vertical:active) {
++  background-color:color-mix(in srgb, var(--ui-secondary) 56%, transparent);
++ }
+ }
+ @media (prefers-reduced-motion: no-preference) {
+  .surface[data-reader-document-flow] :global(#page-area.scrolling-html-viewer-page) {
+@@ -114,6 +128,9 @@
+ }
+ @media (forced-colors:active) {
+  .surface[data-reader-document-flow] :global(#page-area.scrolling-html-viewer-page) { scrollbar-color:auto; }
++ .surface[data-reader-document-flow] :global(#page-area.scrolling-html-viewer-page::-webkit-scrollbar-thumb:vertical) {
++  background:CanvasText padding-box;
++ }
+ }
+ .leftDock, .rightDock {
+  inset-block-start:54px;
+diff --git a/src/reader-ui/adapters/enginePagination.test.ts b/src/reader-ui/adapters/enginePagination.test.ts
+--- a/src/reader-ui/adapters/enginePagination.test.ts
++++ b/src/reader-ui/adapters/enginePagination.test.ts
+@@ -13,7 +13,7 @@
+  const create=jest.fn(()=>({host,iframe:{contentDocument:measure},dispose:()=>{}}));
+  const columns=jest.fn();
+  const Renderer=load('renders/GeneralRender.ts',name=>name.includes('EventEmitter')?{__esModule:true,default:class{}}:name.includes('bookPageMap')?map:name.includes('bookPaginator')?{...pages,createPaginationMeasurementHost:create}:name.includes('layoutUtil')?{...layout,handleLayout:columns}:name.includes('navigationUtil')?layout:name.includes('/common')?{getBlockElement:()=>[{offsetLeft:0}]}:{__esModule:true,default:{}}).default;
+- return {Renderer,map,create,columns};
++ return {Renderer,map,create,columns,chapter:layout.handleRenderChapter};
+ }
+ it('does not record an intermediate chapter position for a compound page jump',async()=>{
+  const {Renderer,map}=engine(),r:any=Object.create(Renderer.prototype);
+@@ -93,3 +93,28 @@
+  expect(scroll.mock.calls).toEqual([[rendition.element, 'double', 'Excerpt', 'ignore', 'two.xhtml', undefined, doc]]);
+  expect(rendition.record).toHaveBeenCalledTimes(1);
+ });
++
++
++it('shows live spreads without reloading the current chapter and positions a new chapter before rendering', async () => {
++ const {Renderer,map,chapter}=engine();
++ const rendition:any=Object.create(Renderer.prototype);
++ const matchingLocation={chapterDocIndex:0};
++ const order:string[]=[];
++ Object.assign(rendition,{
++  readerMode:'double', bookPageMap:map.createBookPageMap([4,4]),
++  tempLocation:matchingLocation, chapterDocList:[{href:'one',label:'第一章'},{href:'two',label:'第二章'}],
++  getDocument:()=>({}), getIframe:()=>({}), positionPage:(page:number)=>{order.push(`page ${page}`);},
++  record:jest.fn(), trigger:(name:string)=>order.push(name),
++ });
++ expect(await rendition.previewBookPage(3,()=>true)).toBe(true);
++ expect(order).toEqual(['page 3']);
++ expect(rendition.record).not.toHaveBeenCalled();
++ expect(chapter).not.toHaveBeenCalled();
++ chapter.mockResolvedValueOnce(false);
++ expect(await rendition.previewBookPage(7,()=>true)).toBe(false);
++ expect(order).toEqual(['page 3']);
++ chapter.mockResolvedValueOnce(true);
++ expect(await rendition.previewBookPage(7,()=>true)).toBe(true);
++ expect(chapter.mock.calls[1][10]).toBe(false);
++ expect(order).toEqual(['page 3','page 3','rendered']);
++});

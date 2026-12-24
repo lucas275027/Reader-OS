@@ -1,0 +1,23 @@
+From 19c8c9695e3dc066aa87d1bfc0c7ac7780fa7c3b Mon Sep 17 00:00:00 2001
+From: lucas275027 <lucas.yelei@icloud.com>
+Date: Tue, 20 Oct 2026 23:26:25 +0800
+Subject: [PATCH] Separate return location control from footer progress
+
+---
+ src/reader-ui/reader/ReaderSurface.module.css | 3 +++
+ 1 file changed, 3 insertions(+)
+
+diff --git a/src/reader-ui/reader/ReaderSurface.module.css b/src/reader-ui/reader/ReaderSurface.module.css
+index 26dacd2..d920da6 100644
+--- a/src/reader-ui/reader/ReaderSurface.module.css
++++ b/src/reader-ui/reader/ReaderSurface.module.css
+@@ -21,3 +21,6 @@
+ .surface :global(.background),.surface :global(.background-box1){border:0;box-shadow:none;border-radius:18px;}
+ /* The decorative frame must not repaint the actual paper with a derived legacy color. */
+ .surface :global(.background-box1){background:transparent;}
++/* The legacy return control occupies a separate row above shell progress. */
++.surface :global(.jump-return-button-container){bottom:calc(var(--reader-center-shell-bottom,40px) + 68px);}
++.surface :global(.jump-return-button){background:var(--ui-subtle);color:var(--ui-secondary);border:1px solid var(--ui-border-subtle);opacity:1;}
+-- 
+2.50.1 (Apple Git-155)
+

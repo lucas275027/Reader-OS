@@ -1,0 +1,136 @@
+diff --git a/src/renders/GeneralRender.ts b/src/renders/GeneralRender.ts
+--- a/src/renders/GeneralRender.ts
++++ b/src/renders/GeneralRender.ts
+@@ -533,17 +533,20 @@
+     };
+     let { text, chapterTitle, chapterDocIndex, chapterHref, count, page, cfi } =
+       bookLocation;
++    const href = chapterHref || "";
++    const deferPosition = this.format === "EPUB" || this.format === "CACHE";
+     await handleRenderChapter(
+-      parseInt(chapterDocIndex),
++      parseInt(chapterDocIndex) || 0,
+       chapterTitle,
+-      chapterHref,
++      href,
+       this.chapterDocList,
+       this.element,
+       this.readerMode,
+       this.format,
+       this.tempLocation,
+       doc,
+-      iframe
++      iframe,
++      deferPosition ? false : ""
+     );
+     if (cfi) {
+       const cfiInfo = new CFI(cfi, {});
+@@ -576,15 +579,23 @@
+         }
+       }
+     }
+-    await handleScrollPosition(
++    const positioned = await handleScrollPosition(
+       this.element,
+       this.readerMode,
+       text,
+       count,
+-      "",
++      deferPosition ? href : "",
+       page,
+       doc
+     );
++    if (deferPosition && !positioned) {
++      const locatedChapter = text && href.includes("#") && await handleScrollPosition(
++        this.element, this.readerMode, "", "", href, "", doc
++      );
++      if (!locatedChapter) {
++        await handleScrollPosition(this.element, this.readerMode, "", "", "", "", doc);
++      }
++    }
+     rangy.init();
+     await this.record();
+     this.trigger("rendered");
+diff --git a/src/utils/navigationUtil.ts b/src/utils/navigationUtil.ts
+--- a/src/utils/navigationUtil.ts
++++ b/src/utils/navigationUtil.ts
+@@ -331,7 +331,7 @@
+   tempLocation: any,
+   doc: Document,
+   iframe: any,
+-  targetHref = ""
++  targetHref: string | false = ""
+ ) => {
+   if (
+     (chapterTitle && !chapterDocIndex) ||
+@@ -368,13 +368,10 @@
+   const chapter = chapterDocList[chapterDocIndex];
+   if (!chapter) throw new Error("无法读取目标章节");
+   const reuseChapter = loadedChapterByDocument.get(doc) === chapter &&
+-    getChapterAnchor(doc, targetHref) !== null;
++    (targetHref === false || getChapterAnchor(doc, targetHref) !== null);
+   if (!reuseChapter) {
+     // Read and prepare the source while the previous chapter is still visible.
+-    let chapterText = await handleOneChapterDoc(
+-      chapter.text,
+-      false
+-    );
++    const chapterText = await handleOneChapterDoc(chapter.text, false);
+     let bodyAttrs = getBodyAttributes(chapterText);
+     const viewport = getViewportSize(chapterText);
+     doc.body.innerHTML = chapterText;
+@@ -469,8 +466,10 @@
+   tempLocation.text = "";
+   tempLocation.xpath = `/body/DocFragment[${chapterDocIndex + 1}]`;
+   tempLocation.timestamp = parseInt(new Date().getTime() / 1000 + "");
+-  const destination = getChapterAnchor(doc, targetHref) ? targetHref : "";
+-  await handleScrollPosition(element, readerMode, "", "", destination, "", doc);
++  if (targetHref !== false) {
++    const destination = getChapterAnchor(doc, targetHref) ? targetHref : "";
++    await handleScrollPosition(element, readerMode, "", "", destination, "", doc);
++  }
+ };
+ 
+ export function getBodyAttributes(htmlStr: string) {
+@@ -586,7 +585,7 @@
+       );
+     });
+     if (targetNodeList.length === 0) {
+-      return;
++      return false;
+     }
+     targetNode = getCloestBlock(targetNodeList[0], element, readerMode);
+     if (vertical) {
+@@ -612,7 +611,7 @@
+     }
+   } else if (href && href.indexOf("#") > -1) {
+     const anchor = getChapterAnchor(doc, href);
+-    if (!anchor) return;
++    if (!anchor) return false;
+     targetNode = getCloestBlock(anchor, element, readerMode);
+     if (vertical) {
+       top = targetNode
+@@ -641,6 +640,7 @@
+   } else {
+     targetNode.scrollIntoView();
+   }
++  return true;
+ };
+ 
+ export const getCloestBlock = (
+diff --git a/src/utils/layoutUtil.ts b/src/utils/layoutUtil.ts
+--- a/src/utils/layoutUtil.ts
++++ b/src/utils/layoutUtil.ts
+@@ -800,6 +800,12 @@
+   if (readerMode === "scroll") {
+     return;
+   }
++  const paginationStyle = doc.createElement("style");
++  paginationStyle.textContent = `
++    html, body { scrollbar-width: none !important; }
++    html::-webkit-scrollbar, body::-webkit-scrollbar { display: none !important; }
++  `;
++  doc.head.appendChild(paginationStyle);
+   let scale = readerMode === "double" ? 2 : 1;
+   if (vertical) {
+     let section = Math.floor(element.clientHeight / 12);

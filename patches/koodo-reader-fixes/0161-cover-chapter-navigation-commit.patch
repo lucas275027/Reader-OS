@@ -1,0 +1,72 @@
+diff --git a/src/reader-ui/adapters/enginePagination.test.ts b/src/reader-ui/adapters/enginePagination.test.ts
+--- a/src/reader-ui/adapters/enginePagination.test.ts
++++ b/src/reader-ui/adapters/enginePagination.test.ts
+@@ -29,3 +29,37 @@
+  const result=await r.measureBookChapterPages(new AbortController().signal);
+  expect(create.mock.calls[0].slice(1)).toEqual([800,500]);expect(columns).toHaveBeenCalledTimes(1);expect(columns.mock.calls[0][1]).toBe('double');expect(result.chapterPages).toEqual([4]);
+ });
++
++it('keeps the old chapter visible while loading and locates an anchor without resetting the iframe', async () => {
++ const doc=document.implementation.createHTMLDocument('reader');
++ doc.body.innerHTML='<p>Previous chapter</p>';
++ const previous=doc.body.firstElementChild;
++ const host=document.createElement('div'),iframe={height:'640px'},position={};
++ let finish:(html:string)=>void=()=>{};
++ const loadChapter=jest.fn(()=>new Promise(resolve=>{finish=resolve;}));
++ const scroll=jest.fn(),originalScroll=HTMLElement.prototype.scrollIntoView;
++ HTMLElement.prototype.scrollIntoView=scroll;
++ try {
++  const {handleRenderChapter}=load('utils/navigationUtil.ts',name=>{
++   if(name.includes('layoutUtil'))return {handleIframeHeight:jest.fn(async()=>{}),handleOneChapterDoc:loadChapter,isVerticalLayout:()=>false,convertStyleNum:(value:unknown)=>Number(value)||0};
++   if(name.includes('/common'))return {getViewportSize:()=>null,getStylePxNumber:()=>0,mergeStyleStrings:()=>''};
++   return {};
++  });
++  const chapters=[{label:'First',href:'one.xhtml',text:{size:1}},{label:'Second',href:'two.xhtml',text:{size:1}}];
++  const render=(href:string)=>handleRenderChapter(1,'Second',href,chapters,host,'scroll','EPUB',position,doc,iframe,href);
++  const opening=render('two.xhtml#first.part');
++  expect(doc.body.firstElementChild).toBe(previous);
++  expect(iframe.height).toBe('640px');
++  expect(scroll).not.toHaveBeenCalled();
++  finish('<p id="first.part">First part</p><p id="second:part">Second part</p>');
++  await opening;
++  const first=doc.getElementById('first.part');
++  expect(scroll.mock.instances).toEqual([first]);
++  await render('two.xhtml#second%3Apart');
++  expect(doc.getElementById('first.part')).toBe(first);
++  expect(loadChapter).toHaveBeenCalledTimes(1);
++  expect(scroll.mock.instances).toEqual([first,doc.getElementById('second:part')]);
++ } finally {
++  HTMLElement.prototype.scrollIntoView=originalScroll;
++ }
++});
+diff --git a/src/reader-ui/adapters/contentsCommands.ts b/src/reader-ui/adapters/contentsCommands.ts
+--- a/src/reader-ui/adapters/contentsCommands.ts
++++ b/src/reader-ui/adapters/contentsCommands.ts
+@@ -33,7 +33,8 @@
+   if(!rendition) throw new Error('正文尚未准备好');
+   busy=true;
+   try {
+-   const previous=readPosition();
++   const position = readPosition();
++   const previous = position && typeof position === 'object' ? { ...position } : position;
+    await rendition.goToChapter(node.index,node.href,node.label);
+    if(!isCurrent()) return;
+    onHistory(previous);onSuccess(node);
+diff --git a/src/reader-ui/adapters/contentsCommands.test.ts b/src/reader-ui/adapters/contentsCommands.test.ts
+--- a/src/reader-ui/adapters/contentsCommands.test.ts
++++ b/src/reader-ui/adapters/contentsCommands.test.ts
+@@ -28,3 +28,14 @@
+  let node=buildContentsTree([chapter])[0];while(node.children.length)node=node.children[0];
+  expect(node.id.length).toBeLessThan(2000);
+ });
++
++it('keeps a snapshot of the prior location when the rendition mutates its position', async () => {
++ const position={chapterHref:'one.xhtml',percentage:0.2};
++ const onHistory=jest.fn();
++ const commands=createContentsCommands({
++  rendition:{goToChapter:async()=>{position.chapterHref='two.xhtml';position.percentage=0.7;}},
++  readPosition:()=>position,onHistory,onSuccess:jest.fn(),isCurrent:()=>true,
++ });
++ await commands.jump({id:'two',label:'Second chapter',href:'two.xhtml',index:1,ancestors:[],children:[]});
++ expect(onHistory).toHaveBeenCalledWith({chapterHref:'one.xhtml',percentage:0.2});
++});

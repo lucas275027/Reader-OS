@@ -1,0 +1,38 @@
+.contents{display:grid;gap:10px;min-width:0;color:var(--ui-text);}
+.contents>input{inline-size:100%;box-sizing:border-box;}
+.actions{display:flex;align-items:center;gap:8px 12px;flex-wrap:wrap;min-block-size:28px;}
+.actions>span{margin-inline-end:auto;font-size:12px;color:var(--ui-muted);}
+.expandActions{display:flex;align-items:center;gap:2px;flex-wrap:wrap;}
+.expandActions button{font-size:12px;}
+.contents :global(.brick-tree){--brick-tree-padding:0px;--brick-tree-depth-indent:12px;--brick-tree-row-padding-inline:0px;--brick-tree-row-padding-block:12px;--brick-tree-row-gap:5px;--brick-tree-selected-background:transparent;--brick-tree-selected-foreground:var(--ui-accent-text);}
+.contents [data-slot="tree-item-content"]{min-height:48px;border-bottom:1px solid var(--ui-border-subtle);border-radius:0;}
+.contents [data-slot="tree-indicator"]{inline-size:12px;block-size:12px;}
+.contents [data-slot="tree-item-text"]{flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:13px;line-height:1.7;font-weight:400;}
+.contents [aria-current="location"]>[data-slot="tree-item-content"]{color:var(--ui-accent-text);}
+.contents [aria-current="location"]>[data-slot="tree-item-content"] [data-slot="tree-item-text"]{font-weight:600;}
+/* Pointer selection stays quiet; keyboard users retain the Tree focus cue. */
+.contents :global(.brick-tree):not(:focus-visible){--brick-tree-focus-ring-width:0px;}
+
+:global([data-reader-split]) .contents { gap:5px; }
+:global([data-reader-split]) .contents :global(.brick-input) {
+ --brick-input-background:var(--ui-subtle);
+ --brick-input-border:transparent;
+ --brick-input-radius:7px;
+ --brick-input-min-block-size:34px;
+}
+:global([data-reader-split]) .contents :global(.brick-tree) {
+ --brick-tree-row-padding-inline:6px;
+ --brick-tree-row-padding-block:3px;
+ --brick-tree-depth-indent:12px;
+ --brick-tree-selected-background:var(--ui-accent-soft);
+}
+:global([data-reader-split]) .contents [data-slot="tree-item-content"] {
+ min-height:34px;
+ border:0;
+ border-radius:6px;
+}
+:global([data-reader-split]) .contents [data-slot="tree-item-text"] { line-height:1.45; }
+:global([data-reader-split]) .contents [aria-current="location"] > [data-slot="tree-item-content"] {
+ background:var(--ui-accent-soft);
+}
+:global([data-reader-split]) .expandActions button { font-size:11px; font-weight:400; }

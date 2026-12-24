@@ -1,0 +1,11 @@
+import {EditorState,StateEffect,StateField} from '@codemirror/state';
+import {EditorView} from '@codemirror/view';
+import {createAnnotationEditorExtension} from '../src/annotations/AnnotationEditorExtension';
+const toggle=StateEffect.define<boolean>();
+const live=StateField.define<boolean>({create:()=>true,update:(value,tr)=>tr.effects.reduce((v,e)=>e.is(toggle)?e.value:v,value)});
+const doc=await (await fetch('/sample.md')).text();
+const view=new EditorView({parent:document.querySelector('#editor')!,state:EditorState.create({doc,extensions:[live,createAnnotationEditorExtension(s=>s.field(live)),EditorView.lineWrapping,EditorView.theme({'&':{fontSize:'16px'},'.cm-content':{fontFamily:'-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif'},'.cm-scroller':{overflow:'auto'}})]})});
+const mode=document.querySelector<HTMLButtonElement>('#mode')!;
+mode.onclick=()=>{const next=!view.state.field(live);view.dispatch({effects:toggle.of(next)});document.querySelector('#editor')!.classList.toggle('is-live-preview',next);mode.textContent=next?'查看源码':'返回实时编辑';};
+const check=document.querySelector<HTMLButtonElement>('#check')!;
+check.onclick=()=>{const content=document.querySelector('.cm-content')!;const markers=[...content.querySelectorAll('.cm-line')].filter(e=>/rc-start:|rc-end:|^\^rc-/.test(e.textContent||''));document.querySelector('#result')!.textContent=`可见标记行 ${markers.length} · 原始 Markdown ${view.state.doc.toString()===doc?'完整':'已有编辑'} · ${view.state.field(live)?'实时编辑':'源码模式'}`;};

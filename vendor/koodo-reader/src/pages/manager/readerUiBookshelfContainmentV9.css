@@ -1,0 +1,58 @@
+/* Reader OS 0122 · real-host bookshelf containment.
+ * Presentation-only corrections from Lucas's Obsidian acceptance screenshots:
+ * keep the list cover inside its row surface and keep the scope select readable.
+ */
+
+/* List mode: stop combining an in-flow cover with an absolutely positioned
+ * text block. The row itself owns both columns, so its rounded surface visibly
+ * contains the thumbnail at every real-host size. */
+.reader-os-app.reader-os-app.reader-os-app.ros-library-shell:not(.is-knowledge-center)
+  .book-list-item-container {
+  display: grid !important;
+  grid-template-columns: 44px minmax(0, 1fr) !important;
+  align-items: center !important;
+  column-gap: 12px !important;
+  min-height: 68px !important;
+  padding: 6px 10px !important;
+  overflow: hidden !important;
+  box-sizing: border-box !important;
+}
+
+.reader-os-app.reader-os-app.reader-os-app.ros-library-shell:not(.is-knowledge-center)
+  .book-list-item-container .book-item-list-cover {
+  grid-column: 1 !important;
+  position: relative !important;
+  inset: auto !important;
+  width: 43px !important;
+  min-width: 43px !important;
+  max-width: 43px !important;
+  margin: 0 !important;
+  align-self: center !important;
+  overflow: hidden !important;
+  border-radius: 7px !important;
+}
+
+.reader-os-app.reader-os-app.reader-os-app.ros-library-shell:not(.is-knowledge-center)
+  .book-list-item-container .book-item-list-cover .book-item-image {
+  display: block !important;
+  width: 100% !important;
+  max-width: 100% !important;
+  height: auto !important;
+  margin: 0 !important;
+}
+
+.reader-os-app.reader-os-app.reader-os-app.ros-library-shell:not(.is-knowledge-center)
+  .book-list-item-container .book-item-list-title {
+  grid-column: 2 !important;
+  position: relative !important;
+  inset: auto !important;
+  left: auto !important;
+  top: auto !important;
+  width: 100% !important;
+  min-width: 0 !important;
+  height: auto !important;
+  min-height: 0 !important;
+  margin: 0 !important;
+  padding: 0 14px 0 0 !important;
+  box-sizing: border-box !important;
+}

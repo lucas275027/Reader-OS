@@ -1,0 +1,25 @@
+/* Translucency stays on the floating menu. */
+.menu {
+  background: var(--ui-overlay);
+  color: var(--ui-text);
+  border: 1px solid var(--ui-border-subtle);
+  border-radius: var(--reader-ui-radius);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 14%);
+}
+@supports (backdrop-filter: blur(1px)) {
+  @media (prefers-reduced-transparency: no-preference) {
+    .menu { background: var(--reader-floating); backdrop-filter: blur(16px); }
+  }
+}
+
+/* Atom marks the surface once its position is ready. Keep its placement independent of motion. */
+.arrival.arrival {
+ opacity:0;
+ translate:none;
+ scale:none;
+ transition:opacity 110ms ease-out;
+}
+.arrival.arrival[data-positioned][data-state="open"] { opacity:1; }
+@media (prefers-reduced-motion: reduce) {
+ .arrival.arrival { transition:none; }
+}

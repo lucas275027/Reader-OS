@@ -1,0 +1,3706 @@
+From 3f75f61f6402c3950eb8e3cfb254e236f3bf841e Mon Sep 17 00:00:00 2001
+From: lucas275027 <lucas.yelei@icloud.com>
+Date: Fri, 16 Oct 2026 12:29:31 +0800
+Subject: [PATCH] feat(reader-ui): rebuild knowledge workspace editing and
+ bounded sharing
+
+---
+ .../readerKnowledgeCenter/CreateCardPanel.tsx | 397 ++--------------
+ .../readerKnowledgeCenter/ExcerptList.tsx     | 263 +----------
+ .../KnowledgeCardExport.tsx                   | 218 +--------
+ .../KnowledgeCardGallery.tsx                  |  68 +--
+ .../KnowledgeCardInspector.tsx                | 436 +-----------------
+ .../KnowledgeCardList.tsx                     |  51 +-
+ .../KnowledgeCenterShell.tsx                  | 208 +--------
+ .../readerKnowledgeCenter/ThemeView.tsx       | 103 +----
+ src/containers/lists/cardList/component.tsx   | 313 +------------
+ src/containers/lists/noteList/component.tsx   | 188 +-------
+ src/pages/manager/component.tsx               |  15 +-
+ .../adapters/annotationPresentation.test.ts   |  25 +
+ .../adapters/annotationPresentation.ts        |  23 +
+ .../adapters/knowledgeCommands.test.ts        |  77 ++++
+ src/reader-ui/adapters/knowledgeCommands.ts   |  96 ++++
+ src/reader-ui/adapters/relatedKnowledge.ts    |  36 ++
+ src/reader-ui/knowledge/AnnotationStream.tsx  |  84 ++++
+ .../knowledge/AnnotationWorkspace.tsx         |  38 ++
+ .../knowledge/KnowledgeCardEditor.test.tsx    | 100 ++++
+ .../knowledge/KnowledgeCardEditor.tsx         | 139 ++++++
+ src/reader-ui/knowledge/KnowledgeCards.tsx    |  25 +
+ .../knowledge/KnowledgeInspector.tsx          | 134 ++++++
+ .../knowledge/KnowledgeSharePanel.module.css  |   1 +
+ .../knowledge/KnowledgeSharePanel.test.tsx    | 108 +++++
+ .../knowledge/KnowledgeSharePanel.tsx         | 110 +++++
+ src/reader-ui/knowledge/KnowledgeThemes.tsx   |  60 +++
+ .../knowledge/KnowledgeWorkspace.module.css   |   3 +
+ .../knowledge/KnowledgeWorkspace.tsx          |  66 +++
+ .../knowledge/portableMarkdown.test.ts        |  34 ++
+ src/reader-ui/knowledge/portableMarkdown.ts   |  20 +
+ 30 files changed, 1248 insertions(+), 2191 deletions(-)
+ create mode 100644 src/reader-ui/adapters/annotationPresentation.test.ts
+ create mode 100644 src/reader-ui/adapters/annotationPresentation.ts
+ create mode 100644 src/reader-ui/adapters/knowledgeCommands.test.ts
+ create mode 100644 src/reader-ui/adapters/knowledgeCommands.ts
+ create mode 100644 src/reader-ui/adapters/relatedKnowledge.ts
+ create mode 100644 src/reader-ui/knowledge/AnnotationStream.tsx
+ create mode 100644 src/reader-ui/knowledge/AnnotationWorkspace.tsx
+ create mode 100644 src/reader-ui/knowledge/KnowledgeCardEditor.test.tsx
+ create mode 100644 src/reader-ui/knowledge/KnowledgeCardEditor.tsx
+ create mode 100644 src/reader-ui/knowledge/KnowledgeCards.tsx
+ create mode 100644 src/reader-ui/knowledge/KnowledgeInspector.tsx
+ create mode 100644 src/reader-ui/knowledge/KnowledgeSharePanel.module.css
+ create mode 100644 src/reader-ui/knowledge/KnowledgeSharePanel.test.tsx
+ create mode 100644 src/reader-ui/knowledge/KnowledgeSharePanel.tsx
+ create mode 100644 src/reader-ui/knowledge/KnowledgeThemes.tsx
+ create mode 100644 src/reader-ui/knowledge/KnowledgeWorkspace.module.css
+ create mode 100644 src/reader-ui/knowledge/KnowledgeWorkspace.tsx
+ create mode 100644 src/reader-ui/knowledge/portableMarkdown.test.ts
+ create mode 100644 src/reader-ui/knowledge/portableMarkdown.ts
+
+diff --git a/src/components/readerKnowledgeCenter/CreateCardPanel.tsx b/src/components/readerKnowledgeCenter/CreateCardPanel.tsx
+index d5a9158..4155e02 100644
+--- a/src/components/readerKnowledgeCenter/CreateCardPanel.tsx
++++ b/src/components/readerKnowledgeCenter/CreateCardPanel.tsx
+@@ -1,6 +1,7 @@
+-import React from "react";
+-import NoteModel from "../../models/Note";
+-
++import React from 'react';
++import type NoteModel from '../../models/Note';
++import { KnowledgeCardEditor } from '../../reader-ui/knowledge/KnowledgeCardEditor';
++import { createKnowledgeCommands } from '../../reader-ui/adapters/knowledgeCommands';
+ export interface KnowledgeCardSummary {
+   id: string;
+   title: string;
+@@ -15,371 +16,45 @@ export interface KnowledgeCardSummary {
+   createdAt: number;
+   updatedAt: number;
+ }
+-
+-type KnowledgeCardType =
+-  | "concept"
+-  | "viewpoint"
+-  | "method"
+-  | "model"
+-  | "case"
+-  | "data"
+-  | "quote"
+-  | "question";
+-
+-interface KnowledgeCardSuggestion {
+-  title: string;
+-  statement: string;
+-  cardType: KnowledgeCardType;
+-  tags: string[];
+-  aiInsight?: string;
+-}
+-
+-interface CreateCardPanelProps {
++interface Props {
+   source: NoteModel;
+   bookName: string;
+   relatedCards: KnowledgeCardSummary[];
+   onClose: () => void;
+   onSaved: () => Promise<void> | void;
+ }
+-
+-interface CreateCardPanelState {
+-  cardId: string;
+-  createdAt: number;
+-  title: string;
+-  statement: string;
+-  reflection: string;
+-  cardType: KnowledgeCardType;
+-  tags: string;
+-  relatedCardIds: string[];
+-  aiInsight: string;
+-  aiLoading: boolean;
+-  saving: boolean;
+-  error: string;
+-}
+-
+-const newRequestId = (prefix: string) =>
+-  `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
+-
+-class CreateCardPanel extends React.Component<
+-  CreateCardPanelProps,
+-  CreateCardPanelState
+-> {
+-  constructor(props: CreateCardPanelProps) {
+-    super(props);
++export default function CreateCardPanel({
++  source,
++  bookName,
++  relatedCards,
++  onClose,
++  onSaved
++}: Props) {
++  const lifetime = React.useMemo(() => new AbortController(), [source.key]);
++  React.useEffect(() => () => lifetime.abort(), [lifetime]);
++  const commands = React.useMemo(() => createKnowledgeCommands(lifetime.signal), [lifetime]);
++  const initial = React.useMemo<KnowledgeCardSummary>(() => {
+     const now = Date.now();
+-    this.state = {
+-      cardId: `reader-card-${now}-${Math.random().toString(36).slice(2, 8)}`,
+-      createdAt: now,
+-      title: props.source.chapter || props.bookName || "阅读知识卡",
+-      statement: props.source.text || "",
+-      reflection: "",
+-      cardType: "viewpoint",
+-      tags: (props.source.tag || []).join(", "),
++    return {
++      id: `reader-card-${now}-${Math.random().toString(36).slice(2, 8)}`,
++      title: source.chapter || bookName || '阅读知识卡',
++      statement: source.text || '',
++      reflection: '',
++      cardType: 'viewpoint',
++      tags: [...(source.tag || [])],
++      sourceAnnotationIds: [source.key],
++      sourceBookKeys: [source.bookKey],
+       relatedCardIds: [],
+-      aiInsight: "",
+-      aiLoading: false,
+-      saving: false,
+-      error: "",
+-    };
+-  }
+-
+-  requestHost = <T,>(
+-    payload: Record<string, unknown>,
+-    responseType: string
+-  ): Promise<T> => {
+-    const requestId = String(payload.requestId || "");
+-    return new Promise((resolve, reject) => {
+-      const parentWindow = window.parent;
+-      let timer: ReturnType<typeof setTimeout> | null = null;
+-      const cleanup = () => {
+-        window.removeEventListener("message", onMessage);
+-        if (timer) clearTimeout(timer);
+-      };
+-      const onMessage = (event: MessageEvent) => {
+-        const data = event.data;
+-        if (
+-          event.source !== parentWindow ||
+-          !data ||
+-          typeof data !== "object" ||
+-          data.type !== responseType ||
+-          data.requestId !== requestId
+-        ) {
+-          return;
+-        }
+-        cleanup();
+-        if (typeof data.error === "string" && data.error) {
+-          reject(new Error(data.error));
+-          return;
+-        }
+-        resolve(data as T);
+-      };
+-      window.addEventListener("message", onMessage);
+-      timer = setTimeout(() => {
+-        cleanup();
+-        reject(new Error("Reader OS 响应超时，请重试"));
+-      }, 12000);
+-      parentWindow.postMessage(payload, "*");
+-    });
+-  };
+-
+-  normalizedTags = () =>
+-    this.state.tags
+-      .split(/[,，\n]/)
+-      .map((tag) => tag.trim().replace(/^#/, ""))
+-      .filter((tag, index, all) => tag && all.indexOf(tag) === index)
+-      .slice(0, 32);
+-
+-  applySuggestion = (suggestion: KnowledgeCardSuggestion) => {
+-    this.setState({
+-      title: suggestion.title,
+-      statement: suggestion.statement,
+-      cardType: suggestion.cardType,
+-      tags: suggestion.tags.join(", "),
+-      aiInsight: suggestion.aiInsight || "",
+-      error: "",
+-    });
+-  };
+-
+-  requestAiSuggestion = async () => {
+-    this.setState({ aiLoading: true, error: "" });
+-    const requestId = newRequestId("knowledge-suggest");
+-    try {
+-      const result = await this.requestHost<{
+-        suggestion?: KnowledgeCardSuggestion;
+-      }>(
+-        {
+-          type: "reader-center:knowledge-card-suggest",
+-          requestId,
+-          annotationIds: [this.props.source.key],
+-          existingTags: this.normalizedTags(),
+-        },
+-        "reader-center:knowledge-card-suggestion"
+-      );
+-      if (!result.suggestion) {
+-        throw new Error("AI 没有返回可用建议");
+-      }
+-      this.applySuggestion(result.suggestion);
+-      this.setState({ aiLoading: false });
+-    } catch (error) {
+-      this.setState({
+-        aiLoading: false,
+-        error: error instanceof Error ? error.message : "AI 建议失败，请重试",
+-      });
+-    }
+-  };
+-
+-  toggleRelatedCard = (cardId: string) => {
+-    this.setState((state) => ({
+-      relatedCardIds: state.relatedCardIds.includes(cardId)
+-        ? state.relatedCardIds.filter((id) => id !== cardId)
+-        : [...state.relatedCardIds, cardId].slice(0, 12),
+-    }));
+-  };
+-
+-  saveCard = async () => {
+-    const title = this.state.title.trim();
+-    const statement = this.state.statement.trim();
+-    if (!title || !statement) {
+-      this.setState({ error: "请填写标题和核心观点" });
+-      return;
+-    }
+-    this.setState({ saving: true, error: "" });
+-    const requestId = newRequestId("knowledge-write");
+-    const now = Date.now();
+-    const card = {
+-      id: this.state.cardId,
+-      title,
+-      statement,
+-      reflection: this.state.reflection.trim(),
+-      cardType: this.state.cardType,
+-      tags: this.normalizedTags(),
+-      sourceAnnotationIds: [this.props.source.key],
+-      sourceBookKeys: [this.props.source.bookKey],
+-      relatedCardIds: [...this.state.relatedCardIds],
+-      ...(this.state.aiInsight.trim()
+-        ? { aiInsight: this.state.aiInsight.trim() }
+-        : {}),
+-      createdAt: this.state.createdAt,
+-      updatedAt: now,
++      createdAt: now,
++      updatedAt: now
+     };
+-    try {
+-      const result = await this.requestHost<{ ok: boolean; error?: string }>(
+-        {
+-          type: "reader-center:knowledge-card-upsert",
+-          requestId,
+-          card,
+-        },
+-        "reader-center:knowledge-card-write-result"
+-      );
+-      if (!result.ok) {
+-        throw new Error(result.error || "知识卡保存失败");
+-      }
+-      await this.props.onSaved();
+-      this.props.onClose();
+-    } catch (error) {
+-      this.setState({
+-        saving: false,
+-        error: error instanceof Error ? error.message : "知识卡保存失败，请重试",
+-      });
+-    }
+-  };
+-
+-  render() {
+-    const relatedCards = this.props.relatedCards
+-      .filter((card) => !card.sourceAnnotationIds.includes(this.props.source.key))
+-      .slice(0, 8);
+-    return (
+-      <div
+-        className="reader-center-knowledge-card-backdrop"
+-        role="presentation"
+-        onMouseDown={this.props.onClose}
+-      >
+-        <section
+-          className="reader-center-knowledge-card-panel"
+-          role="dialog"
+-          aria-modal="true"
+-          aria-label="制成知识卡"
+-          onMouseDown={(event) => event.stopPropagation()}
+-        >
+-          <header>
+-            <div>
+-              <span>知识卡</span>
+-              <h2>从摘录沉淀可复用知识</h2>
+-            </div>
+-            <button
+-              type="button"
+-              aria-label="关闭制卡面板"
+-              onClick={this.props.onClose}
+-            >
+-              ×
+-            </button>
+-          </header>
+-
+-          <div className="reader-center-knowledge-source-preview">
+-            <strong>来源摘录</strong>
+-            <blockquote>{this.props.source.text}</blockquote>
+-            <span>
+-              《{this.props.bookName}》
+-              {this.props.source.chapter ? ` · ${this.props.source.chapter}` : ""}
+-            </span>
+-          </div>
+-
+-          <label>
+-            <span>标题</span>
+-            <input
+-              type="text"
+-              value={this.state.title}
+-              maxLength={160}
+-              onChange={(event) => this.setState({ title: event.currentTarget.value })}
+-            />
+-          </label>
+-          <label>
+-            <span>核心观点</span>
+-            <textarea
+-              value={this.state.statement}
+-              onChange={(event) =>
+-                this.setState({ statement: event.currentTarget.value })
+-              }
+-            />
+-          </label>
+-          <label>
+-            <span>我的理解</span>
+-            <textarea
+-              value={this.state.reflection}
+-              placeholder="用自己的话解释这条知识，AI 不会替你填写这里。"
+-              onChange={(event) =>
+-                this.setState({ reflection: event.currentTarget.value })
+-              }
+-            />
+-          </label>
+-
+-          <div className="reader-center-knowledge-card-fields">
+-            <label>
+-              <span>类型</span>
+-              <select
+-                value={this.state.cardType}
+-                onChange={(event) =>
+-                  this.setState({
+-                    cardType: event.currentTarget.value as KnowledgeCardType,
+-                  })
+-                }
+-              >
+-                <option value="viewpoint">观点</option>
+-                <option value="concept">概念</option>
+-                <option value="method">方法</option>
+-                <option value="model">模型</option>
+-                <option value="case">案例</option>
+-                <option value="data">数据</option>
+-                <option value="quote">金句</option>
+-                <option value="question">问题</option>
+-              </select>
+-            </label>
+-            <label>
+-              <span>标签</span>
+-              <input
+-                type="text"
+-                value={this.state.tags}
+-                placeholder="用逗号分隔"
+-                onChange={(event) => this.setState({ tags: event.currentTarget.value })}
+-              />
+-            </label>
+-          </div>
+-
+-          {relatedCards.length > 0 && (
+-            <fieldset className="reader-center-knowledge-related">
+-              <legend>关联知识卡</legend>
+-              {relatedCards.map((card) => (
+-                <label key={card.id}>
+-                  <input
+-                    type="checkbox"
+-                    checked={this.state.relatedCardIds.includes(card.id)}
+-                    onChange={() => this.toggleRelatedCard(card.id)}
+-                  />
+-                  <span>{card.title}</span>
+-                </label>
+-              ))}
+-            </fieldset>
+-          )}
+-
+-          {this.state.aiInsight && (
+-            <div className="reader-center-knowledge-ai-insight">
+-              <strong>AI 补充</strong>
+-              <p>{this.state.aiInsight}</p>
+-            </div>
+-          )}
+-
+-          {this.state.error && (
+-            <div className="reader-center-knowledge-card-error" role="alert">
+-              {this.state.error}
+-            </div>
+-          )}
+-
+-          <footer>
+-            <button
+-              type="button"
+-              onClick={this.requestAiSuggestion}
+-              disabled={this.state.aiLoading || this.state.saving}
+-              aria-busy={this.state.aiLoading}
+-            >
+-              AI 建议
+-            </button>
+-            <button
+-              type="button"
+-              className="is-primary"
+-              onClick={() => void this.saveCard()}
+-              disabled={this.state.saving}
+-            >
+-              {this.state.saving
+-                ? "正在保存…"
+-                : this.state.error
+-                  ? "再次保存"
+-                  : "保存知识卡"}
+-            </button>
+-          </footer>
+-        </section>
+-      </div>
+-    );
+-  }
++  }, [source.key, bookName]);
++  return <KnowledgeCardEditor key={source.key} initialCard={initial} source={{
++    quote: source.text,
++    bookTitle: bookName,
++    chapter: source.chapter
++  }} relatedCards={relatedCards.filter(card => !card.sourceAnnotationIds.includes(source.key))} onClose={onClose} onSuggest={() => commands.suggest([source.key], initial.tags)} onSave={async card => {
++    if (!(await commands.writeCard(card))) throw new Error('知识卡保存失败');
++    if (!lifetime.signal.aborted) await onSaved();
++  }} />;
+ }
+-
+-export default CreateCardPanel;
+diff --git a/src/components/readerKnowledgeCenter/ExcerptList.tsx b/src/components/readerKnowledgeCenter/ExcerptList.tsx
+index 818ac50..b5818b7 100644
+--- a/src/components/readerKnowledgeCenter/ExcerptList.tsx
++++ b/src/components/readerKnowledgeCenter/ExcerptList.tsx
+@@ -1,262 +1 @@
+-import { formatReadingPercentage } from "./knowledgePresentation";
+-import React from "react";
+-import NoteModel from "../../models/Note";
+-import BookModel from "../../models/Book";
+-import BookUtil from "../../utils/file/bookUtil";
+-import DatabaseService from "../../utils/storage/databaseService";
+-import { ConfigService } from "../../assets/lib/kookit-extra-browser.min";
+-import toast from "react-hot-toast";
+-import CreateCardPanel, {
+-  KnowledgeCardSummary,
+-} from "./CreateCardPanel";
+-
+-interface ExcerptListProps {
+-  cards: NoteModel[];
+-  bookNamesMap: { [key: string]: string };
+-  books: BookModel[];
+-  t: (title: string) => string;
+-  handleNoteKey: (key: string) => void;
+-  handleShowPopupNote: (isOpen: boolean) => void;
+-}
+-
+-interface ExcerptListState {
+-  knowledgeCards: KnowledgeCardSummary[];
+-  selectedSource: NoteModel | null;
+-  cardLoadError: string;
+-}
+-
+-const requestId = (prefix: string) =>
+-  `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
+-
+-class ExcerptList extends React.Component<ExcerptListProps, ExcerptListState> {
+-  private disposed = false;
+-
+-  constructor(props: ExcerptListProps) {
+-    super(props);
+-    this.state = {
+-      knowledgeCards: [],
+-      selectedSource: null,
+-      cardLoadError: "",
+-    };
+-  }
+-
+-  componentDidMount() {
+-    void this.refreshKnowledgeCards();
+-  }
+-
+-  componentWillUnmount() {
+-    this.disposed = true;
+-  }
+-
+-  requestKnowledgeCards = (): Promise<KnowledgeCardSummary[]> => {
+-    const id = requestId("knowledge-list");
+-    return new Promise((resolve, reject) => {
+-      const parentWindow = window.parent;
+-      let timer: ReturnType<typeof setTimeout> | null = null;
+-      const cleanup = () => {
+-        window.removeEventListener("message", onMessage);
+-        if (timer) clearTimeout(timer);
+-      };
+-      const onMessage = (event: MessageEvent) => {
+-        const data = event.data;
+-        if (
+-          event.source !== parentWindow ||
+-          !data ||
+-          typeof data !== "object" ||
+-          data.type !== "reader-center:knowledge-card-list-result" ||
+-          data.requestId !== id
+-        ) {
+-          return;
+-        }
+-        cleanup();
+-        const cards = Array.isArray(data.cards)
+-          ? data.cards.filter(
+-              (card: any) =>
+-                card &&
+-                typeof card.id === "string" &&
+-                Array.isArray(card.sourceAnnotationIds) &&
+-                Array.isArray(card.sourceBookKeys)
+-            )
+-          : [];
+-        resolve(cards as KnowledgeCardSummary[]);
+-      };
+-      window.addEventListener("message", onMessage);
+-      timer = setTimeout(() => {
+-        cleanup();
+-        reject(new Error("知识卡状态读取超时"));
+-      }, 8000);
+-      parentWindow.postMessage(
+-        {
+-          type: "reader-center:knowledge-card-list-request",
+-          requestId: id,
+-        },
+-        "*"
+-      );
+-    });
+-  };
+-
+-  refreshKnowledgeCards = async () => {
+-    try {
+-      const knowledgeCards = await this.requestKnowledgeCards();
+-      if (!this.disposed) {
+-        this.setState({ knowledgeCards, cardLoadError: "" });
+-      }
+-    } catch (error) {
+-      if (!this.disposed) {
+-        this.setState({
+-          cardLoadError:
+-            error instanceof Error ? error.message : "知识卡状态暂不可用",
+-        });
+-      }
+-    }
+-  };
+-
+-  handleEdit = (item: NoteModel) => {
+-    this.props.handleNoteKey(item.key);
+-    this.props.handleShowPopupNote(true);
+-  };
+-
+-  handleJump = async (source: NoteModel) => {
+-    const note = await DatabaseService.getRecord(source.key, "notes");
+-    if (!note) return;
+-    let book: BookModel | null = null;
+-    for (const candidate of this.props.books) {
+-      if (candidate.key === note.bookKey) {
+-        book = await DatabaseService.getRecord(candidate.key, "books");
+-        break;
+-      }
+-    }
+-    if (!book) {
+-      toast(this.props.t("Book not exists"));
+-      return;
+-    }
+-    let bookLocation: any = {};
+-    try {
+-      bookLocation = JSON.parse(note.cfi) || {};
+-    } catch {
+-      bookLocation.cfi = note.cfi;
+-      bookLocation.chapterTitle = note.chapter;
+-    }
+-    ConfigService.setObjectConfig(note.bookKey, bookLocation, "recordLocation");
+-    BookUtil.redirectBook(book);
+-  };
+-
+-  handleCopyLink = (item: NoteModel) => {
+-    const link = `koodo-reader://open-note?noteKey=${item.key}`;
+-    void navigator.clipboard?.writeText(link).then(() => {
+-      toast(this.props.t("Copied"));
+-    });
+-  };
+-
+-  formatDate = (item: NoteModel) => {
+-    const { year, month, day } = item.date || ({} as NoteModel["date"]);
+-    return [year, month, day].filter(Boolean).join(".");
+-  };
+-
+-  render() {
+-    return (
+-      <div className="reader-center-knowledge-excerpt-list reader-excerpt-stream">
+-        {this.state.cardLoadError && (
+-          <div className="reader-center-knowledge-excerpt-status" role="status">
+-            {this.state.cardLoadError}
+-          </div>
+-        )}
+-        {this.props.cards.length === 0 && (
+-          <div className="reader-center-knowledge-empty reader-empty-state" role="status">
+-            还没有摘录。阅读时划线或添加摘录后，这里会自动形成你的阅读流。
+-          </div>
+-        )}
+-        {this.props.cards.map((item) => {
+-          const isCardSource = this.state.knowledgeCards.some((card) =>
+-            card.sourceAnnotationIds.includes(item.key)
+-          );
+-          const bookName =
+-            this.props.bookNamesMap[item.bookKey] || this.props.t("Unknown book");
+-          return (
+-            <article
+-              className="reader-center-knowledge-excerpt reader-excerpt-item"
+-              key={item.key}
+-              tabIndex={0}
+-            >
+-              <div className="reader-center-knowledge-excerpt-body">
+-                <blockquote>{item.text}</blockquote>
+-                {item.notes && item.notes !== "annotation" && (
+-                  <p className="reader-center-knowledge-excerpt-note">
+-                    {item.notes}
+-                  </p>
+-                )}
+-                {item.tag?.length > 0 && (
+-                  <div
+-                    className="reader-center-knowledge-excerpt-tags"
+-                    aria-label="摘录标签"
+-                  >
+-                    {item.tag.map((tag) => (
+-                      <span key={tag}>#{tag}</span>
+-                    ))}
+-                  </div>
+-                )}
+-                <div className="reader-center-knowledge-excerpt-meta">
+-                  <span>《{bookName}》</span>
+-                  {item.chapter && <span>{item.chapter}</span>}
+-                  {formatReadingPercentage(item.percentage) !== null && <span>{formatReadingPercentage(item.percentage)}</span>}
+-                  {this.formatDate(item) && <span>{this.formatDate(item)}</span>}
+-                </div>
+-              </div>
+-              <div className="reader-center-knowledge-excerpt-actions">
+-                {isCardSource && (
+-                  <span className="reader-center-knowledge-excerpt-promoted">
+-                    已制卡
+-                  </span>
+-                )}
+-                <button
+-                  type="button"
+-                  aria-label="编辑摘录"
+-                  onClick={() => this.handleEdit(item)}
+-                >
+-                  编辑
+-                </button>
+-                <button
+-                  type="button"
+-                  className="is-primary"
+-                  aria-label="将摘录制成知识卡"
+-                  onClick={() => this.setState({ selectedSource: item })}
+-                >
+-                  制成知识卡
+-                </button>
+-                <button
+-                  type="button"
+-                  aria-label="回到原文"
+-                  disabled={!item.cfi || !this.props.books.some(book => book.key === item.bookKey)}
+-                  onClick={() => void this.handleJump(item)}
+-                >
+-                  回原文
+-                </button>
+-                <button
+-                  type="button"
+-                  aria-label="复制摘录链接"
+-                  onClick={() => this.handleCopyLink(item)}
+-                >
+-                  ⋯
+-                </button>
+-              </div>
+-            </article>
+-          );
+-        })}
+-        {this.state.selectedSource && (
+-          <CreateCardPanel
+-            source={this.state.selectedSource}
+-            bookName={
+-              this.props.bookNamesMap[this.state.selectedSource.bookKey] ||
+-              this.props.t("Unknown book")
+-            }
+-            relatedCards={this.state.knowledgeCards}
+-            onClose={() => this.setState({ selectedSource: null })}
+-            onSaved={this.refreshKnowledgeCards}
+-          />
+-        )}
+-      </div>
+-    );
+-  }
+-}
+-
+-export default ExcerptList;
++export {AnnotationStream as default} from '../../reader-ui/knowledge/AnnotationStream';
+diff --git a/src/components/readerKnowledgeCenter/KnowledgeCardExport.tsx b/src/components/readerKnowledgeCenter/KnowledgeCardExport.tsx
+index 681e541..26ca36e 100644
+--- a/src/components/readerKnowledgeCenter/KnowledgeCardExport.tsx
++++ b/src/components/readerKnowledgeCenter/KnowledgeCardExport.tsx
+@@ -1,208 +1,16 @@
+-import React from "react";
+-import type { KnowledgeCardSummary } from "./CreateCardPanel";
+-import {
+-  renderReaderCenterKnowledgeCardPoster,
+-  sanitizeKnowledgeCardPosterFilename,
+-  type ReaderCenterKnowledgeCardPosterTheme,
+-} from "../../utils/reader/readerCenterKnowledgeCardPoster";
+-import "./knowledgeCardExportThemes.css";
+-
+-interface PublicKnowledgeSource {
+-  quote: string;
+-  bookTitle: string;
+-  chapter: string;
+-}
+-
+-interface KnowledgeCardExportProps {
++import React from 'react';
++import type { KnowledgeCardSummary } from './CreateCardPanel';
++import { KnowledgeSharePanel } from '../../reader-ui/knowledge/KnowledgeSharePanel';
++import type { PublicKnowledgeSource } from '../../reader-ui/knowledge/portableMarkdown';
++import { Button } from '../../reader-ui/primitives/Controls';
++export default function KnowledgeCardExport({
++  card,
++  source
++}: {
+   card: KnowledgeCardSummary;
+   source?: PublicKnowledgeSource;
++}) {
++  const [open, setOpen] = React.useState(false);
++  const trigger = React.useRef<HTMLElement>(null);
++  return <><Button ref={trigger} onClick={() => setOpen(true)}>分享知识卡</Button>{open && <KnowledgeSharePanel card={card} source={source} onClose={() => setOpen(false)} triggerRef={trigger} />}</>;
+ }
+-
+-const canvasToPngBlob = (canvas: HTMLCanvasElement) =>
+-  new Promise<Blob>((resolve, reject) => {
+-    canvas.toBlob((blob) => {
+-      if (blob) resolve(blob);
+-      else reject(new Error("知识卡图片生成失败"));
+-    }, "image/png");
+-  });
+-
+-const KnowledgeCardExport: React.FC<KnowledgeCardExportProps> = ({
+-  card,
+-  source,
+-}) => {
+-  const [previewUrl, setPreviewUrl] = React.useState("");
+-  const [status, setStatus] = React.useState("");
+-  const [posterTheme, setPosterTheme] =
+-    React.useState<ReaderCenterKnowledgeCardPosterTheme>("light");
+-
+-  const buildCanvasForTheme = React.useCallback(
+-    (theme: ReaderCenterKnowledgeCardPosterTheme) =>
+-      renderReaderCenterKnowledgeCardPoster({
+-        title: card.title,
+-        statement: card.statement,
+-        createdAt: card.createdAt,
+-        quote: source?.quote || "",
+-        bookTitle: source?.bookTitle || "",
+-        chapter: source?.chapter || "",
+-        tags: card.tags,
+-      }, theme),
+-    [card.title, card.statement, card.createdAt, card.tags, source],
+-  );
+-
+-  const buildCanvas = React.useCallback(
+-    () => buildCanvasForTheme(posterTheme),
+-    [buildCanvasForTheme, posterTheme],
+-  );
+-
+-  const handlePosterTheme = (theme: ReaderCenterKnowledgeCardPosterTheme) => {
+-    setPosterTheme(theme);
+-    if (previewUrl) {
+-      setPreviewUrl(buildCanvasForTheme(theme).toDataURL("image/png"));
+-    }
+-  };
+-
+-  const buildPortableMarkdown = React.useCallback(() => {
+-    const lines = [`# ${card.title}`, "", "## 核心知识", "", card.statement];
+-
+-    if (card.reflection) {
+-      lines.push("", "## 我的理解", "", card.reflection);
+-    }
+-
+-    if (source?.quote || source?.bookTitle || source?.chapter) {
+-      lines.push("", "## 来源", "");
+-      if (source.quote) lines.push(`> ${source.quote}`, "");
+-      const attribution = [
+-        source.bookTitle ? `《${source.bookTitle}》` : "",
+-        source.chapter,
+-      ]
+-        .filter(Boolean)
+-        .join(" · ");
+-      if (attribution) lines.push(attribution);
+-    }
+-
+-    if (card.tags.length > 0) {
+-      lines.push("", card.tags.slice(0, 12).map((tag) => `#${tag}`).join(" "));
+-    }
+-
+-    if (card.aiInsight) {
+-      lines.push("", "## AI 洞察", "", card.aiInsight);
+-    }
+-
+-    lines.push("", "---", "Lucas Reader OS · Knowledge Card");
+-    return lines.join("\n");
+-  }, [card.title, card.statement, card.reflection, card.tags, card.aiInsight, source]);
+-
+-  const handlePreview = () => {
+-    try {
+-      const canvas = buildCanvas();
+-      setPreviewUrl(canvas.toDataURL("image/png"));
+-      setStatus("卡片已生成");
+-    } catch (error) {
+-      setStatus(error instanceof Error ? error.message : "知识卡生成失败");
+-    }
+-  };
+-
+-  const handleDownload = async () => {
+-    try {
+-      const canvas = buildCanvas();
+-      const blob = await canvasToPngBlob(canvas);
+-      const url = URL.createObjectURL(blob);
+-      const link = document.createElement("a");
+-      link.href = url;
+-      link.download = sanitizeKnowledgeCardPosterFilename(card.title);
+-      document.body.appendChild(link);
+-      link.click();
+-      link.remove();
+-      URL.revokeObjectURL(url);
+-      setStatus("PNG 已导出");
+-    } catch (error) {
+-      setStatus(error instanceof Error ? error.message : "PNG 导出失败");
+-    }
+-  };
+-
+-  const handleCopyImage = async () => {
+-    try {
+-      const canvas = buildCanvas();
+-      const blob = await canvasToPngBlob(canvas);
+-      await navigator.clipboard.write([
+-        new ClipboardItem({
+-          "image/png": blob,
+-        }),
+-      ]);
+-      setStatus("图片已复制");
+-    } catch (error) {
+-      setStatus(error instanceof Error ? error.message : "图片复制失败");
+-    }
+-  };
+-
+-  const handleCopyMarkdown = async () => {
+-    try {
+-      await navigator.clipboard.writeText(buildPortableMarkdown());
+-      setStatus("Markdown 已复制");
+-    } catch (error) {
+-      setStatus(error instanceof Error ? error.message : "Markdown 复制失败");
+-    }
+-  };
+-
+-  return (
+-    <section className="reader-center-knowledge-export" aria-label="知识卡分享">
+-      <div className="reader-center-knowledge-export-heading">
+-        <div>
+-          <h3>分享知识卡</h3>
+-          <p>生成一张可独立传播、保留来源的知识卡。</p>
+-        </div>
+-        <div className="reader-center-knowledge-export-controls">
+-          <div
+-            className="reader-center-knowledge-export-theme ros-segmented"
+-            role="group"
+-            aria-label="知识卡图片主题"
+-          >
+-            <button
+-              type="button"
+-              aria-pressed={posterTheme === "light"}
+-              onClick={() => handlePosterTheme("light")}
+-            >
+-              Light
+-            </button>
+-            <button
+-              type="button"
+-              aria-pressed={posterTheme === "dark"}
+-              onClick={() => handlePosterTheme("dark")}
+-            >
+-              Dark
+-            </button>
+-          </div>
+-          <button type="button" onClick={handlePreview}>
+-            生成卡片
+-          </button>
+-        </div>
+-      </div>
+-
+-      {previewUrl && (
+-        <div className="reader-center-knowledge-export-preview">
+-          <img src={previewUrl} alt={`${card.title} 知识卡预览`} />
+-        </div>
+-      )}
+-
+-      <div className="reader-center-knowledge-export-actions" role="group" aria-label="知识卡导出操作">
+-        <button type="button" onClick={() => void handleDownload()}>
+-          导出 PNG
+-        </button>
+-        <button type="button" onClick={() => void handleCopyImage()}>
+-          复制图片
+-        </button>
+-        <button type="button" onClick={() => void handleCopyMarkdown()}>
+-          复制 Markdown
+-        </button>
+-      </div>
+-
+-      {status && (
+-        <p className="reader-center-knowledge-export-status" role="status">
+-          {status}
+-        </p>
+-      )}
+-    </section>
+-  );
+-};
+-
+-export default KnowledgeCardExport;
+diff --git a/src/components/readerKnowledgeCenter/KnowledgeCardGallery.tsx b/src/components/readerKnowledgeCenter/KnowledgeCardGallery.tsx
+index a38d3fb..a5d1263 100644
+--- a/src/components/readerKnowledgeCenter/KnowledgeCardGallery.tsx
++++ b/src/components/readerKnowledgeCenter/KnowledgeCardGallery.tsx
+@@ -1,67 +1 @@
+-import { formatKnowledgeType, safeKnowledgeDate } from "./knowledgePresentation";
+-import React from "react";
+-import type { KnowledgeCardSummary } from "./CreateCardPanel";
+-
+-interface KnowledgeCardGalleryProps {
+-  cards: KnowledgeCardSummary[];
+-  sourceBookNames: Record<string, string>;
+-  selectedCardId?: string;
+-  onOpenCard: (cardId: string, trigger: HTMLElement | null) => void;
+-}
+-
+-const KnowledgeCardGallery: React.FC<KnowledgeCardGalleryProps> = ({
+-  cards,
+-  sourceBookNames,
+-  selectedCardId,
+-  onOpenCard,
+-}) => (
+-  <div className="reader-center-knowledge-card-grid" aria-label="知识卡画廊">
+-    {cards.map((card) => {
+-      const isSelected = card.id === selectedCardId;
+-      const source = card.sourceBookKeys
+-        .map((key) => sourceBookNames[key])
+-        .filter(Boolean)
+-        .slice(0, 2)
+-        .join(" · ");
+-      return (
+-        <article
+-          key={card.id}
+-          className={`reader-center-knowledge-card-tile${isSelected ? " is-selected" : ""}`}
+-          tabIndex={0}
+-          aria-current={isSelected ? "true" : undefined}
+-          onClick={(event) => onOpenCard(card.id, event.currentTarget)}
+-          onKeyDown={(event) => {
+-            if (event.key === "Enter" || event.key === " ") {
+-              event.preventDefault();
+-              onOpenCard(card.id, event.currentTarget);
+-            }
+-          }}
+-        >
+-          <div className="reader-center-knowledge-card-type">{formatKnowledgeType(card.cardType)}</div>
+-          <h3>{card.title}</h3>
+-          <p>{card.statement}</p>
+-          {card.tags.length > 0 && (
+-            <div className="reader-center-knowledge-card-tags" aria-label="知识卡标签">
+-              {card.tags.slice(0, 3).map((tag) => (
+-                <span key={tag}>#{tag}</span>
+-              ))}
+-            </div>
+-          )}
+-          <footer>
+-            <span className="reader-center-knowledge-card-source">
+-              {source ? `来源 · ${source}` : card.sourceAnnotationIds.length ? `${card.sourceAnnotationIds.length} 条关联摘录` : "未关联来源"}
+-            </span>
+-            <time dateTime={safeKnowledgeDate(card.updatedAt)?.iso}>
+-              {safeKnowledgeDate(card.updatedAt)?.label || "日期未知"}
+-            </time>
+-          </footer>
+-          <div className="reader-center-knowledge-card-hover-action" aria-hidden="true">
+-            打开
+-          </div>
+-        </article>
+-      );
+-    })}
+-  </div>
+-);
+-
+-export default KnowledgeCardGallery;
++export {KnowledgeCards as default} from '../../reader-ui/knowledge/KnowledgeCards';
+diff --git a/src/components/readerKnowledgeCenter/KnowledgeCardInspector.tsx b/src/components/readerKnowledgeCenter/KnowledgeCardInspector.tsx
+index 98547be..c511e4b 100644
+--- a/src/components/readerKnowledgeCenter/KnowledgeCardInspector.tsx
++++ b/src/components/readerKnowledgeCenter/KnowledgeCardInspector.tsx
+@@ -1,435 +1 @@
+-import { formatKnowledgeType, safeKnowledgeDate } from "./knowledgePresentation";
+-import React from "react";
+-import BookUtil from "../../utils/file/bookUtil";
+-import DatabaseService from "../../utils/storage/databaseService";
+-import { ConfigService } from "../../assets/lib/kookit-extra-browser.min";
+-import type { KnowledgeCardSummary } from "./CreateCardPanel";
+-import KnowledgeCardExport from "./KnowledgeCardExport";
+-
+-interface KnowledgeSourceAnnotation {
+-  id: string;
+-  bookKey: string;
+-  bookTitle: string;
+-  chapter: string;
+-  quote: string;
+-  note: string;
+-  tags: string[];
+-  createdAt: number | null;
+-}
+-
+-interface KnowledgeCardInspectorProps {
+-  card: KnowledgeCardSummary;
+-  allCards: KnowledgeCardSummary[];
+-  returnFocus: HTMLElement | null;
+-  onClose: () => void;
+-  onSelectCard: (cardId: string) => void;
+-  onCardUpdated: (card: KnowledgeCardSummary) => void;
+-}
+-
+-const requestId = (prefix: string) =>
+-  `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
+-
+-function waitForHost<T>(
+-  request: Record<string, unknown>,
+-  type: string,
+-  read: (data: any) => T | null,
+-): Promise<T> {
+-  const id = String(request.requestId || "");
+-  return new Promise((resolve, reject) => {
+-    const parentWindow = window.parent;
+-    let timer: ReturnType<typeof setTimeout> | null = null;
+-    const cleanup = () => {
+-      window.removeEventListener("message", onMessage);
+-      if (timer) clearTimeout(timer);
+-    };
+-    const onMessage = (event: MessageEvent) => {
+-      const data = event.data;
+-      if (
+-        event.source !== parentWindow ||
+-        !data ||
+-        typeof data !== "object" ||
+-        data.type !== type ||
+-        data.requestId !== id
+-      ) {
+-        return;
+-      }
+-      if (typeof data.error === "string" && data.error) {
+-        cleanup();
+-        reject(new Error(data.error));
+-        return;
+-      }
+-      const value = read(data);
+-      if (value === null) return;
+-      cleanup();
+-      resolve(value);
+-    };
+-    window.addEventListener("message", onMessage);
+-    timer = setTimeout(() => {
+-      cleanup();
+-      reject(new Error("知识卡连接 Reader OS 超时"));
+-    }, 8000);
+-    parentWindow.postMessage(request, "*");
+-  });
+-}
+-
+-function requestSources(annotationIds: string[]) {
+-  const id = requestId("knowledge-source");
+-  return waitForHost<{ annotations: KnowledgeSourceAnnotation[]; missingIds: string[] }>(
+-    {
+-      type: "reader-center:knowledge-source-request",
+-      requestId: id,
+-      annotationIds,
+-    },
+-    "reader-center:knowledge-source-result",
+-    (data) =>
+-      Array.isArray(data.annotations) && Array.isArray(data.missingIds)
+-        ? { annotations: data.annotations, missingIds: data.missingIds }
+-        : null,
+-  );
+-}
+-
+-function writeCard(card: KnowledgeCardSummary) {
+-  const id = requestId("knowledge-write");
+-  return waitForHost<boolean>(
+-    {
+-      type: "reader-center:knowledge-card-upsert",
+-      requestId: id,
+-      card,
+-    },
+-    "reader-center:knowledge-card-write-result",
+-    (data) =>
+-      data.cardId === card.id && typeof data.ok === "boolean" ? data.ok : null,
+-  );
+-}
+-
+-const tokens = (value: string) => {
+-  const normalized = value.toLowerCase().trim();
+-  const latin = normalized.match(/[a-z0-9]{2,}/g) || [];
+-  const chinese = (normalized.match(/[\u3400-\u9fff]+/g) || []).flatMap((part) => {
+-    if (part.length < 2) return part ? [part] : [];
+-    return Array.from({ length: part.length - 1 }, (_, index) =>
+-      part.slice(index, index + 2),
+-    );
+-  });
+-  return new Set([...latin, ...chinese]);
+-};
+-
+-const overlap = (left: Set<string>, right: Set<string>) => {
+-  let count = 0;
+-  left.forEach((token) => {
+-    if (right.has(token)) count += 1;
+-  });
+-  return count;
+-};
+-
+-function rankedRelatedCards(
+-  card: KnowledgeCardSummary,
+-  allCards: KnowledgeCardSummary[],
+-) {
+-  const tagSet = new Set(card.tags);
+-  const sourceSet = new Set(card.sourceBookKeys);
+-  const titleTokens = tokens(card.title);
+-  const statementTokens = tokens(card.statement);
+-  return allCards
+-    .filter((candidate) => candidate.id !== card.id)
+-    .map((candidate) => {
+-      const sharedTags = candidate.tags.filter((tag) => tagSet.has(tag)).length;
+-      const sharedSourceBooks = candidate.sourceBookKeys.filter((key) =>
+-        sourceSet.has(key),
+-      ).length;
+-      const titleTokenOverlap = overlap(titleTokens, tokens(candidate.title));
+-      const statementTokenOverlap = overlap(
+-        statementTokens,
+-        tokens(candidate.statement),
+-      );
+-      const score =
+-        sharedTags * 4 +
+-        sharedSourceBooks * 2 +
+-        titleTokenOverlap * 2 +
+-        statementTokenOverlap;
+-      return { candidate, score };
+-    })
+-    .filter((item) => item.score > 0)
+-    .sort(
+-      (a, b) =>
+-        b.score - a.score ||
+-        b.candidate.updatedAt - a.candidate.updatedAt ||
+-        a.candidate.id.localeCompare(b.candidate.id),
+-    )
+-    .slice(0, 5);
+-}
+-
+-const KnowledgeCardInspector: React.FC<KnowledgeCardInspectorProps> = ({
+-  card,
+-  allCards,
+-  returnFocus,
+-  onClose,
+-  onSelectCard,
+-  onCardUpdated,
+-}) => {
+-  const [sources, setSources] = React.useState<KnowledgeSourceAnnotation[]>([]);
+-  const [missingSources, setMissingSources] = React.useState<string[]>([]);
+-  const [error, setError] = React.useState("");
+-  const [loadingSources, setLoadingSources] = React.useState(true);
+-  const [retry, setRetry] = React.useState(0);
+-  const [saving, setSaving] = React.useState(false);
+-  const modalRef = React.useRef<HTMLElement | null>(null);
+-
+-  const closeInspector = React.useCallback(() => {
+-    onClose();
+-    window.requestAnimationFrame(() => returnFocus?.focus());
+-  }, [onClose, returnFocus]);
+-
+-  React.useEffect(() => {
+-    const modal = modalRef.current;
+-    if (!modal) return;
+-
+-    const getFocusable = () =>
+-      Array.from(
+-        modal.querySelectorAll<HTMLElement>(
+-          'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+-        ),
+-      );
+-
+-    const initial = getFocusable()[0];
+-    window.requestAnimationFrame(() => initial?.focus());
+-
+-    const onKeyDown = (event: KeyboardEvent) => {
+-      if (event.key === "Escape") {
+-        closeInspector();
+-        return;
+-      }
+-      if (event.key !== "Tab") return;
+-
+-      const focusable = getFocusable();
+-      if (focusable.length === 0) {
+-        event.preventDefault();
+-        return;
+-      }
+-      const first = focusable[0];
+-      const last = focusable[focusable.length - 1];
+-      if (event.shiftKey && document.activeElement === first) {
+-        event.preventDefault();
+-        last.focus();
+-      } else if (!event.shiftKey && document.activeElement === last) {
+-        event.preventDefault();
+-        first.focus();
+-      }
+-    };
+-
+-    document.addEventListener("keydown", onKeyDown);
+-    return () => document.removeEventListener("keydown", onKeyDown);
+-  }, [closeInspector]);
+-
+-  React.useEffect(() => {
+-    let active = true;
+-    setSources([]);
+-    setMissingSources([]);
+-    setError("");
+-    setLoadingSources(true);
+-    void (card.sourceAnnotationIds.length ? requestSources(card.sourceAnnotationIds) : Promise.resolve({annotations: [], missingIds: []}))
+-      .then((result) => {
+-        if (!active) return;
+-        setSources(result.annotations);
+-        setMissingSources(result.missingIds);
+-      })
+-      .catch((reason) => {
+-        if (active) {
+-          setError(reason instanceof Error ? reason.message : "来源读取失败");
+-        }
+-      }).finally(() => { if (active) setLoadingSources(false); });
+-    return () => {
+-      active = false;
+-    };
+-  }, [card.id, card.sourceAnnotationIds, retry]);
+-
+-  const handleSourceJump = async (source: KnowledgeSourceAnnotation) => {
+-    const [note, book] = await Promise.all([
+-      DatabaseService.getRecord(source.id, "notes"),
+-      DatabaseService.getRecord(source.bookKey, "books"),
+-    ]);
+-    if (!note || !book) {
+-      setError("原始摘录或书籍已不可用");
+-      return;
+-    }
+-    let location: any = {};
+-    try {
+-      location = JSON.parse(note.cfi || "{}") || {};
+-    } catch {
+-      location.cfi = note.cfi;
+-      location.chapterTitle = note.chapter;
+-    }
+-    ConfigService.setObjectConfig(source.bookKey, location, "recordLocation");
+-    BookUtil.redirectBook(book);
+-  };
+-
+-  const toggleRelation = async (relatedId: string) => {
+-    if (saving) return;
+-    const relatedCardIds = card.relatedCardIds.includes(relatedId)
+-      ? card.relatedCardIds.filter((id) => id !== relatedId)
+-      : [...card.relatedCardIds, relatedId];
+-    const nextCard = {
+-      ...card,
+-      relatedCardIds,
+-      updatedAt: Date.now(),
+-    };
+-    setSaving(true);
+-    setError("");
+-    try {
+-      const ok = await writeCard(nextCard);
+-      if (!ok) throw new Error("关联知识保存失败");
+-      onCardUpdated(nextCard);
+-    } catch (reason) {
+-      setError(reason instanceof Error ? reason.message : "关联知识保存失败");
+-    } finally {
+-      setSaving(false);
+-    }
+-  };
+-
+-  const related = rankedRelatedCards(card, allCards);
+-  const explicitRelated = card.relatedCardIds
+-    .map((id) => allCards.find((candidate) => candidate.id === id))
+-    .filter((candidate): candidate is KnowledgeCardSummary => Boolean(candidate));
+-
+-  return (
+-    <div
+-      className="reader-center-knowledge-card-modal-backdrop reader-center-knowledge-card-modal ros-modal"
+-      onMouseDown={(event) => {
+-        if (event.target === event.currentTarget) closeInspector();
+-      }}
+-    >
+-      <aside
+-        ref={modalRef}
+-        className="reader-center-knowledge-card-inspector ros-focus-plane"
+-        role="dialog"
+-        aria-modal="true"
+-        aria-label="知识卡详情"
+-        aria-live="polite"
+-      >
+-      <header>
+-        <div>
+-          <span className="reader-center-knowledge-card-type">{formatKnowledgeType(card.cardType)}</span>
+-          <h2>{card.title}</h2>
+-        </div>
+-        <button type="button" aria-label="关闭知识卡详情" onClick={closeInspector}>
+-          ×
+-        </button>
+-      </header>
+-
+-      <section>
+-        <h3>核心知识</h3>
+-        <p className="reader-center-knowledge-card-statement">{card.statement}</p>
+-      </section>
+-
+-      <section>
+-        <h3>来源摘录</h3>
+-        {loadingSources && !error && (
+-          <p className="reader-center-knowledge-muted">正在读取真实来源…</p>
+-        )}
+-        {!loadingSources && sources.length === 0 && !error && <p className="reader-center-knowledge-muted">未关联可用来源</p>}
+-        {sources.map((source) => (
+-          <div className="reader-center-knowledge-source-card" key={source.id}>
+-            <blockquote>{source.quote}</blockquote>
+-            <span>《{source.bookTitle}》 · {source.chapter || "未标章节"}</span>
+-            <button type="button" onClick={() => void handleSourceJump(source)}>
+-              回到原文
+-            </button>
+-          </div>
+-        ))}
+-        {missingSources.length > 0 && (
+-          <p className="reader-center-knowledge-warning">
+-            {missingSources.length} 条历史来源当前不可用
+-          </p>
+-        )}
+-      </section>
+-
+-      <section>
+-        <h3>我的理解</h3>
+-        <p>{card.reflection || "尚未补充个人理解。"}</p>
+-      </section>
+-
+-      {card.aiInsight && (
+-        <section className="reader-center-knowledge-ai-detail">
+-          <h3>AI 洞察</h3>
+-          <p>{card.aiInsight}</p>
+-        </section>
+-      )}
+-
+-      {card.tags.length > 0 && (
+-        <section>
+-          <h3>标签</h3>
+-          <div className="reader-center-knowledge-card-tags">
+-            {card.tags.map((tag) => <span key={tag}>#{tag}</span>)}
+-          </div>
+-        </section>
+-      )}
+-
+-      <KnowledgeCardExport
+-        card={card}
+-        source={
+-          sources[0]
+-            ? {
+-                quote: sources[0].quote,
+-                bookTitle: sources[0].bookTitle,
+-                chapter: sources[0].chapter,
+-              }
+-            : undefined
+-        }
+-      />
+-
+-      <section>
+-        <h3>相关知识</h3>
+-        {explicitRelated.length > 0 && (
+-          <div className="reader-center-knowledge-related-current">
+-            {explicitRelated.map((relatedCard) => (
+-              <button
+-                type="button"
+-                key={relatedCard.id}
+-                onClick={() => onSelectCard(relatedCard.id)}
+-              >
+-                {relatedCard.title}
+-              </button>
+-            ))}
+-          </div>
+-        )}
+-        <div className="reader-center-knowledge-related-candidates">
+-          {related.length === 0 ? (
+-            <p className="reader-center-knowledge-muted">暂未发现高相关知识卡。</p>
+-          ) : (
+-            related.map(({ candidate }) => {
+-              const linked = card.relatedCardIds.includes(candidate.id);
+-              return (
+-                <div key={candidate.id}>
+-                  <button
+-                    type="button"
+-                    className="reader-center-knowledge-related-title"
+-                    onClick={() => onSelectCard(candidate.id)}
+-                  >
+-                    {candidate.title}
+-                  </button>
+-                  <button
+-                    type="button"
+-                    disabled={saving}
+-                    onClick={() => void toggleRelation(candidate.id)}
+-                  >
+-                    {linked ? "取消关联" : "关联"}
+-                  </button>
+-                </div>
+-              );
+-            })
+-          )}
+-        </div>
+-      </section>
+-
+-      {error && (
+-        <div className="reader-center-knowledge-card-error" role="alert">
+-          {error}
+-          <button type="button" onClick={() => setRetry(value => value + 1)}>重试读取来源</button>
+-        </div>
+-      )}
+-      </aside>
+-    </div>
+-  );
+-};
+-
+-export default KnowledgeCardInspector;
++export {KnowledgeInspector as default} from '../../reader-ui/knowledge/KnowledgeInspector';
+diff --git a/src/components/readerKnowledgeCenter/KnowledgeCardList.tsx b/src/components/readerKnowledgeCenter/KnowledgeCardList.tsx
+index eb96425..c8641f2 100644
+--- a/src/components/readerKnowledgeCenter/KnowledgeCardList.tsx
++++ b/src/components/readerKnowledgeCenter/KnowledgeCardList.tsx
+@@ -1,48 +1,3 @@
+-import { formatKnowledgeType, safeKnowledgeDate } from "./knowledgePresentation";
+-import React from "react";
+-import type { KnowledgeCardSummary } from "./CreateCardPanel";
+-
+-interface KnowledgeCardListProps {
+-  cards: KnowledgeCardSummary[];
+-  sourceBookNames: Record<string, string>;
+-  onOpenCard: (cardId: string, trigger: HTMLElement | null) => void;
+-}
+-
+-const KnowledgeCardList: React.FC<KnowledgeCardListProps> = ({
+-  cards,
+-  sourceBookNames,
+-  onOpenCard,
+-}) => (
+-  <div className="reader-center-knowledge-card-list" role="list" aria-label="知识卡列表">
+-    {cards.map((card) => {
+-      const source = card.sourceBookKeys
+-        .map((key) => sourceBookNames[key])
+-        .filter(Boolean)
+-        .slice(0, 2)
+-        .join(" · ");
+-      return (
+-        <button
+-          type="button"
+-          role="listitem"
+-          key={card.id}
+-          className="reader-center-knowledge-card-list-row"
+-          onClick={(event) => onOpenCard(card.id, event.currentTarget)}
+-        >
+-          <span className="reader-center-knowledge-card-type">{formatKnowledgeType(card.cardType)}</span>
+-          <span className="reader-center-knowledge-card-list-copy">
+-            <strong>{card.title}</strong>
+-            <span>{card.statement}</span>
+-          </span>
+-          <span className="reader-center-knowledge-card-list-source">
+-            {source || (card.sourceAnnotationIds.length ? `${card.sourceAnnotationIds.length} 条关联摘录` : "未关联来源")}
+-          </span>
+-          <time dateTime={safeKnowledgeDate(card.updatedAt)?.iso}>
+-            {safeKnowledgeDate(card.updatedAt)?.label || "日期未知"}
+-          </time>
+-        </button>
+-      );
+-    })}
+-  </div>
+-);
+-
+-export default KnowledgeCardList;
++import React from 'react';
++import {KnowledgeCards} from '../../reader-ui/knowledge/KnowledgeCards';
++export default function KnowledgeCardList(props:React.ComponentProps<typeof KnowledgeCards>){return <KnowledgeCards {...props} layout="list"/>}
+diff --git a/src/components/readerKnowledgeCenter/KnowledgeCenterShell.tsx b/src/components/readerKnowledgeCenter/KnowledgeCenterShell.tsx
+index 8f5a172..1dff552 100644
+--- a/src/components/readerKnowledgeCenter/KnowledgeCenterShell.tsx
++++ b/src/components/readerKnowledgeCenter/KnowledgeCenterShell.tsx
+@@ -1,206 +1,2 @@
+-import { KnowledgeSearchContext } from "./KnowledgeSearchContext";
+-import React from "react";
+-import type {
+-  ReaderKnowledgeLayout,
+-  ReaderKnowledgeSubview,
+-} from "./types";
+-
+-const SUBVIEWS: Array<{ id: ReaderKnowledgeSubview; label: string }> = [
+-  { id: "excerpt", label: "摘录" },
+-  { id: "note", label: "笔记" },
+-  { id: "card", label: "知识卡" },
+-];
+-
+-export interface KnowledgeCardFilters {
+-  type: string;
+-  source: string;
+-  tag: string;
+-  link: string;
+-}
+-
+-interface KnowledgeCenterShellProps {
+-  activeSubview: ReaderKnowledgeSubview;
+-  searchQuery: string;
+-  layout: ReaderKnowledgeLayout;
+-  filters: KnowledgeCardFilters;
+-  sourceOptions: Array<{ value: string; label: string }>;
+-  tagOptions: string[];
+-  onSubviewChange: (subview: ReaderKnowledgeSubview) => void;
+-  onSearchChange: (value: string) => void;
+-  onLayoutChange: (layout: ReaderKnowledgeLayout) => void;
+-  onFilterChange: (key: keyof KnowledgeCardFilters, value: string) => void;
+-  children?: React.ReactNode;
+-}
+-
+-const CARD_TYPES = ["", "观点", "概念", "方法", "模型", "案例", "数据", "金句", "问题"];
+-
+-const KnowledgeCenterShell: React.FC<KnowledgeCenterShellProps> = ({
+-  activeSubview,
+-  searchQuery,
+-  layout,
+-  filters,
+-  sourceOptions,
+-  tagOptions,
+-  onSubviewChange,
+-  onSearchChange,
+-  onLayoutChange,
+-  onFilterChange,
+-  children,
+-}) => {
+-  const [filterOpen, setFilterOpen] = React.useState(false);
+-
+-  React.useEffect(() => {
+-    if (activeSubview !== "card") setFilterOpen(false);
+-  }, [activeSubview]);
+-
+-  return (
+-    <section className="reader-center-knowledge-center" aria-label="知识中心">
+-      <header className="reader-knowledge-header">
+-        <div className="reader-knowledge-heading">
+-          <h1>知识中心</h1>
+-          <p>把阅读中的思考，沉淀为可复用的知识资产</p>
+-        </div>
+-        <div className="reader-center-knowledge-toolbar reader-knowledge-toolbar">
+-        <div
+-          className="reader-center-knowledge-tabs ros-segmented"
+-          role="tablist"
+-          aria-label="知识中心分类"
+-        >
+-          {SUBVIEWS.map((item) => (
+-            <button
+-              key={item.id}
+-              type="button"
+-              role="tab"
+-              aria-selected={activeSubview === item.id}
+-              className={activeSubview === item.id ? "is-active" : ""}
+-              onClick={() => onSubviewChange(item.id)}
+-            >
+-              {item.label}
+-            </button>
+-          ))}
+-        </div>
+-        <div className="reader-center-knowledge-actions">
+-          <label className="reader-center-knowledge-search ros-search">
+-            <span className="icon-search" aria-hidden="true"></span>
+-            <input
+-              type="search"
+-              value={searchQuery}
+-              onChange={(event) => onSearchChange(event.currentTarget.value)}
+-              aria-label="搜索知识中心"
+-              placeholder="搜索摘录、笔记与知识卡"
+-            />
+-          </label>
+-          <div
+-            id="reader-center-knowledge-context-actions"
+-            className="reader-center-knowledge-context-actions"
+-            aria-label="当前知识视图筛选"
+-          />
+-          {activeSubview === "card" && (
+-            <>
+-              <button
+-                type="button"
+-                className={`reader-center-knowledge-filter ros-button${filterOpen ? " is-active" : ""}`}
+-                aria-label="筛选知识卡"
+-                aria-expanded={filterOpen}
+-                onClick={() => setFilterOpen((value) => !value)}
+-              >
+-                <span className="icon-filter" aria-hidden="true"></span>
+-                筛选
+-              </button>
+-              <div
+-                className="reader-center-knowledge-layout-toggle ros-segmented"
+-                role="group"
+-                aria-label="知识卡布局"
+-              >
+-                <button
+-                  type="button"
+-                  className="ros-icon-button"
+-                  aria-label="画廊布局"
+-                  aria-pressed={layout === "grid"}
+-                  onClick={() => onLayoutChange("grid")}
+-                >
+-                  ▦
+-                </button>
+-                <button
+-                  type="button"
+-                  className="ros-icon-button"
+-                  aria-label="列表布局"
+-                  aria-pressed={layout === "list"}
+-                  onClick={() => onLayoutChange("list")}
+-                >
+-                  ☷
+-                </button>
+-              </div>
+-            </>
+-          )}
+-        </div>
+-        {activeSubview === "card" && filterOpen && (
+-          <div className="reader-center-knowledge-filter-surface ros-popover">
+-            <label>
+-              <span>类型</span>
+-              <select
+-                className="ros-select"
+-                value={filters.type}
+-                onChange={(event) => onFilterChange("type", event.currentTarget.value)}
+-              >
+-                {CARD_TYPES.map((value) => (
+-                  <option key={value || "all"} value={value}>
+-                    {value || "全部类型"}
+-                  </option>
+-                ))}
+-              </select>
+-            </label>
+-            <label>
+-              <span>来源</span>
+-              <select
+-                className="ros-select"
+-                value={filters.source}
+-                onChange={(event) => onFilterChange("source", event.currentTarget.value)}
+-              >
+-                <option value="">全部来源</option>
+-                {sourceOptions.map((item) => (
+-                  <option key={item.value} value={item.value}>{item.label}</option>
+-                ))}
+-              </select>
+-            </label>
+-            <label>
+-              <span>标签</span>
+-              <select
+-                className="ros-select"
+-                value={filters.tag}
+-                onChange={(event) => onFilterChange("tag", event.currentTarget.value)}
+-              >
+-                <option value="">全部标签</option>
+-                {tagOptions.map((tag) => (
+-                  <option key={tag} value={tag}>#{tag}</option>
+-                ))}
+-              </select>
+-            </label>
+-            <label>
+-              <span>关联</span>
+-              <select
+-                className="ros-select"
+-                value={filters.link}
+-                onChange={(event) => onFilterChange("link", event.currentTarget.value)}
+-              >
+-                <option value="">全部</option>
+-                <option value="linked">已关联</option>
+-                <option value="unlinked">未关联</option>
+-              </select>
+-            </label>
+-          </div>
+-        )}
+-        </div>
+-      </header>
+-
+-      <div
+-        className="reader-center-knowledge-scroll-frame"
+-        data-reader-scroll-owner="knowledge-center"
+-      >
+-        <KnowledgeSearchContext.Provider value={searchQuery}><div className="reader-center-knowledge-content">{children}</div></KnowledgeSearchContext.Provider>
+-      </div>
+-    </section>
+-  );
+-};
+-
+-export default KnowledgeCenterShell;
++export {KnowledgeWorkspace as default} from '../../reader-ui/knowledge/KnowledgeWorkspace';
++export type {KnowledgeCardFilters} from '../../reader-ui/knowledge/KnowledgeWorkspace';
+diff --git a/src/components/readerKnowledgeCenter/ThemeView.tsx b/src/components/readerKnowledgeCenter/ThemeView.tsx
+index c37623b..8f6f973 100644
+--- a/src/components/readerKnowledgeCenter/ThemeView.tsx
++++ b/src/components/readerKnowledgeCenter/ThemeView.tsx
+@@ -1,102 +1 @@
+-import React from "react";
+-import "./readingStreamV2.css";
+-import type NoteModel from "../../models/Note";
+-import type { KnowledgeCardSummary } from "./CreateCardPanel";
+-
+-interface ThemeViewProps {
+-  annotations: NoteModel[];
+-  cards: KnowledgeCardSummary[];
+-  onSelectTheme: (tag: string) => void;
+-}
+-
+-interface ThemeSummary {
+-  tag: string;
+-  count: number;
+-  excerpts: string[];
+-  cards: string[];
+-}
+-
+-function buildThemes(
+-  annotations: NoteModel[],
+-  cards: KnowledgeCardSummary[],
+-): ThemeSummary[] {
+-  const themes = new Map<string, ThemeSummary>();
+-  const ensure = (tag: string) => {
+-    const key = tag.trim();
+-    if (!key) return null;
+-    if (!themes.has(key)) {
+-      themes.set(key, { tag: key, count: 0, excerpts: [], cards: [] });
+-    }
+-    return themes.get(key)!;
+-  };
+-
+-  annotations.forEach((annotation) => {
+-    (annotation.tag || []).forEach((tag) => {
+-      const theme = ensure(tag);
+-      if (!theme) return;
+-      theme.count += 1;
+-      if (annotation.text && theme.excerpts.length < 2) {
+-        theme.excerpts.push(annotation.text);
+-      }
+-    });
+-  });
+-
+-  cards.forEach((card) => {
+-    card.tags.forEach((tag) => {
+-      const theme = ensure(tag);
+-      if (!theme) return;
+-      theme.count += 1;
+-      if (theme.cards.length < 2) theme.cards.push(card.title);
+-    });
+-  });
+-
+-  return [...themes.values()].sort(
+-    (left, right) =>
+-      right.count - left.count || left.tag.localeCompare(right.tag),
+-  );
+-}
+-
+-const ThemeView: React.FC<ThemeViewProps> = ({
+-  annotations,
+-  cards,
+-  onSelectTheme,
+-}) => {
+-  const themes = React.useMemo(
+-    () => buildThemes(annotations, cards),
+-    [annotations, cards],
+-  );
+-
+-  if (themes.length === 0) {
+-    return (
+-      <div className="reader-center-knowledge-empty reader-empty-state" role="status">
+-        还没有可聚合的主题。为摘录或知识卡添加标签后，这里会自动形成主题。
+-      </div>
+-    );
+-  }
+-
+-  return (
+-    <div className="reader-center-knowledge-theme reader-theme-grid" aria-label="知识主题">
+-      {themes.map((theme) => (
+-        <button
+-          type="button"
+-          key={theme.tag}
+-          className="reader-center-knowledge-theme-card reader-theme-card"
+-          onClick={() => onSelectTheme(theme.tag)}
+-        >
+-          <span className="reader-center-knowledge-theme-count">
+-            {theme.count}
+-          </span>
+-          <strong>#{theme.tag}</strong>
+-          {theme.excerpts[0] && <q>{theme.excerpts[0]}</q>}
+-          {theme.cards[0] && (
+-            <span className="reader-center-knowledge-theme-sample">
+-              知识卡 · {theme.cards[0]}
+-            </span>
+-          )}
+-        </button>
+-      ))}
+-    </div>
+-  );
+-};
+-
+-export default ThemeView;
++export {KnowledgeThemes as default} from '../../reader-ui/knowledge/KnowledgeThemes';
+diff --git a/src/containers/lists/cardList/component.tsx b/src/containers/lists/cardList/component.tsx
+index 4158592..52da016 100644
+--- a/src/containers/lists/cardList/component.tsx
++++ b/src/containers/lists/cardList/component.tsx
+@@ -1,309 +1,4 @@
+-import React from "react";
+-import "./cardList.css";
+-import NoteModel from "../../../models/Note";
+-import { Trans } from "react-i18next";
+-import { CardListProps, CardListStates } from "./interface";
+-import { withRouter } from "react-router-dom";
+-import { Redirect } from "react-router-dom";
+-import BookUtil from "../../../utils/file/bookUtil";
+-import toast from "react-hot-toast";
+-import BookModel from "../../../models/Book";
+-import { ConfigService } from "../../../assets/lib/kookit-extra-browser.min";
+-import DatabaseService from "../../../utils/storage/databaseService";
+-import Note from "../../../models/Note";
+-class CardList extends React.Component<CardListProps, CardListStates> {
+-  private containerRef: React.RefObject<HTMLDivElement>;
+-  private scrollTimer: NodeJS.Timeout | null = null;
+-  constructor(props: CardListProps) {
+-    super(props);
+-    this.containerRef = React.createRef();
+-    this.state = {
+-      displayedCards: [],
+-      currentPage: 1,
+-      itemsPerPage: 16, // 每页显示16个卡片，适合屏幕显示
+-      isLoading: false,
+-    };
+-  }
+-
+-  componentDidMount() {
+-    this.loadInitialCards();
+-    this.addScrollListener();
+-  }
+-
+-  componentDidUpdate(prevProps: CardListProps) {
+-    // 当cards prop发生变化时，重新初始化
+-    if (
+-      prevProps.cards !== this.props.cards ||
+-      prevProps.noteSortCode !== this.props.noteSortCode
+-    ) {
+-      this.loadInitialCards();
+-    }
+-  }
+-
+-  componentWillUnmount() {
+-    this.removeScrollListener();
+-    // 清理定时器
+-    if (this.scrollTimer) {
+-      clearTimeout(this.scrollTimer);
+-    }
+-  }
+-
+-  loadInitialCards = async () => {
+-    let sortedCards = [...this.props.cards];
+-    const { itemsPerPage } = this.state;
+-
+-    // 根据屏幕大小动态调整每页显示的卡片数量
+-    const screenHeight = window.innerHeight;
+-    const adaptiveItemsPerPage =
+-      screenHeight > 800 ? itemsPerPage + 8 : itemsPerPage;
+-    let initialCards = sortedCards.slice(0, adaptiveItemsPerPage);
+-    let initialDisplayedCards: Note[] = [];
+-    for (let i = 0; i < initialCards.length; i++) {
+-      let card = await DatabaseService.getRecord(initialCards[i].key, "notes");
+-      if (card) {
+-        initialDisplayedCards.push(card);
+-      }
+-    }
+-
+-    this.setState({
+-      displayedCards: initialDisplayedCards,
+-      currentPage: 1,
+-      isLoading: false,
+-      itemsPerPage: adaptiveItemsPerPage,
+-    });
+-  };
+-
+-  loadMoreCards = () => {
+-    let sortedCards = [...this.props.cards];
+-    const { displayedCards, currentPage, itemsPerPage, isLoading } = this.state;
+-
+-    if (isLoading || displayedCards.length >= sortedCards.length) {
+-      return;
+-    }
+-
+-    this.setState({ isLoading: true });
+-
+-    // 模拟异步加载延迟
+-    setTimeout(async () => {
+-      const nextPage = currentPage + 1;
+-      const startIndex = currentPage * itemsPerPage;
+-      const endIndex = nextPage * itemsPerPage;
+-      let newCards = sortedCards.slice(startIndex, endIndex);
+-      let newDisplayedCards: Note[] = [];
+-      for (let i = 0; i < newCards.length; i++) {
+-        let card = await DatabaseService.getRecord(newCards[i].key, "notes");
+-        if (card) {
+-          newDisplayedCards.push(card);
+-        }
+-      }
+-
+-      this.setState({
+-        displayedCards: [...displayedCards, ...newDisplayedCards],
+-        currentPage: nextPage,
+-        isLoading: false,
+-      });
+-    }, 200);
+-  };
+-
+-  handleScroll = () => {
+-    // 清除之前的定时器
+-    if (this.scrollTimer) {
+-      clearTimeout(this.scrollTimer);
+-    }
+-
+-    // 设置防抖定时器
+-    this.scrollTimer = setTimeout(() => {
+-      const container = this.containerRef.current;
+-      if (!container) return;
+-
+-      const { scrollTop, scrollHeight, clientHeight } = container;
+-
+-      // 当滚动到距离底部100px时开始加载更多
+-      if (scrollHeight - scrollTop - clientHeight < 100) {
+-        this.loadMoreCards();
+-      }
+-    }, 100); // 100ms防抖延迟
+-  };
+-
+-  addScrollListener = () => {
+-    const container = this.containerRef.current;
+-    if (container) {
+-      container.addEventListener("scroll", this.handleScroll);
+-    }
+-  };
+-
+-  removeScrollListener = () => {
+-    const container = this.containerRef.current;
+-    if (container) {
+-      container.removeEventListener("scroll", this.handleScroll);
+-    }
+-  };
+-
+-  formatTimestamp = (timestamp: string) => {
+-    try {
+-      const date = new Date(parseInt(timestamp));
+-      return date.toLocaleString();
+-    } catch (error) {
+-      return timestamp; // 如果转换失败，返回原始值
+-    }
+-  };
+-  handleJump = async (note: NoteModel) => {
+-    note = await DatabaseService.getRecord(note.key, "notes");
+-    let { books } = this.props;
+-    let book: BookModel | null = null;
+-    for (let i = 0; i < books.length; i++) {
+-      if (books[i].key === note.bookKey) {
+-        book = await DatabaseService.getRecord(books[i].key, "books");
+-        break;
+-      }
+-    }
+-    if (!book) {
+-      toast(this.props.t("Book not exists"));
+-      return;
+-    }
+-
+-    let bookLocation: any = {};
+-    //compatile wiht lower version(1.4.2)
+-    try {
+-      bookLocation = JSON.parse(note.cfi) || {};
+-    } catch (error) {
+-      bookLocation.cfi = note.cfi;
+-      bookLocation.chapterTitle = note.chapter;
+-    }
+-    if (bookLocation.fingerprint) {
+-      bookLocation.chapterDocIndex = bookLocation.page - 1 + "";
+-      bookLocation.chapterHref = "title" + (bookLocation.page - 1);
+-    }
+-    ConfigService.setObjectConfig(note.bookKey, bookLocation, "recordLocation");
+-
+-    BookUtil.redirectBook(book);
+-  };
+-  render() {
+-    let { cards } = this.props;
+-    const { displayedCards, isLoading } = this.state;
+-
+-    if (cards.length === 0) {
+-      return <Redirect to="/manager/empty" />;
+-    }
+-
+-    const renderCardListItem = (notes) => {
+-      return notes.map((item: NoteModel, index: number) => {
+-        return (
+-          <li
+-            className="card-list-item"
+-            key={index}
+-            style={
+-              this.props.mode === "note" && !this.props.isCollapsed
+-                ? { height: "250px" }
+-                : this.props.mode === "note" && this.props.isCollapsed
+-                  ? { height: "250px", width: "calc(50vw - 70px)" }
+-                  : this.props.isCollapsed
+-                    ? { width: "calc(50vw - 70px)" }
+-                    : {}
+-            }
+-          >
+-            <div className="card-list-item-card">
+-              <div
+-                className="card-list-item-title"
+-                style={{ padding: 15, opacity: 0.6 }}
+-              >
+-                {this.formatTimestamp(item.key)}
+-              </div>
+-              <div className="card-list-item-text-parent">
+-                <div className="card-list-item-note">
+-                  {this.props.mode === "note" ? item.notes : item.text}
+-                </div>
+-              </div>
+-              {this.props.mode === "note" ? (
+-                <div className="card-list-item-text-note">
+-                  <div className="card-list-item-text">{item.text}</div>
+-                </div>
+-              ) : null}
+-
+-              <div className="card-list-item-citation">
+-                <div className="card-list-item-title">
+-                  <Trans>From</Trans>《
+-                </div>
+-                <div className="card-list-item-chapter card-list-item-title">
+-                  {this.props.bookNamesMap[item.bookKey]}
+-                </div>
+-                <div className="card-list-item-chapter card-list-item-title">
+-                  》{item.chapter}
+-                </div>
+-              </div>
+-              <div className="card-list-item-show-more-container">
+-                <span
+-                  data-tooltip-id="my-tooltip"
+-                  data-tooltip-content={this.props.t("Edit")}
+-                >
+-                  <span
+-                    className="icon-edit-line"
+-                    style={{
+-                      fontSize: "22px",
+-                      marginRight: "15px",
+-                      marginLeft: "15px",
+-                    }}
+-                    onClick={() => {
+-                      this.props.handleNoteKey(item.key);
+-                      this.props.handleShowPopupNote(true);
+-                    }}
+-                  ></span>
+-                </span>
+-
+-                <span
+-                  data-tooltip-id="my-tooltip"
+-                  data-tooltip-content={this.props.t("Show in the book")}
+-                >
+-                  <span
+-                    className="icon-idea-line"
+-                    style={{
+-                      fontSize: "22px",
+-
+-                      fontWeight: 400,
+-                    }}
+-                    onClick={() => {
+-                      this.handleJump(item);
+-                    }}
+-                  ></span>
+-                </span>
+-
+-                <span
+-                  data-tooltip-id="my-tooltip"
+-                  data-tooltip-content={this.props.t("Copy note link")}
+-                >
+-                  <span
+-                    className="icon-copy-line"
+-                    style={{
+-                      fontSize: "18px",
+-                      marginLeft: "15px",
+-                      position: "relative",
+-                      top: "2px",
+-                    }}
+-                    onClick={() => {
+-                      const link = `koodo-reader://open-note?noteKey=${item.key}`;
+-                      navigator.clipboard.writeText(link).then(() => {
+-                        toast(this.props.t("Copied"));
+-                      });
+-                    }}
+-                  ></span>
+-                </span>
+-              </div>
+-            </div>
+-          </li>
+-        );
+-      });
+-    };
+-    return (
+-      <div className="card-list-container" ref={this.containerRef}>
+-        {renderCardListItem(displayedCards)}
+-        {isLoading && (
+-          <div className="card-list-loading">
+-            <div className="loading-spinner">{this.props.t("Loading")}...</div>
+-          </div>
+-        )}
+-      </div>
+-    );
+-  }
+-}
+-
+-export default withRouter(CardList as any);
++import React from 'react';
++import {AnnotationStream} from '../../../reader-ui/knowledge/AnnotationStream';
++import type {CardListProps} from './interface';
++export default function CardList(props:CardListProps){return <AnnotationStream {...props}/>}
+diff --git a/src/containers/lists/noteList/component.tsx b/src/containers/lists/noteList/component.tsx
+index a8e9f96..7886749 100644
+--- a/src/containers/lists/noteList/component.tsx
++++ b/src/containers/lists/noteList/component.tsx
+@@ -1,187 +1 @@
+-import { KnowledgeSearchContext } from "../../../components/readerKnowledgeCenter/KnowledgeSearchContext";
+-import { matchesKnowledgeSearch } from "../../../components/readerKnowledgeCenter/knowledgePresentation";
+-import React from "react";
+-import { createPortal } from "react-dom";
+-import "./noteList.css";
+-import { NoteListProps, NoteListState } from "./interface";
+-import CardList from "../cardList";
+-import ExcerptList from "../../../components/readerKnowledgeCenter/ExcerptList";
+-import NoteTag from "../../../components/noteTag";
+-import Empty from "../../emptyPage";
+-import { Trans } from "react-i18next";
+-import ConfigUtil from "../../../utils/file/configUtil";
+-import BookUtil from "../../../utils/file/bookUtil";
+-import Note from "../../../models/Note";
+-
+-class NoteList extends React.Component<NoteListProps, NoteListState> {
+-  static contextType = KnowledgeSearchContext;
+-  private get searchQuery(): string { return typeof this.context === "string" ? this.context : ""; }
+-  constructor(props: NoteListProps) {
+-    super(props);
+-    this.state = {
+-      tag: [],
+-      currentSelectedBook: "",
+-      bookNamesMap: {},
+-      cardList: [],
+-      contextActionsTarget: null,
+-    };
+-  }
+-  async UNSAFE_componentWillMount() {
+-    this.props.handleFetchNotes();
+-
+-    this.setState({
+-      cardList:
+-        this.props.tabMode === "note"
+-          ? this.props.notes
+-          : this.props.highlights,
+-    });
+-  }
+-  async componentDidMount() {
+-    this.props.handleFetchNotes();
+-    this.setState({
+-      contextActionsTarget: document.getElementById("reader-center-knowledge-context-actions"),
+-    });
+-  }
+-  async componentWillReceiveProps(
+-    nextProps: Readonly<NoteListProps>,
+-    nextContext: any
+-  ) {
+-    if (
+-      nextProps.notes !== this.props.notes ||
+-      nextProps.highlights !== this.props.highlights
+-    ) {
+-      this.handleNamesMap(
+-        nextProps.tabMode === "note" ? nextProps.notes : nextProps.highlights
+-      );
+-      this.setState({
+-        cardList:
+-          nextProps.tabMode === "note" ? nextProps.notes : nextProps.highlights,
+-      });
+-    }
+-  }
+-  handleNamesMap = async (notes: Note[]) => {
+-    let uniqueBookKeys = Array.from(new Set(notes.map((note) => note.bookKey)));
+-    let map = await BookUtil.getBookNamesMapByKeys(uniqueBookKeys);
+-
+-    this.setState({ bookNamesMap: map });
+-  };
+-  handleTag = async (tag: string[]) => {
+-    if (tag.length === 0) {
+-      this.setState({
+-        tag: [],
+-        cardList:
+-          this.props.tabMode === "note"
+-            ? this.props.notes
+-            : this.props.highlights,
+-      });
+-      return;
+-    }
+-    let cardList = await ConfigUtil.getNoteWithTags(tag);
+-    cardList = cardList.filter((note) =>
+-      this.props.tabMode === "note"
+-        ? note.notes !== "" && note.notes !== "annotation"
+-        : note.notes === ""
+-    );
+-    this.setState({ tag, cardList });
+-  };
+-  render() {
+-    const noteProps = {
+-      cards: this.props.isSearch
+-        ? this.props.searchResults
+-        : this.state.tag.length > 0
+-          ? this.state.cardList
+-          : this.state.cardList,
+-      mode: this.props.tabMode,
+-      bookNamesMap: this.state.bookNamesMap,
+-    };
+-    noteProps.cards = (noteProps.cards as Note[]).filter(note => matchesKnowledgeSearch(this.searchQuery, note, this.state.bookNamesMap[note.bookKey]));
+-    const excerptProps = {
+-      cards: noteProps.cards,
+-      bookNamesMap: this.state.bookNamesMap,
+-      books: this.props.books,
+-      t: this.props.t,
+-      handleNoteKey: this.props.handleNoteKey,
+-      handleShowPopupNote: this.props.handleShowPopupNote,
+-    };
+-    return (
+-      <div
+-        className="note-list-container-parent"
+-        style={
+-          this.props.isCollapsed
+-            ? { width: "calc(100vw - 70px)", left: "70px" }
+-            : {}
+-        }
+-      >
+-        <div className="note-list-header">
+-          <div className="note-tags" style={{ width: "100%" }}>
+-            <NoteTag {...({ handleTag: this.handleTag } as any)} />
+-          </div>
+-          {noteProps.cards.length > 0 &&
+-            this.state.contextActionsTarget &&
+-            createPortal(
+-            <div className="reader-center-knowledge-book-filter">
+-              <span className="note-list-filter-label">
+-                <Trans>Filter by book</Trans>
+-              </span>
+-
+-              <select
+-                name=""
+-                className="lang-setting-dropdown ros-select"
+-                onChange={async (event) => {
+-                  this.setState({
+-                    currentSelectedBook: event.target.value,
+-                    cardList: await ConfigUtil.getNotesByBookKeyAndTypeWithSort(
+-                      event.target.value,
+-                      this.props.tabMode
+-                    ),
+-                  });
+-                }}
+-              >
+-                {[
+-                  { value: "", label: "全部图书" },
+-                  ...(this.props.tabMode === "note"
+-                    ? this.props.notes
+-                    : this.props.highlights
+-                  )
+-                    .map((note) => {
+-                      return {
+-                        label:
+-                          this.state.bookNamesMap[note.bookKey] ||
+-                          "Unknown book",
+-                        value: note.bookKey,
+-                      };
+-                    })
+-                    .filter(
+-                      (item, index, self) =>
+-                        self.findIndex((t) => t.label === item.label) === index
+-                    ),
+-                ].map((item) => (
+-                  <option
+-                    value={item.value}
+-                    key={item.value}
+-                    className="lang-setting-option"
+-                  >
+-                    {item.label}
+-                  </option>
+-                ))}
+-              </select>
+-            </div>,
+-            this.state.contextActionsTarget
+-          )}
+-        </div>
+-
+-        {noteProps.cards.length === 0 ? (
+-          <div className="reader-center-note-empty-state">
+-            {this.searchQuery.trim() || this.state.tag.length > 0 ? <p role="status">没有符合当前搜索或标签条件的内容。</p> : <Empty />}
+-          </div>
+-        ) : this.props.tabMode === "highlight" ? (
+-          <ExcerptList {...(excerptProps as any)} />
+-        ) : (
+-          <CardList {...(noteProps as any)} />
+-        )}
+-      </div>
+-    );
+-  }
+-}
+-
+-export default NoteList;
++export {AnnotationWorkspace as default} from '../../../reader-ui/knowledge/AnnotationWorkspace';
+diff --git a/src/pages/manager/component.tsx b/src/pages/manager/component.tsx
+index cd795e5..fa11e45 100644
+--- a/src/pages/manager/component.tsx
++++ b/src/pages/manager/component.tsx
+@@ -1,3 +1,5 @@
++import {Button as UiButton,Message as UiMessage} from '../../reader-ui/primitives/Controls';
++import knowledgeCss from '../../reader-ui/knowledge/KnowledgeWorkspace.module.css';
+ import NativeLibrary, { NativeSidebar } from "./NativeLibrary";
+ import { getReaderAppearance } from "./readerAppearance";
+ import { observeReaderUiTheme } from "../manager/readerUiTheme";
+@@ -529,22 +531,17 @@ class Manager extends React.Component<ManagerProps, ManagerState> {
+       );
+     } else if (this.state.knowledgeSubview === "card") {
+       knowledgeContent = (
+-        <div className="reader-center-knowledge-card-workspace">
++        <div className={knowledgeCss.content}>
+           {this.state.knowledgeCardsError && (
+-            <div className="reader-center-knowledge-card-error" role="alert">
+-              <span>{this.state.knowledgeCardsError}</span>
+-              <button type="button" onClick={this.loadKnowledgeCards}>
+-                重试
+-              </button>
+-            </div>
++            <div><UiMessage error>{this.state.knowledgeCardsError}</UiMessage><UiButton onClick={this.loadKnowledgeCards}>重试</UiButton></div>
+           )}
+           {this.state.knowledgeCardsLoading &&
+           this.state.knowledgeCards.length === 0 ? (
+-            <div className="reader-center-knowledge-empty" role="status">
++            <div className={knowledgeCss.empty} role="status">
+               正在读取知识卡…
+             </div>
+           ) : filteredKnowledgeCards.length === 0 ? (
+-            <div className="reader-center-knowledge-empty" role="status">
++            <div className={knowledgeCss.empty} role="status">
+               没有符合当前条件的知识卡。
+             </div>
+           ) : this.state.knowledgeLayout === "grid" ? (
+diff --git a/src/reader-ui/adapters/annotationPresentation.test.ts b/src/reader-ui/adapters/annotationPresentation.test.ts
+new file mode 100644
+index 0000000..43343c3
+--- /dev/null
++++ b/src/reader-ui/adapters/annotationPresentation.test.ts
+@@ -0,0 +1,25 @@
++import { annotationDateLabel } from './annotationPresentation';
++declare const it: any, expect: any;
++it('uses the saved annotation date when its key is not a timestamp', () => {
++  expect(annotationDateLabel({
++    key: 'local-note',
++    date: {
++      year: 2026,
++      month: 10,
++      day: 16
++    }
++  })).toBe('2026.10.16');
++});
++it('does not render Invalid Date for missing or corrupt dates', () => {
++  expect(annotationDateLabel({
++    key: 'local-note'
++  })).toBe('日期未知');
++  expect(annotationDateLabel({
++    key: 'x',
++    date: {
++      year: 2026,
++      month: 40,
++      day: 2
++    }
++  })).toBe('日期未知');
++});
+diff --git a/src/reader-ui/adapters/annotationPresentation.ts b/src/reader-ui/adapters/annotationPresentation.ts
+new file mode 100644
+index 0000000..75de7b4
+--- /dev/null
++++ b/src/reader-ui/adapters/annotationPresentation.ts
+@@ -0,0 +1,23 @@
++export function annotationDateLabel(note: {
++  key: string;
++  date?: {
++    year: number;
++    month: number;
++    day: number;
++  };
++}): string {
++  const {
++    year,
++    month,
++    day
++  } = note.date || ({} as any);
++  if (Number.isInteger(year) && Number.isInteger(month) && Number.isInteger(day) && year > 0 && month >= 1 && month <= 12 && day >= 1 && day <= 31) {
++    const date = new Date(year, month - 1, day);
++    if (date.getFullYear() === year && date.getMonth() === month - 1 && date.getDate() === day) return `${year}.${month}.${day}`;
++  }
++  if (/^\d{12,13}$/.test(note.key)) {
++    const date = new Date(Number(note.key));
++    if (Number.isFinite(date.getTime())) return date.toLocaleDateString('zh-CN');
++  }
++  return '日期未知';
++}
+diff --git a/src/reader-ui/adapters/knowledgeCommands.test.ts b/src/reader-ui/adapters/knowledgeCommands.test.ts
+new file mode 100644
+index 0000000..1ca1b14
+--- /dev/null
++++ b/src/reader-ui/adapters/knowledgeCommands.test.ts
+@@ -0,0 +1,77 @@
++import { createKnowledgeCommands } from './knowledgeCommands';
++declare const it: any, expect: any, jest: any;
++const card: any = {
++  id: 'card',
++  title: 'Title',
++  statement: 'idea',
++  sourceAnnotationIds: ['a'],
++  sourceBookKeys: ['b'],
++  relatedCardIds: [],
++  tags: [],
++  createdAt: 1,
++  updatedAt: 1
++};
++it('keeps protocol identities and ignores results for another request or window', async () => {
++  const post = jest.spyOn(window, 'postMessage').mockImplementation(() => {});
++  const job = createKnowledgeCommands().writeCard(card);
++  const request = post.mock.calls[0][0];
++  expect(request.type).toBe('reader-center:knowledge-card-upsert');
++  expect(request.card).toBe(card);
++  window.dispatchEvent(new MessageEvent('message', {
++    source: window,
++    data: {
++      type: 'reader-center:knowledge-card-write-result',
++      requestId: 'other',
++      cardId: 'card',
++      ok: true
++    }
++  }));
++  window.dispatchEvent(new MessageEvent('message', {
++    source: window,
++    data: {
++      type: 'reader-center:knowledge-card-write-result',
++      requestId: request.requestId,
++      cardId: 'card',
++      ok: true
++    }
++  }));
++  await expect(job).resolves.toBe(true);
++  post.mockRestore();
++});
++it('rejects host write errors and removes message listener on cancellation', async () => {
++  const post = jest.spyOn(window, 'postMessage').mockImplementation(() => {});
++  const remove = jest.spyOn(window, 'removeEventListener');
++  const abort = new AbortController();
++  const job = createKnowledgeCommands(abort.signal).sources(['a']);
++  abort.abort();
++  await expect(job).rejects.toThrow('操作已取消');
++  expect(remove).toHaveBeenCalledWith('message', expect.any(Function));
++  post.mockRestore();
++  remove.mockRestore();
++});
++it('does not contact the host for source-free cards', async () => {
++  const post = jest.spyOn(window, 'postMessage').mockImplementation(() => {});
++  await expect(createKnowledgeCommands().sources([])).resolves.toEqual({
++    annotations: [],
++    missingIds: []
++  });
++  expect(post).not.toHaveBeenCalled();
++  post.mockRestore();
++});
++it('reports host failures without accepting ok=false as success', async () => {
++  const post = jest.spyOn(window, 'postMessage').mockImplementation(() => {});
++  const job = createKnowledgeCommands().writeCard(card);
++  const request = post.mock.calls[0][0];
++  window.dispatchEvent(new MessageEvent('message', {
++    source: window,
++    data: {
++      type: 'reader-center:knowledge-card-write-result',
++      requestId: request.requestId,
++      cardId: 'card',
++      error: 'disk denied',
++      ok: false
++    }
++  }));
++  await expect(job).rejects.toThrow('disk denied');
++  post.mockRestore();
++});
+diff --git a/src/reader-ui/adapters/knowledgeCommands.ts b/src/reader-ui/adapters/knowledgeCommands.ts
+new file mode 100644
+index 0000000..1f9cdae
+--- /dev/null
++++ b/src/reader-ui/adapters/knowledgeCommands.ts
+@@ -0,0 +1,96 @@
++import type { KnowledgeCardSummary } from '../../components/readerKnowledgeCenter/CreateCardPanel';
++export interface KnowledgeSourceAnnotation {
++  id: string;
++  bookKey: string;
++  bookTitle: string;
++  chapter: string;
++  quote: string;
++  note: string;
++  tags: string[];
++  createdAt: number | null;
++}
++export interface KnowledgeSuggestion {
++  title: string;
++  statement: string;
++  cardType: string;
++  tags: string[];
++  aiInsight?: string;
++}
++const requestId = (prefix: string) => `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
++export function createKnowledgeCommands(signal?: AbortSignal) {
++  const request = <T,>(payload: Record<string, unknown>, type: string, read: (data: any) => T | null, timeout = 8000): Promise<T> => new Promise((resolve, reject) => {
++    if (signal?.aborted) {
++      reject(new Error('操作已取消'));
++      return;
++    }
++    const parent = window.parent;
++    let timer: ReturnType<typeof setTimeout>;
++    const cleanup = () => {
++      window.removeEventListener('message', onMessage);
++      signal?.removeEventListener('abort', cancel);
++      clearTimeout(timer);
++    };
++    const cancel = () => {
++      cleanup();
++      reject(new Error('操作已取消'));
++    };
++    const onMessage = (event: MessageEvent) => {
++      const data = event.data;
++      if (event.source !== parent || !data || typeof data !== 'object' || data.type !== type || data.requestId !== payload.requestId) return;
++      if (typeof data.error === 'string' && data.error) {
++        cleanup();
++        reject(new Error(data.error));
++        return;
++      }
++      const result = read(data);
++      if (result === null) return;
++      cleanup();
++      resolve(result);
++    };
++    window.addEventListener('message', onMessage);
++    signal?.addEventListener('abort', cancel, {
++      once: true
++    });
++    timer = setTimeout(() => {
++      cleanup();
++      reject(new Error('连接 Reader OS 超时，请重试'));
++    }, timeout);
++    try {
++      parent.postMessage(payload, '*');
++    } catch (reason) {
++      cleanup();
++      reject(reason);
++    }
++  });
++  return {
++    list: () => request<KnowledgeCardSummary[]>({
++      type: 'reader-center:knowledge-card-list-request',
++      requestId: requestId('knowledge-list')
++    }, 'reader-center:knowledge-card-list-result', data => Array.isArray(data.cards) ? data.cards.filter((card: any) => card && typeof card.id === 'string' && Array.isArray(card.sourceAnnotationIds) && Array.isArray(card.sourceBookKeys)) : null),
++    sources: (annotationIds: string[]) => annotationIds.length ? request<{
++      annotations: KnowledgeSourceAnnotation[];
++      missingIds: string[];
++    }>({
++      type: 'reader-center:knowledge-source-request',
++      requestId: requestId('knowledge-source'),
++      annotationIds
++    }, 'reader-center:knowledge-source-result', data => Array.isArray(data.annotations) && Array.isArray(data.missingIds) ? {
++      annotations: data.annotations,
++      missingIds: data.missingIds
++    } : null) : Promise.resolve({
++      annotations: [],
++      missingIds: []
++    }),
++    writeCard: (card: KnowledgeCardSummary) => request<boolean>({
++      type: 'reader-center:knowledge-card-upsert',
++      requestId: requestId('knowledge-write'),
++      card
++    }, 'reader-center:knowledge-card-write-result', data => data.cardId === card.id && typeof data.ok === 'boolean' ? data.ok : null),
++    suggest: (annotationIds: string[], existingTags: string[]) => request<KnowledgeSuggestion>({
++      type: 'reader-center:knowledge-card-suggest',
++      requestId: requestId('knowledge-suggest'),
++      annotationIds,
++      existingTags
++    }, 'reader-center:knowledge-card-suggestion', data => data.suggestion && typeof data.suggestion.title === 'string' && typeof data.suggestion.statement === 'string' && Array.isArray(data.suggestion.tags) ? data.suggestion : null, 12000)
++  };
++}
+diff --git a/src/reader-ui/adapters/relatedKnowledge.ts b/src/reader-ui/adapters/relatedKnowledge.ts
+new file mode 100644
+index 0000000..8479b51
+--- /dev/null
++++ b/src/reader-ui/adapters/relatedKnowledge.ts
+@@ -0,0 +1,36 @@
++import type { KnowledgeCardSummary } from '../../components/readerKnowledgeCenter/CreateCardPanel';
++const tokens = (value: string) => {
++  const normalized = value.toLowerCase().trim();
++  const latin = normalized.match(/[a-z0-9]{2,}/g) || [];
++  const chinese = (normalized.match(/[\u3400-\u9fff]+/g) || []).flatMap(part => {
++    if (part.length < 2) return part ? [part] : [];
++    return Array.from({
++      length: part.length - 1
++    }, (_, index) => part.slice(index, index + 2));
++  });
++  return new Set([...latin, ...chinese]);
++};
++const overlap = (left: Set<string>, right: Set<string>) => {
++  let count = 0;
++  left.forEach(token => {
++    if (right.has(token)) count += 1;
++  });
++  return count;
++};
++export function rankedRelatedCards(card: KnowledgeCardSummary, allCards: KnowledgeCardSummary[]) {
++  const tagSet = new Set(card.tags);
++  const sourceSet = new Set(card.sourceBookKeys);
++  const titleTokens = tokens(card.title);
++  const statementTokens = tokens(card.statement);
++  return allCards.filter(candidate => candidate.id !== card.id).map(candidate => {
++    const sharedTags = candidate.tags.filter(tag => tagSet.has(tag)).length;
++    const sharedSourceBooks = candidate.sourceBookKeys.filter(key => sourceSet.has(key)).length;
++    const titleTokenOverlap = overlap(titleTokens, tokens(candidate.title));
++    const statementTokenOverlap = overlap(statementTokens, tokens(candidate.statement));
++    const score = sharedTags * 4 + sharedSourceBooks * 2 + titleTokenOverlap * 2 + statementTokenOverlap;
++    return {
++      candidate,
++      score
++    };
++  }).filter(item => item.score > 0).sort((a, b) => b.score - a.score || b.candidate.updatedAt - a.candidate.updatedAt || a.candidate.id.localeCompare(b.candidate.id)).slice(0, 5);
++}
+diff --git a/src/reader-ui/knowledge/AnnotationStream.tsx b/src/reader-ui/knowledge/AnnotationStream.tsx
+new file mode 100644
+index 0000000..c54db2d
+--- /dev/null
++++ b/src/reader-ui/knowledge/AnnotationStream.tsx
+@@ -0,0 +1,84 @@
++import React from 'react';
++import type Note from '../../models/Note';
++import type Book from '../../models/Book';
++import type { KnowledgeCardSummary } from '../../components/readerKnowledgeCenter/CreateCardPanel';
++import CreateCardPanel from '../../components/readerKnowledgeCenter/CreateCardPanel';
++import { formatReadingPercentage } from '../../components/readerKnowledgeCenter/knowledgePresentation';
++import { createKnowledgeCommands } from '../adapters/knowledgeCommands';
++import { annotationDateLabel } from '../adapters/annotationPresentation';
++import DatabaseService from '../../utils/storage/databaseService';
++import { ConfigService } from '../../assets/lib/kookit-extra-browser.min';
++import BookUtil from '../../utils/file/bookUtil';
++import { Button, Message } from '../primitives/Controls';
++import css from './KnowledgeWorkspace.module.css';
++export interface AnnotationStreamProps {
++  cards: Note[];
++  bookNamesMap: Record<string, string>;
++  books: Book[];
++  t: (text: string) => string;
++  handleNoteKey: (key: string) => void;
++  handleShowPopupNote: (value: boolean) => void;
++  mode?: string;
++}
++export function AnnotationStream(p: AnnotationStreamProps) {
++  const [knowledgeCards, setKnowledgeCards] = React.useState<KnowledgeCardSummary[]>([]),
++    [selected, setSelected] = React.useState<Note | null>(null),
++    [error, setError] = React.useState(''),
++    [limit, setLimit] = React.useState(24),
++    [retry, setRetry] = React.useState(0),
++    [status, setStatus] = React.useState('');
++  React.useEffect(() => {
++    setLimit(24);
++  }, [p.cards]);
++  React.useEffect(() => {
++    const abort = new AbortController();
++    createKnowledgeCommands(abort.signal).list().then(cards => {
++      if (!abort.signal.aborted) setKnowledgeCards(cards);
++    }, reason => {
++      if (!abort.signal.aborted) setError(reason instanceof Error ? reason.message : '知识卡状态暂不可用');
++    });
++    return () => abort.abort();
++  }, [retry]);
++  const jump = async (source: Note) => {
++    setError('');
++    try {
++      const note = await DatabaseService.getRecord(source.key, 'notes');
++      const book = note && (await DatabaseService.getRecord(note.bookKey, 'books'));
++      if (!note || !book || !note.cfi) throw new Error('原始摘录或图书已不可用');
++      let location: any;
++      try {
++        location = JSON.parse(note.cfi) || {};
++      } catch {
++        location = {
++          cfi: note.cfi,
++          chapterTitle: note.chapter
++        };
++      }
++      if (location.fingerprint) {
++        location.chapterDocIndex = String(location.page - 1);
++        location.chapterHref = 'title' + (location.page - 1);
++      }
++      ConfigService.setObjectConfig(note.bookKey, location, 'recordLocation');
++      BookUtil.redirectBook(book);
++    } catch (reason) {
++      setError(reason instanceof Error ? reason.message : '无法回到原文');
++    }
++  };
++  const copy = async (note: Note) => {
++    setError('');
++    setStatus('');
++    try {
++      if (!navigator.clipboard?.writeText) throw new Error('当前环境无法访问剪贴板');
++      await navigator.clipboard.writeText(`koodo-reader://open-note?noteKey=${note.key}`);
++      setStatus('摘录链接已复制');
++    } catch (reason) {
++      setError(reason instanceof Error ? reason.message : '复制失败');
++    }
++  };
++  return <div className={css.list}>{error && <Message error>{error}</Message>}{status && <Message>{status}</Message>}{!p.cards.length && <p className={css.empty} role="status">暂无符合条件的{p.mode === 'note' ? '笔记' : '摘录'}。</p>}{p.cards.slice(0, limit).map(item => <article className={css.card} key={item.key}>{p.mode === 'note' && item.notes && item.notes !== 'annotation' && <p className={css.statement}>{item.notes}</p>}<blockquote>{item.text}</blockquote>{p.mode !== 'note' && item.notes && item.notes !== 'annotation' && <p>{item.notes}</p>}<div className={css.tags}>{(item.tag || []).map(tag => <span className={css.tag} key={tag}>#{tag}</span>)}</div><div className={css.metadata}>《{p.bookNamesMap[item.bookKey] || p.books.find(book => book.key === item.bookKey)?.name || '来源图书不可用'}》 · {item.chapter || '未标章节'} {formatReadingPercentage(item.percentage) || ''} · {annotationDateLabel(item)}</div><div className={css.tags}><Button onClick={() => {
++          p.handleNoteKey(item.key);
++          p.handleShowPopupNote(true);
++        }}>编辑{p.mode === 'note' ? '笔记' : '摘录'}</Button><Button onClick={() => setSelected(item)}>制成知识卡</Button><Button disabled={!item.cfi || !p.books.some(book => book.key === item.bookKey)} onClick={() => jump(item)}>回到原文</Button><Button onClick={() => copy(item)}>复制摘录链接</Button>{knowledgeCards.some(card => card.sourceAnnotationIds.includes(item.key)) && <span className={css.tag}>已制卡</span>}</div></article>)}{limit < p.cards.length && <Button onClick={() => setLimit(old => old + 24)}>加载更多（剩余 {p.cards.length - limit}）</Button>}{selected && <CreateCardPanel source={selected} bookName={p.bookNamesMap[selected.bookKey] || p.books.find(book => book.key === selected.bookKey)?.name || '来源图书不可用'} relatedCards={knowledgeCards} onClose={() => setSelected(null)} onSaved={() => {
++      setRetry(old => old + 1);
++    }} />}</div>;
++}
+diff --git a/src/reader-ui/knowledge/AnnotationWorkspace.tsx b/src/reader-ui/knowledge/AnnotationWorkspace.tsx
+new file mode 100644
+index 0000000..cc816a0
+--- /dev/null
++++ b/src/reader-ui/knowledge/AnnotationWorkspace.tsx
+@@ -0,0 +1,38 @@
++import React from 'react';
++import type { NoteListProps } from '../../containers/lists/noteList/interface';
++import type Note from '../../models/Note';
++import { KnowledgeSearchContext } from '../../components/readerKnowledgeCenter/KnowledgeSearchContext';
++import { matchesKnowledgeSearch } from '../../components/readerKnowledgeCenter/knowledgePresentation';
++import { ConfigService } from '../../assets/lib/kookit-extra-browser.min';
++import { Button, Select } from '../primitives/Controls';
++import { AnnotationStream } from './AnnotationStream';
++import css from './KnowledgeWorkspace.module.css';
++export function AnnotationWorkspace(p: NoteListProps) {
++  const search = React.useContext(KnowledgeSearchContext),
++    [book, setBook] = React.useState('all'),
++    [tags, setTags] = React.useState<string[]>([]),
++    [tagOpen, setTagOpen] = React.useState(false);
++  React.useEffect(() => {
++    p.handleFetchNotes();
++  }, []);
++  React.useEffect(() => {
++    setBook('all');
++    setTags([]);
++  }, [p.tabMode]);
++  const names = React.useMemo(() => Object.fromEntries((p.books || []).map(b => [b.key, b.name])), [p.books]);
++  const records = p.tabMode === 'note' ? p.notes : p.highlights;
++  const availableTags = (Array.from(new Set([...ConfigService.getAllListConfig('noteTags'), ...records.flatMap(n => n.tag || [])])) as string[]);
++  const bookOptions = Array.from(new Set(records.map(note => note.bookKey))).map(key => ({
++    value: key,
++    label: names[key] || '来源图书不可用'
++  }));
++  const globalSearch = p.isSearch ? new Set((p.searchResults as unknown[]).map(item => typeof item === 'object' && item ? (item as any).key : item)) : null;
++  const cards = records.filter((note, index) => (book === 'all' || note.bookKey === book) && tags.every(tag => (note.tag || []).includes(tag)) && matchesKnowledgeSearch(search, note, names[note.bookKey]) && (!globalSearch || globalSearch.has(note.key) || globalSearch.has(index)));
++  return <div className={css.content}><div className={css.toolbar}><Select label="筛选来源图书" value={book} onChange={setBook} options={[{
++        value: 'all',
++        label: '全部图书'
++      }, ...bookOptions]} /><Button aria-expanded={tagOpen} onClick={() => setTagOpen(old => !old)}>标签筛选{tags.length ? `（${tags.length}）` : ''}</Button>{(tags.length > 0 || book !== 'all') && <Button onClick={() => {
++        setBook('all');
++        setTags([]);
++      }}>清除筛选</Button>}</div>{tagOpen && <div className={css.tagFilter} aria-label="筛选标签">{availableTags.length ? availableTags.map(tag => <Button key={tag} aria-pressed={tags.includes(tag)} onClick={() => setTags(old => old.includes(tag) ? old.filter(t => t !== tag) : [...old, tag])}>#{tag}</Button>) : <p className={css.metadata}>暂无标签。编辑摘录或笔记时可以添加。</p>}</div>}<AnnotationStream cards={(cards as Note[])} bookNamesMap={names} books={p.books || []} t={p.t} handleNoteKey={p.handleNoteKey} handleShowPopupNote={p.handleShowPopupNote} mode={p.tabMode} /></div>;
++}
+diff --git a/src/reader-ui/knowledge/KnowledgeCardEditor.test.tsx b/src/reader-ui/knowledge/KnowledgeCardEditor.test.tsx
+new file mode 100644
+index 0000000..667fe9a
+--- /dev/null
++++ b/src/reader-ui/knowledge/KnowledgeCardEditor.test.tsx
+@@ -0,0 +1,100 @@
++import React, { act } from 'react';
++import { createRoot, Root } from 'react-dom/client';
++import { Simulate } from 'react-dom/test-utils';
++import { KnowledgeCardEditor } from './KnowledgeCardEditor';
++declare const jest: any, it: any, expect: any, beforeEach: any, afterEach: any;
++jest.mock('../overlays/Dialog', () => ({
++  Dialog: ({
++    open,
++    label,
++    children,
++    footer
++  }: any) => open ? <section aria-label={label}><h2>{label}</h2>{children}{footer}</section> : null
++}));
++jest.mock('../primitives/Controls', () => {
++  const React = require('react');
++  return {
++    Button: ({
++      tone,
++      variant,
++      ...props
++    }: any) => <button {...props} />,
++    Input: React.forwardRef((props: any, ref: any) => <input {...props} ref={ref} />),
++    Textarea: (props: any) => <textarea {...props} />,
++    Field: ({
++      label,
++      children
++    }: any) => <label>{label}{children}</label>,
++    Select: () => null,
++    Message: ({
++      error,
++      children
++    }: any) => <p role={error ? 'alert' : 'status'}>{children}</p>
++  };
++});
++const card: any = {
++  id: 'existing-card',
++  title: 'Original',
++  statement: 'Source idea',
++  reflection: 'Personal reflection',
++  cardType: 'viewpoint',
++  tags: ['tag'],
++  sourceAnnotationIds: ['annotation'],
++  sourceBookKeys: ['book'],
++  relatedCardIds: ['related'],
++  createdAt: 123,
++  updatedAt: 456
++};
++let host: HTMLDivElement, root: Root;
++beforeEach(() => {
++  (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
++  host = document.createElement('div');
++  document.body.append(host);
++  root = createRoot(host);
++});
++afterEach(() => {
++  act(() => root.unmount());
++  host.remove();
++});
++const click = async (text: string) => act(async () => Simulate.click(Array.from(host.querySelectorAll('button')).find(e => e.textContent === text)!));
++it('requires applying AI suggestions and preserves personal reflection and source identity on edit', async () => {
++  const save = jest.fn(async () => {});
++  act(() => root.render(<KnowledgeCardEditor initialCard={card} relatedCards={[]} onSave={save} onClose={() => {}} onSuggest={async () => ({
++    title: 'Suggested',
++    statement: 'Suggested idea',
++    cardType: 'concept',
++    tags: ['new']
++  })} />));
++  await click('AI 建议');
++  expect((host.querySelector('input') as HTMLInputElement).value).toBe('Original');
++  await click('应用建议');
++  expect((host.querySelector('input') as HTMLInputElement).value).toBe('Suggested');
++  expect(host.querySelectorAll('textarea')[1].value).toBe('Personal reflection');
++  await click('保存知识卡');
++  expect(save.mock.calls[0][0]).toMatchObject({
++    id: 'existing-card',
++    createdAt: 123,
++    sourceAnnotationIds: ['annotation'],
++    sourceBookKeys: ['book'],
++    reflection: 'Personal reflection',
++    relatedCardIds: ['related']
++  });
++});
++it('retains drafts on failed writes and asks before discarding them', async () => {
++  const close = jest.fn(),
++    save = jest.fn(async () => {
++      throw new Error('write failed');
++    });
++  act(() => root.render(<KnowledgeCardEditor initialCard={card} relatedCards={[]} onSave={save} onClose={close} />));
++  act(() => {
++    const input = host.querySelector('input')!;
++    input.value = 'Edited';
++    Simulate.change(input);
++  });
++  await click('保存知识卡');
++  expect(host.querySelector('[role=alert]')?.textContent).toBe('write failed');
++  expect((host.querySelector('input') as HTMLInputElement).value).toBe('Edited');
++  await click('取消');
++  expect(host.textContent).toContain('放弃未保存的知识卡修改');
++  expect(close).not.toHaveBeenCalled();
++});
+diff --git a/src/reader-ui/knowledge/KnowledgeCardEditor.tsx b/src/reader-ui/knowledge/KnowledgeCardEditor.tsx
+new file mode 100644
+index 0000000..77fd6a8
+--- /dev/null
++++ b/src/reader-ui/knowledge/KnowledgeCardEditor.tsx
+@@ -0,0 +1,139 @@
++import React from 'react';
++import type { KnowledgeCardSummary } from '../../components/readerKnowledgeCenter/CreateCardPanel';
++import type { KnowledgeSuggestion } from '../adapters/knowledgeCommands';
++import { Dialog } from '../overlays/Dialog';
++import { Button, Input, Textarea, Field, Select, Message } from '../primitives/Controls';
++import css from './KnowledgeWorkspace.module.css';
++export const cardTypeOptions = [{
++  value: 'viewpoint',
++  label: '观点'
++}, {
++  value: 'concept',
++  label: '概念'
++}, {
++  value: 'method',
++  label: '方法'
++}, {
++  value: 'model',
++  label: '模型'
++}, {
++  value: 'case',
++  label: '案例'
++}, {
++  value: 'data',
++  label: '数据'
++}, {
++  value: 'quote',
++  label: '金句'
++}, {
++  value: 'question',
++  label: '问题'
++}];
++interface Props {
++  initialCard: KnowledgeCardSummary;
++  source?: {
++    quote: string;
++    bookTitle: string;
++    chapter: string;
++  };
++  relatedCards: KnowledgeCardSummary[];
++  onSave: (card: KnowledgeCardSummary) => Promise<void>;
++  onClose: () => void;
++  onSuggest?: () => Promise<KnowledgeSuggestion>;
++}
++export function KnowledgeCardEditor({
++  initialCard,
++  source,
++  relatedCards,
++  onSave,
++  onClose,
++  onSuggest
++}: Props) {
++  const [draft, setDraft] = React.useState(initialCard),
++    [tags, setTags] = React.useState(initialCard.tags.join(', ')),
++    [busy, setBusy] = React.useState(false),
++    [suggesting, setSuggesting] = React.useState(false),
++    [error, setError] = React.useState(''),
++    [suggestion, setSuggestion] = React.useState<KnowledgeSuggestion | null>(null),
++    [discard, setDiscard] = React.useState(false);
++  const version = React.useRef(0),
++    running = React.useRef(false),
++    title = React.useRef<HTMLInputElement>(null);
++  React.useEffect(() => {
++    version.current++;
++    setDraft(initialCard);
++    setTags(initialCard.tags.join(', '));
++    setBusy(false);
++    setSuggesting(false);
++    setSuggestion(null);
++    setError('');
++    setDiscard(false);
++    running.current = false;
++    return () => {
++      version.current++;
++    };
++  }, [initialCard]);
++  const dirty = JSON.stringify(draft) !== JSON.stringify(initialCard) || tags !== initialCard.tags.join(', ');
++  const close = () => {
++    if (busy) return;
++    if (dirty) setDiscard(true);else onClose();
++  };
++  const update = (key: string, value: any) => setDraft(old => ({
++    ...old,
++    [key]: value
++  }));
++  const save = async () => {
++    if (running.current) return;
++    if (!draft.title.trim() || !draft.statement.trim()) {
++      setError('请填写标题和核心观点');
++      return;
++    }
++    running.current = true;
++    setBusy(true);
++    setError('');
++    const token = version.current;
++    try {
++      await onSave({
++        ...draft,
++        title: draft.title.trim(),
++        statement: draft.statement.trim(),
++        reflection: draft.reflection.trim(),
++        tags: Array.from(new Set(tags.split(/[,，\n]/).map(t => t.trim().replace(/^#/, '')).filter(Boolean))).slice(0, 32),
++        updatedAt: Date.now()
++      });
++      if (token === version.current) onClose();
++    } catch (reason) {
++      if (token === version.current) setError(reason instanceof Error ? reason.message : '知识卡保存失败，请重试');
++    } finally {
++      if (token === version.current) {
++        running.current = false;
++        setBusy(false);
++      }
++    }
++  };
++  const suggest = async () => {
++    if (!onSuggest || suggesting) return;
++    const token = version.current;
++    setSuggesting(true);
++    setError('');
++    try {
++      const result = await onSuggest();
++      if (token === version.current) setSuggestion(result);
++    } catch (reason) {
++      if (token === version.current) setError(reason instanceof Error ? reason.message : 'AI 建议失败，请重试');
++    } finally {
++      if (token === version.current) setSuggesting(false);
++    }
++  };
++  return <><Dialog open label={initialCard.sourceAnnotationIds.length ? '编辑知识卡' : '知识卡'} description="整理观点、个人理解与来源。" initialFocus={title} onClose={close} footer={<><Button disabled={busy} onClick={close}>取消</Button>{onSuggest && <Button disabled={busy || suggesting} onClick={suggest}>{suggesting ? '获取建议中…' : 'AI 建议'}</Button>}<Button disabled={busy} variant="solid" tone="accent" onClick={save}>{busy ? '保存中…' : '保存知识卡'}</Button></>}><div className={css.form}>{source && <section className={css.source}><blockquote>{source.quote}</blockquote><p>《{source.bookTitle}》 · {source.chapter || '未标章节'}</p></section>}<Field label="标题"><Input ref={title} value={draft.title} maxLength={160} onChange={e => update('title', e.currentTarget.value)} /></Field><Field label="核心观点"><Textarea value={draft.statement} onChange={e => update('statement', e.currentTarget.value)} /></Field><Field label="我的理解"><Textarea value={draft.reflection} placeholder="用自己的话解释，AI 不会替你填写这里。" onChange={e => update('reflection', e.currentTarget.value)} /></Field><Select label="知识卡类型" value={draft.cardType} onChange={value => update('cardType', value)} options={cardTypeOptions} /><Field label="标签"><Input value={tags} placeholder="用逗号分隔" onChange={e => setTags(e.currentTarget.value)} /></Field>{relatedCards.length > 0 && <section className={css.section}><h3>关联知识卡</h3><div className={css.tags}>{relatedCards.filter(c => c.id !== draft.id).map(card => <Button key={card.id} aria-pressed={draft.relatedCardIds.includes(card.id)} onClick={() => update('relatedCardIds', draft.relatedCardIds.includes(card.id) ? draft.relatedCardIds.filter(id => id !== card.id) : [...draft.relatedCardIds, card.id].slice(0, 12))}>{card.title}</Button>)}</div></section>}{suggestion && <section className={css.source}><h3>AI 建议</h3><strong>{suggestion.title}</strong><p>{suggestion.statement}</p><Button onClick={() => {
++            setDraft(old => ({
++              ...old,
++              title: suggestion.title,
++              statement: suggestion.statement,
++              cardType: suggestion.cardType,
++              aiInsight: suggestion.aiInsight || ''
++            }));
++            setTags(suggestion.tags.join(', '));
++            setSuggestion(null);
++          }}>应用建议</Button><Button onClick={() => setSuggestion(null)}>忽略建议</Button></section>}{draft.aiInsight && <section className={css.section}><h3>AI 洞察</h3><p>{draft.aiInsight}</p></section>}{error && <Message error>{error}</Message>}</div></Dialog><Dialog open={discard} label="放弃未保存的知识卡修改？" onClose={() => setDiscard(false)} footer={<><Button onClick={() => setDiscard(false)}>继续编辑</Button><Button tone="danger" onClick={onClose}>放弃修改</Button></>}>未保存的内容将被放弃。</Dialog></>;
++}
+diff --git a/src/reader-ui/knowledge/KnowledgeCards.tsx b/src/reader-ui/knowledge/KnowledgeCards.tsx
+new file mode 100644
+index 0000000..7cccd13
+--- /dev/null
++++ b/src/reader-ui/knowledge/KnowledgeCards.tsx
+@@ -0,0 +1,25 @@
++import React from 'react';
++import type { KnowledgeCardSummary } from '../../components/readerKnowledgeCenter/CreateCardPanel';
++import { formatKnowledgeType, safeKnowledgeDate } from '../../components/readerKnowledgeCenter/knowledgePresentation';
++import { Button } from '../primitives/Controls';
++import css from './KnowledgeWorkspace.module.css';
++interface Props {
++  cards: KnowledgeCardSummary[];
++  sourceBookNames: Record<string, string>;
++  selectedCardId?: string;
++  onOpenCard: (id: string, trigger: HTMLElement | null) => void;
++  layout?: 'grid' | 'list';
++}
++export function KnowledgeCards({
++  cards,
++  sourceBookNames,
++  onOpenCard,
++  selectedCardId,
++  layout = 'grid'
++}: Props) {
++  return <div className={layout === 'grid' ? css.grid : css.list} aria-label={layout === 'grid' ? '知识卡画廊' : '知识卡列表'}>{cards.map(card => {
++      const source = card.sourceBookKeys.map(key => sourceBookNames[key]).filter(Boolean).slice(0, 2).join(' · ');
++      const date = safeKnowledgeDate(card.updatedAt);
++      return <article className={css.card} key={card.id} aria-current={selectedCardId === card.id ? 'true' : undefined}><div className={css.row}><span className={css.tag}>{formatKnowledgeType(card.cardType)}</span><time className={css.metadata} dateTime={date?.iso}>{date?.label || '日期未知'}</time></div><h2>{card.title}</h2><p>{card.statement}</p><div className={css.tags}>{card.tags.slice(0, 3).map(tag => <span key={tag} className={css.tag}>#{tag}</span>)}</div><p className={css.metadata}>{source ? `来源 · ${source}` : card.sourceAnnotationIds.length ? `${card.sourceAnnotationIds.length} 条关联摘录` : '未关联来源'}</p><Button onClick={event => onOpenCard(card.id, event.currentTarget)} aria-label={`打开知识卡：${card.title}`}>打开知识卡</Button></article>;
++    })}</div>;
++}
+diff --git a/src/reader-ui/knowledge/KnowledgeInspector.tsx b/src/reader-ui/knowledge/KnowledgeInspector.tsx
+new file mode 100644
+index 0000000..1f6bbaa
+--- /dev/null
++++ b/src/reader-ui/knowledge/KnowledgeInspector.tsx
+@@ -0,0 +1,134 @@
++import React from 'react';
++import type { KnowledgeCardSummary } from '../../components/readerKnowledgeCenter/CreateCardPanel';
++import { formatKnowledgeType, safeKnowledgeDate } from '../../components/readerKnowledgeCenter/knowledgePresentation';
++import { createKnowledgeCommands, KnowledgeSourceAnnotation } from '../adapters/knowledgeCommands';
++import { rankedRelatedCards } from '../adapters/relatedKnowledge';
++import BookUtil from '../../utils/file/bookUtil';
++import DatabaseService from '../../utils/storage/databaseService';
++import { ConfigService } from '../../assets/lib/kookit-extra-browser.min';
++import { Dialog } from '../overlays/Dialog';
++import { Button, Message } from '../primitives/Controls';
++import { KnowledgeSharePanel } from './KnowledgeSharePanel';
++import { KnowledgeCardEditor } from './KnowledgeCardEditor';
++import css from './KnowledgeWorkspace.module.css';
++interface Props {
++  card: KnowledgeCardSummary;
++  allCards: KnowledgeCardSummary[];
++  returnFocus: HTMLElement | null;
++  onClose: () => void;
++  onSelectCard: (id: string) => void;
++  onCardUpdated: (card: KnowledgeCardSummary) => void;
++}
++export function KnowledgeInspector({
++  card,
++  allCards,
++  returnFocus,
++  onClose,
++  onSelectCard,
++  onCardUpdated
++}: Props) {
++  const [sources, setSources] = React.useState<KnowledgeSourceAnnotation[]>([]),
++    [missing, setMissing] = React.useState<string[]>([]),
++    [loading, setLoading] = React.useState(true),
++    [error, setError] = React.useState(''),
++    [retry, setRetry] = React.useState(0),
++    [saving, setSaving] = React.useState(false),
++    [share, setShare] = React.useState(false),
++    [editing, setEditing] = React.useState(false);
++  const epoch = React.useRef(0),
++    running = React.useRef(false),
++    trigger = React.useRef<HTMLElement | null>(returnFocus),
++    shareTrigger = React.useRef<HTMLElement>(null);
++  trigger.current = returnFocus;
++  const lifetime = React.useMemo(() => new AbortController(), [card.id]);
++  const commands = React.useMemo(() => createKnowledgeCommands(lifetime.signal), [lifetime]);
++  React.useEffect(() => {
++    epoch.current++;
++    running.current = false;
++    setSaving(false);
++    setShare(false);
++    setEditing(false);
++    return () => {
++      epoch.current++;
++      lifetime.abort();
++    };
++  }, [lifetime]);
++  React.useEffect(() => {
++    const abort = new AbortController();
++    setSources([]);
++    setMissing([]);
++    setError('');
++    setLoading(true);
++    createKnowledgeCommands(abort.signal).sources(card.sourceAnnotationIds).then(result => {
++      if (!abort.signal.aborted) {
++        setSources(result.annotations);
++        setMissing(result.missingIds);
++      }
++    }, reason => {
++      if (!abort.signal.aborted) setError(reason instanceof Error ? reason.message : '来源读取失败');
++    }).finally(() => {
++      if (!abort.signal.aborted) setLoading(false);
++    });
++    return () => abort.abort();
++  }, [card.id, card.sourceAnnotationIds, retry]);
++  const saveCard = async (next: KnowledgeCardSummary) => {
++    const token = epoch.current;
++    const ok = await commands.writeCard(next);
++    if (!ok) throw new Error('知识卡保存失败');
++    if (token === epoch.current) onCardUpdated(next);
++  };
++  const toggle = async (id: string) => {
++    if (running.current) return;
++    const token = epoch.current;
++    running.current = true;
++    setSaving(true);
++    setError('');
++    try {
++      await saveCard({
++        ...card,
++        relatedCardIds: card.relatedCardIds.includes(id) ? card.relatedCardIds.filter(key => key !== id) : [...card.relatedCardIds, id],
++        updatedAt: Date.now()
++      });
++    } catch (reason) {
++      if (token === epoch.current) setError(reason instanceof Error ? reason.message : '关联保存失败');
++    } finally {
++      if (token === epoch.current) {
++        running.current = false;
++        setSaving(false);
++      }
++    }
++  };
++  const jump = async (source: KnowledgeSourceAnnotation) => {
++    const token = epoch.current;
++    try {
++      const [note, book] = await Promise.all([DatabaseService.getRecord(source.id, 'notes'), DatabaseService.getRecord(source.bookKey, 'books')]);
++      if (!note || !book || note.bookKey !== source.bookKey || !note.cfi) throw new Error('原始摘录或书籍已不可用');
++      let location: any;
++      try {
++        location = JSON.parse(note.cfi) || {};
++      } catch {
++        location = {
++          cfi: note.cfi,
++          chapterTitle: note.chapter
++        };
++      }
++      if (token !== epoch.current) return;
++      ConfigService.setObjectConfig(source.bookKey, location, 'recordLocation');
++      BookUtil.redirectBook(book);
++    } catch (reason) {
++      if (token === epoch.current) setError(reason instanceof Error ? reason.message : '无法回到原文');
++    }
++  };
++  const source = sources[0] ? {
++    quote: sources[0].quote,
++    bookTitle: sources[0].bookTitle,
++    chapter: sources[0].chapter
++  } : undefined;
++  const related = rankedRelatedCards(card, allCards),
++    explicit = card.relatedCardIds.map(id => allCards.find(c => c.id === id)).filter((c): c is KnowledgeCardSummary => !!c);
++  return <><Dialog open label="知识卡详情" description={`${formatKnowledgeType(card.cardType)} · ${safeKnowledgeDate(card.updatedAt)?.label || '日期未知'}`} triggerRef={trigger} onClose={() => {
++      if (!saving) onClose();
++    }} footer={<><Button disabled={saving} onClick={() => setEditing(true)}>编辑知识卡</Button><Button ref={shareTrigger} disabled={loading || saving} variant="solid" tone="accent" onClick={() => setShare(true)}>分享知识卡</Button></>}><div className={css.content}><h2>{card.title}</h2><section className={css.section}><h3>核心知识</h3><p className={css.statement}>{card.statement}</p></section><section className={css.section}><h3>来源摘录</h3>{loading && <Message>正在读取来源…</Message>}{!loading && !sources.length && !error && <Message>未关联可用来源</Message>}{sources.map(item => <div className={css.source} key={item.id}><blockquote>{item.quote}</blockquote><p>《{item.bookTitle}》 · {item.chapter || '未标章节'}</p><Button onClick={() => jump(item)}>回到原文</Button></div>)}{!!missing.length && <Message>{missing.length} 条历史来源当前不可用</Message>}</section><section className={css.section}><h3>我的理解</h3><p>{card.reflection || '尚未补充个人理解。'}</p></section>{card.aiInsight && <section className={css.section}><h3>AI 洞察</h3><p>{card.aiInsight}</p></section>}{!!card.tags.length && <div className={css.tags} aria-label="知识卡标签">{card.tags.map(tag => <span className={css.tag} key={tag}>#{tag}</span>)}</div>}<section className={css.section}><h3>相关知识</h3><div className={css.tags}>{explicit.map(c => <Button key={c.id} onClick={() => onSelectCard(c.id)}>{c.title}</Button>)}</div>{!related.length && <Message>暂未发现高相关知识卡。</Message>}{related.map(({
++            candidate
++          }) => <div className={css.row} key={candidate.id}><Button variant="ghost" onClick={() => onSelectCard(candidate.id)}>{candidate.title}</Button><Button disabled={saving} onClick={() => toggle(candidate.id)}>{card.relatedCardIds.includes(candidate.id) ? '取消关联' : '关联'}</Button></div>)}</section>{error && <><Message error>{error}</Message><Button onClick={() => setRetry(old => old + 1)}>重试读取来源</Button></>}</div></Dialog>{share && <KnowledgeSharePanel card={card} source={source} triggerRef={shareTrigger} onClose={() => setShare(false)} />} {editing && <KnowledgeCardEditor initialCard={card} source={source} relatedCards={allCards} onSave={saveCard} onClose={() => setEditing(false)} onSuggest={card.sourceAnnotationIds.length ? () => commands.suggest(card.sourceAnnotationIds, card.tags) : undefined} />}</>;
++}
+diff --git a/src/reader-ui/knowledge/KnowledgeSharePanel.module.css b/src/reader-ui/knowledge/KnowledgeSharePanel.module.css
+new file mode 100644
+index 0000000..ad525c5
+--- /dev/null
++++ b/src/reader-ui/knowledge/KnowledgeSharePanel.module.css
+@@ -0,0 +1 @@
++.content{display:grid;gap:16px;min-inline-size:0}.options,.actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.options{justify-content:space-between}.options>span{font-size:12px;color:var(--ui-secondary)}.preview{display:flex;justify-content:center;align-items:center;min-inline-size:0;padding:16px;border:1px solid var(--ui-border);border-radius:12px;background:var(--ui-canvas);overflow:hidden}.preview img{display:block;inline-size:auto;block-size:auto;max-inline-size:100%;max-block-size:min(54vh,560px);object-fit:contain}.actions{justify-content:flex-end;width:100%}@media(max-width:520px){.preview{padding:8px}.preview img{max-block-size:46vh}.actions{gap:8px}.actions>button{flex:1 1 auto}}
+diff --git a/src/reader-ui/knowledge/KnowledgeSharePanel.test.tsx b/src/reader-ui/knowledge/KnowledgeSharePanel.test.tsx
+new file mode 100644
+index 0000000..c1a2631
+--- /dev/null
++++ b/src/reader-ui/knowledge/KnowledgeSharePanel.test.tsx
+@@ -0,0 +1,108 @@
++import React, { act } from 'react';
++import { createRoot, Root } from 'react-dom/client';
++import { Simulate } from 'react-dom/test-utils';
++import { KnowledgeSharePanel } from './KnowledgeSharePanel';
++declare const jest: any, it: any, expect: any, beforeEach: any, afterEach: any;
++jest.mock('../overlays/Dialog', () => ({
++  Dialog: ({
++    label,
++    children,
++    footer
++  }: any) => <section aria-label={label}>{children}{footer}</section>
++}));
++jest.mock('../primitives/Controls', () => ({
++  Button: ({
++    tone,
++    variant,
++    ...props
++  }: any) => <button {...props} />,
++  Select: ({
++    label,
++    value,
++    onChange,
++    options
++  }: any) => <select aria-label={label} value={value} onChange={e => onChange(e.target.value)}>{options.map((o: any) => <option key={o.value} value={o.value}>{o.label}</option>)}</select>,
++  Message: ({
++    error,
++    children
++  }: any) => <p role={error ? 'alert' : 'status'}>{children}</p>
++}));
++jest.mock('../../utils/reader/readerCenterKnowledgeCardPoster', () => ({
++  renderReaderCenterKnowledgeCardPoster: () => ({
++    toDataURL: () => 'data:image/png;base64,cHJldmlldw==',
++    toBlob: (cb: any) => cb(new Blob(['png'], {
++      type: 'image/png'
++    }))
++  }),
++  sanitizeKnowledgeCardPosterFilename: () => 'card.png'
++}));
++const card: any = {
++  id: 'one',
++  title: 'Title',
++  statement: 'Statement',
++  reflection: '',
++  tags: [],
++  sourceAnnotationIds: [],
++  sourceBookKeys: [],
++  relatedCardIds: [],
++  createdAt: 1,
++  updatedAt: 2
++};
++let root: Root, host: HTMLDivElement, writeText: any;
++beforeEach(() => {
++  (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
++  host = document.createElement('div');
++  document.body.append(host);
++  root = createRoot(host);
++  writeText = jest.fn(async () => {});
++  Object.defineProperty(navigator, 'clipboard', {
++    configurable: true,
++    value: {
++      writeText
++    }
++  });
++});
++afterEach(() => {
++  act(() => root.unmount());
++  host.remove();
++});
++const render = async (props: any = {}) => act(async () => {
++  root.render(<KnowledgeSharePanel card={card} onClose={() => {}} {...props} />);
++});
++const click = async (text: string) => act(async () => {
++  Simulate.click(Array.from(host.querySelectorAll('button')).find(b => b.textContent === text)!);
++});
++it('generates a complete preview automatically and separates poster style from application appearance', async () => {
++  await render();
++  expect(host.querySelector('img')?.getAttribute('alt')).toBe('Title 知识卡预览');
++  expect(host.querySelector('select')?.getAttribute('aria-label')).toBe('卡片样式');
++  expect(host.textContent).toContain('1080 × 1440');
++  expect(host.textContent).toContain('暂无可用的图书来源');
++});
++it('copies portable Markdown and exposes a clipboard failure for retry', async () => {
++  await render();
++  writeText.mockRejectedValueOnce(new Error('clipboard denied'));
++  await click('复制 Markdown');
++  expect(host.querySelector('[role=alert]')?.textContent).toBe('clipboard denied');
++  await click('复制 Markdown');
++  expect(host.textContent).toContain('Markdown 已复制');
++  expect(writeText.mock.calls[1][0]).toContain('# Title');
++});
++it('does not show a previous card completion after switching cards during export', async () => {
++  let done: any;
++  writeText.mockImplementation(() => new Promise(resolve => {
++    done = resolve;
++  }));
++  await render();
++  await click('复制 Markdown');
++  await render({
++    card: {
++      ...card,
++      id: 'two',
++      title: 'Other'
++    }
++  });
++  await act(async () => done());
++  expect(host.textContent).not.toContain('Markdown 已复制');
++  expect(host.querySelector('img')?.getAttribute('alt')).toBe('Other 知识卡预览');
++});
+diff --git a/src/reader-ui/knowledge/KnowledgeSharePanel.tsx b/src/reader-ui/knowledge/KnowledgeSharePanel.tsx
+new file mode 100644
+index 0000000..190b897
+--- /dev/null
++++ b/src/reader-ui/knowledge/KnowledgeSharePanel.tsx
+@@ -0,0 +1,110 @@
++import React from 'react';
++import type { KnowledgeCardSummary } from '../../components/readerKnowledgeCenter/CreateCardPanel';
++import { renderReaderCenterKnowledgeCardPoster, sanitizeKnowledgeCardPosterFilename, type ReaderCenterKnowledgeCardPosterTheme } from '../../utils/reader/readerCenterKnowledgeCardPoster';
++import { Dialog } from '../overlays/Dialog';
++import { Button, Select, Message } from '../primitives/Controls';
++import { portableKnowledgeMarkdown, type PublicKnowledgeSource } from './portableMarkdown';
++import css from './KnowledgeSharePanel.module.css';
++interface Props {
++  card: KnowledgeCardSummary;
++  source?: PublicKnowledgeSource;
++  onClose: () => void;
++  triggerRef?: React.RefObject<HTMLElement>;
++}
++const pngBlob = (canvas: HTMLCanvasElement) => new Promise<Blob>((resolve, reject) => canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('知识卡图片生成失败')), 'image/png'));
++export function KnowledgeSharePanel({
++  card,
++  source,
++  onClose,
++  triggerRef
++}: Props) {
++  const [theme, setTheme] = React.useState<ReaderCenterKnowledgeCardPosterTheme>('light');
++  const [preview, setPreview] = React.useState(''),
++    [error, setError] = React.useState(''),
++    [status, setStatus] = React.useState(''),
++    [busy, setBusy] = React.useState(false);
++  const generation = React.useRef(0),
++    running = React.useRef(false);
++  const build = React.useCallback(() => renderReaderCenterKnowledgeCardPoster({
++    title: card.title,
++    statement: card.statement,
++    createdAt: card.createdAt,
++    quote: source?.quote || '',
++    bookTitle: source?.bookTitle || '',
++    chapter: source?.chapter || '',
++    tags: card.tags
++  }, theme), [card.title, card.statement, card.createdAt, card.tags, source, theme]);
++  React.useEffect(() => {
++    generation.current++;
++    running.current = false;
++    setBusy(false);
++    setError('');
++    setStatus('');
++    try {
++      setPreview(build().toDataURL('image/png'));
++    } catch (reason) {
++      setPreview('');
++      setError(reason instanceof Error ? reason.message : '知识卡生成失败');
++    }
++    return () => {
++      generation.current++;
++    };
++  }, [build]);
++  const run = async (action: () => Promise<void>, success: string) => {
++    if (running.current) return;
++    const token = generation.current;
++    running.current = true;
++    setBusy(true);
++    setError('');
++    setStatus('');
++    try {
++      await action();
++      if (token === generation.current) setStatus(success);
++    } catch (reason) {
++      if (token === generation.current) setError(reason instanceof Error ? reason.message : '导出失败，请重试');
++    } finally {
++      if (token === generation.current) {
++        running.current = false;
++        setBusy(false);
++      }
++    }
++  };
++  const download = () => run(async () => {
++    const token = generation.current;
++    const blob = await pngBlob(build());
++    if (token !== generation.current) return;
++    const url = URL.createObjectURL(blob);
++    try {
++      const link = document.createElement('a');
++      link.href = url;
++      link.download = sanitizeKnowledgeCardPosterFilename(card.title);
++      document.body.append(link);
++      link.click();
++      link.remove();
++    } finally {
++      URL.revokeObjectURL(url);
++    }
++  }, 'PNG 已导出');
++  const copyImage = () => run(async () => {
++    const token = generation.current;
++    const blob = await pngBlob(build());
++    if (token !== generation.current) return;
++    if (!navigator.clipboard?.write || typeof ClipboardItem === 'undefined') throw new Error('当前环境不支持复制图片，请导出 PNG');
++    await navigator.clipboard.write([new ClipboardItem({
++      'image/png': blob
++    })]);
++  }, '图片已复制');
++  const copyMarkdown = () => run(async () => {
++    if (!navigator.clipboard?.writeText) throw new Error('当前环境无法访问剪贴板，请检查权限');
++    await navigator.clipboard.writeText(portableKnowledgeMarkdown(card, source));
++  }, 'Markdown 已复制');
++  return <Dialog open label="分享知识卡" description="预览完整卡片，再选择导出方式。" triggerRef={triggerRef} onClose={() => {
++    if (!busy) onClose();
++  }} footer={<div className={css.actions}><Button disabled={busy} onClick={copyMarkdown}>复制 Markdown</Button><Button disabled={busy || !preview} onClick={copyImage}>复制图片</Button><Button disabled={busy || !preview} variant="solid" tone="accent" onClick={download}>{busy ? '处理中…' : '导出 PNG'}</Button></div>}><div className={css.content}><div className={css.options}><Select label="卡片样式" value={theme} onChange={value => setTheme((value as ReaderCenterKnowledgeCardPosterTheme))} options={[{
++          value: 'light',
++          label: '浅色卡片'
++        }, {
++          value: 'dark',
++          label: '深色卡片'
++        }]} /><span>PNG · 1080 × 1440</span></div>{!source?.bookTitle && <Message>这张卡片暂无可用的图书来源信息。</Message>}<div className={css.preview} aria-label="知识卡图片预览">{preview && <img src={preview} alt={`${card.title} 知识卡预览`} />}</div>{error && <Message error>{error}</Message>}{status && <Message>{status}</Message>}</div></Dialog>;
++}
+diff --git a/src/reader-ui/knowledge/KnowledgeThemes.tsx b/src/reader-ui/knowledge/KnowledgeThemes.tsx
+new file mode 100644
+index 0000000..2834c88
+--- /dev/null
++++ b/src/reader-ui/knowledge/KnowledgeThemes.tsx
+@@ -0,0 +1,60 @@
++import React from 'react';
++import type NoteModel from '../../models/Note';
++import type { KnowledgeCardSummary } from '../../components/readerKnowledgeCenter/CreateCardPanel';
++import { Button } from '../primitives/Controls';
++import css from './KnowledgeWorkspace.module.css';
++interface ThemeViewProps {
++  annotations: NoteModel[];
++  cards: KnowledgeCardSummary[];
++  onSelectTheme: (tag: string) => void;
++}
++interface ThemeSummary {
++  tag: string;
++  count: number;
++  excerpts: string[];
++  cards: string[];
++}
++function buildThemes(annotations: NoteModel[], cards: KnowledgeCardSummary[]): ThemeSummary[] {
++  const themes = new Map<string, ThemeSummary>();
++  const ensure = (tag: string) => {
++    const key = tag.trim();
++    if (!key) return null;
++    if (!themes.has(key)) {
++      themes.set(key, {
++        tag: key,
++        count: 0,
++        excerpts: [],
++        cards: []
++      });
++    }
++    return themes.get(key)!;
++  };
++  annotations.forEach(annotation => {
++    (annotation.tag || []).forEach(tag => {
++      const theme = ensure(tag);
++      if (!theme) return;
++      theme.count += 1;
++      if (annotation.text && theme.excerpts.length < 2) {
++        theme.excerpts.push(annotation.text);
++      }
++    });
++  });
++  cards.forEach(card => {
++    card.tags.forEach(tag => {
++      const theme = ensure(tag);
++      if (!theme) return;
++      theme.count += 1;
++      if (theme.cards.length < 2) theme.cards.push(card.title);
++    });
++  });
++  return [...themes.values()].sort((left, right) => right.count - left.count || left.tag.localeCompare(right.tag));
++}
++export function KnowledgeThemes({
++  annotations,
++  cards,
++  onSelectTheme
++}: ThemeViewProps) {
++  const themes = React.useMemo(() => buildThemes(annotations, cards), [annotations, cards]);
++  if (!themes.length) return <p className={css.empty} role="status">还没有可聚合的主题。为摘录或知识卡添加标签后，这里会自动形成主题。</p>;
++  return <div className={css.grid} aria-label="知识主题">{themes.map(theme => <article className={css.card} key={theme.tag}><div className={css.row}><h2>#{theme.tag}</h2><span className={css.tag}>{theme.count} 条内容</span></div>{theme.excerpts[0] && <blockquote>{theme.excerpts[0]}</blockquote>}{theme.cards.map(title => <p key={title}>{title}</p>)}<Button onClick={() => onSelectTheme(theme.tag)}>查看主题</Button></article>)}</div>;
++}
+diff --git a/src/reader-ui/knowledge/KnowledgeWorkspace.module.css b/src/reader-ui/knowledge/KnowledgeWorkspace.module.css
+new file mode 100644
+index 0000000..5e53db9
+--- /dev/null
++++ b/src/reader-ui/knowledge/KnowledgeWorkspace.module.css
+@@ -0,0 +1,3 @@
++.form,.section,.content{display:grid;gap:16px;min-inline-size:0}.section>h3,.source>h3{font-size:15px;margin:0;font-weight:650}.section>p,.source>p,.content p{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.75}.form textarea{min-block-size:120px}.source{display:grid;gap:12px;padding:16px;border:1px solid var(--ui-border);border-radius:12px;background:var(--ui-subtle);min-inline-size:0}.source blockquote{padding-inline-start:14px;margin:0;border-inline-start:3px solid var(--ui-accent);white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.8;max-block-size:220px;overflow:auto}.source>p,.metadata{font-size:13px;color:var(--ui-secondary)}.tags,.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.tag{font-size:12px;padding:4px 8px;background:var(--ui-subtle);border-radius:6px;color:var(--ui-secondary)}.row{justify-content:space-between}.statement{font-size:18px;line-height:1.8;white-space:pre-wrap;overflow-wrap:anywhere}.workspace{display:flex;flex-direction:column;height:100%;min-height:0;padding:32px;gap:24px;background:var(--ui-canvas);color:var(--ui-text)}.heading{display:flex;justify-content:space-between;gap:20px;align-items:flex-start;flex-wrap:wrap}.heading h1{font-size:30px;font-weight:650;letter-spacing:-.03em;margin:0 0 8px}.heading p{font-size:14px;color:var(--ui-secondary);margin:0}.toolbar{display:flex;gap:12px;justify-content:space-between;align-items:center;flex-wrap:wrap}.search{max-inline-size:360px;flex:1;min-inline-size:180px}.filters{display:flex;gap:12px;flex-wrap:wrap}.scroll{flex:1;min-block-size:0;overflow:auto;padding:2px 2px 20px}.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,280px),1fr));gap:18px}.list{display:grid;gap:12px}.card{display:grid;gap:14px;padding:20px;border:1px solid var(--ui-border);border-radius:14px;background:var(--ui-base);min-inline-size:0}.card h2{font-size:17px;line-height:1.5;margin:0}.card blockquote{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.8}.card p{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.75;margin:0}.empty{padding:48px 20px;text-align:center;color:var(--ui-secondary)}@media(max-width:700px){.workspace{padding:20px;gap:20px}.heading h1{font-size:26px}.toolbar{align-items:stretch}.search{max-inline-size:none;flex-basis:100%}.grid{grid-template-columns:1fr}.card{padding:16px}}
++.workspace{grid-column:1/-1;grid-row:1/-1;overflow:hidden}.tabs{display:flex;flex-direction:column;min-height:0;flex:1;gap:20px}.toolbar>[role=tablist]{max-inline-size:100%;overflow-x:auto;flex-shrink:0}.card:focus-within{outline:2px solid var(--ui-accent);outline-offset:2px}
++.tagFilter{display:flex;gap:8px;flex-wrap:wrap;max-block-size:200px;overflow:auto;padding:4px}.content>h2{font-size:24px;line-height:1.4;overflow-wrap:anywhere;margin:0}
+diff --git a/src/reader-ui/knowledge/KnowledgeWorkspace.tsx b/src/reader-ui/knowledge/KnowledgeWorkspace.tsx
+new file mode 100644
+index 0000000..fec7c65
+--- /dev/null
++++ b/src/reader-ui/knowledge/KnowledgeWorkspace.tsx
+@@ -0,0 +1,66 @@
++import React from 'react';
++import { Tabs } from '@flowstack-ui/brick';
++import { KnowledgeSearchContext } from '../../components/readerKnowledgeCenter/KnowledgeSearchContext';
++import type { ReaderKnowledgeLayout, ReaderKnowledgeSubview } from '../../components/readerKnowledgeCenter/types';
++import { Button, Input, Select } from '../primitives/Controls';
++import css from './KnowledgeWorkspace.module.css';
++export interface KnowledgeCardFilters {
++  type: string;
++  source: string;
++  tag: string;
++  link: string;
++}
++interface Props {
++  activeSubview: ReaderKnowledgeSubview;
++  searchQuery: string;
++  layout: ReaderKnowledgeLayout;
++  filters: KnowledgeCardFilters;
++  sourceOptions: {
++    value: string;
++    label: string;
++  }[];
++  tagOptions: string[];
++  onSubviewChange: (value: ReaderKnowledgeSubview) => void;
++  onSearchChange: (value: string) => void;
++  onLayoutChange: (value: ReaderKnowledgeLayout) => void;
++  onFilterChange: (key: keyof KnowledgeCardFilters, value: string) => void;
++  children?: React.ReactNode;
++}
++const views = [{
++  value: 'excerpt',
++  label: '摘录'
++}, {
++  value: 'note',
++  label: '笔记'
++}, {
++  value: 'card',
++  label: '知识卡'
++}, {
++  value: 'theme',
++  label: '主题'
++}];
++export function KnowledgeWorkspace(p: Props) {
++  const [filterOpen, setFilterOpen] = React.useState(false);
++  return <section className={css.workspace} aria-label="知识中心"><header className={css.heading}><div><h1>知识中心</h1><p>整理阅读中的摘录、想法与可复用知识。</p></div><Input className={css.search} type="search" aria-label="搜索知识中心" placeholder="搜索摘录、笔记与知识卡" value={p.searchQuery} onChange={e => p.onSearchChange(e.currentTarget.value)} /></header><Tabs.Root variant="soft" value={p.activeSubview} onValueChange={v => p.onSubviewChange((v as ReaderKnowledgeSubview))} className={css.tabs}><div className={css.toolbar}><Tabs.List aria-label="知识中心分类">{views.map(v => <Tabs.Trigger value={v.value} key={v.value}>{v.label}</Tabs.Trigger>)}</Tabs.List><div className={css.row}><div id="reader-center-knowledge-context-actions" aria-label="当前知识视图筛选" />{p.activeSubview === 'card' && <><Button aria-expanded={filterOpen} onClick={() => setFilterOpen(old => !old)}>筛选知识卡</Button><div role="group" aria-label="知识卡布局" className={css.tags}><Button aria-pressed={p.layout === 'grid'} onClick={() => p.onLayoutChange('grid')}>画廊</Button><Button aria-pressed={p.layout === 'list'} onClick={() => p.onLayoutChange('list')}>列表</Button></div></>}</div></div>{p.activeSubview === 'card' && filterOpen && <div className={css.filters}><Select label="知识类型" value={p.filters.type || 'all'} onChange={v => p.onFilterChange('type', v === 'all' ? '' : v)} options={['', '观点', '概念', '方法', '模型', '案例', '数据', '金句', '问题'].map(v => ({
++          value: v || 'all',
++          label: v || '全部类型'
++        }))} /><Select label="知识来源" value={p.filters.source || 'all'} onChange={v => p.onFilterChange('source', v === 'all' ? '' : v)} options={[{
++          value: 'all',
++          label: '全部来源'
++        }, ...p.sourceOptions]} /><Select label="知识标签" value={p.filters.tag || 'all'} onChange={v => p.onFilterChange('tag', v === 'all' ? '' : v)} options={[{
++          value: 'all',
++          label: '全部标签'
++        }, ...p.tagOptions.map(v => ({
++          value: v,
++          label: '#' + v
++        }))]} /><Select label="关联状态" value={p.filters.link || 'all'} onChange={v => p.onFilterChange('link', v === 'all' ? '' : v)} options={[{
++          value: 'all',
++          label: '全部关联状态'
++        }, {
++          value: 'linked',
++          label: '已关联'
++        }, {
++          value: 'unlinked',
++          label: '未关联'
++        }]} /></div>}{views.map(view => <Tabs.Content inset="none" key={view.value} value={view.value} className={css.scroll} data-reader-scroll-owner="knowledge-center">{view.value === p.activeSubview && <KnowledgeSearchContext.Provider value={p.searchQuery}>{p.children}</KnowledgeSearchContext.Provider>}</Tabs.Content>)}</Tabs.Root></section>;
++}
+diff --git a/src/reader-ui/knowledge/portableMarkdown.test.ts b/src/reader-ui/knowledge/portableMarkdown.test.ts
+new file mode 100644
+index 0000000..4715149
+--- /dev/null
++++ b/src/reader-ui/knowledge/portableMarkdown.test.ts
+@@ -0,0 +1,34 @@
++import { portableKnowledgeMarkdown } from './portableMarkdown';
++declare const it: any, expect: any;
++const card: any = {
++  id: 'private-id',
++  title: 'Title',
++  statement: 'Reusable idea',
++  reflection: 'Reflection',
++  tags: ['one'],
++  sourceAnnotationIds: ['private-annotation'],
++  sourceBookKeys: ['private-book'],
++  relatedCardIds: ['private-related'],
++  aiInsight: 'Insight',
++  createdAt: 1,
++  updatedAt: 2,
++  vaultPath: 'Secret/Vault'
++};
++it('exports useful content and attribution without internal IDs or paths', () => {
++  const value = portableKnowledgeMarkdown(card, {
++    quote: 'line1\nline2',
++    bookTitle: 'Book',
++    chapter: 'Chapter'
++  });
++  for (const text of ['Reusable idea', 'Reflection', 'Insight', '《Book》', 'Chapter', '> line1\n> line2', '#one']) expect(value).toContain(text);
++  for (const text of ['private-id', 'private-annotation', 'private-book', 'private-related', 'Secret/Vault']) expect(value).not.toContain(text);
++});
++it('permits a standalone card and does not invent missing source metadata', () => {
++  const value = portableKnowledgeMarkdown({
++    ...card,
++    sourceAnnotationIds: [],
++    sourceBookKeys: []
++  });
++  expect(value).not.toContain('## 来源');
++  expect(value).not.toContain('undefined');
++});
+diff --git a/src/reader-ui/knowledge/portableMarkdown.ts b/src/reader-ui/knowledge/portableMarkdown.ts
+new file mode 100644
+index 0000000..e87cbf6
+--- /dev/null
++++ b/src/reader-ui/knowledge/portableMarkdown.ts
+@@ -0,0 +1,20 @@
++import type { KnowledgeCardSummary } from '../../components/readerKnowledgeCenter/CreateCardPanel';
++export interface PublicKnowledgeSource {
++  quote: string;
++  bookTitle: string;
++  chapter: string;
++}
++export function portableKnowledgeMarkdown(card: KnowledgeCardSummary, source?: PublicKnowledgeSource): string {
++  const lines = [`# ${card.title}`, '', '## 核心知识', '', card.statement];
++  if (card.reflection) lines.push('', '## 我的理解', '', card.reflection);
++  if (source?.quote || source?.bookTitle || source?.chapter) {
++    lines.push('', '## 来源', '');
++    if (source.quote) lines.push(...source.quote.split(/\r?\n/).map(line => `> ${line}`), '');
++    const attribution = [source.bookTitle ? `《${source.bookTitle}》` : '', source.chapter].filter(Boolean).join(' · ');
++    if (attribution) lines.push(attribution);
++  }
++  if (card.tags.length) lines.push('', card.tags.slice(0, 12).map(tag => `#${tag}`).join(' '));
++  if (card.aiInsight) lines.push('', '## AI 洞察', '', card.aiInsight);
++  lines.push('', '---', 'Lucas Reader OS · Knowledge Card');
++  return lines.join('\n');
++}
+-- 
+2.50.1 (Apple Git-155)
+

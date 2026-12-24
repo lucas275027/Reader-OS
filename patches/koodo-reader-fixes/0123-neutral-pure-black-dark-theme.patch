@@ -1,0 +1,40 @@
+From 513516b7d2921b713df0dadbd9f99d5e520298e9 Mon Sep 17 00:00:00 2001
+From: lucas275027 <lucas.yelei@icloud.com>
+Date: Wed, 4 Nov 2026 00:44:46 +0800
+Subject: [PATCH] Use pure black canvas and neutral surfaces in dark mode
+
+---
+ src/reader-ui/library/LibraryWorkspace.module.css | 2 +-
+ src/reader-ui/theme/tokens.module.css             | 4 ++--
+ 2 files changed, 3 insertions(+), 3 deletions(-)
+
+diff --git a/src/reader-ui/library/LibraryWorkspace.module.css b/src/reader-ui/library/LibraryWorkspace.module.css
+index a697ab3..6db3e37 100644
+--- a/src/reader-ui/library/LibraryWorkspace.module.css
++++ b/src/reader-ui/library/LibraryWorkspace.module.css
+@@ -2,7 +2,7 @@
+ .app{box-sizing:border-box;position:relative;display:grid;grid-template-columns:minmax(0,var(--brick-sidebar-panel-width)) minmax(0,1fr);inline-size:100%;block-size:100%;min-block-size:0;overflow:hidden;padding:16px;gap:24px;align-items:stretch;background-color:var(--glass-canvas);background-image:url("./glass-atmosphere.png");background-size:cover;background-position:center;background-blend-mode:multiply;color:var(--ui-text);font-family:var(--brick-font-family-body);--brick-sidebar-expanded-width-md:224px;--library-nav-surface:rgba(244,250,255,.8);--library-progress:#1681ee;--glass-canvas:#fff;--glass-solid:#f1f6fd;--glass-surface:rgba(255,255,255,.48);--glass-edge:rgba(255,255,255,.88);--glass-shadow:0 8px 24px rgba(71,109,160,.1),inset 0 1px 0 rgba(255,255,255,.94);--brick-sidebar-rail-width-md:72px;--brick-sidebar-panel-radius:18px;--brick-sidebar-panel-gap:12px}
+ .mainContent{position:relative;min-inline-size:0;min-block-size:0;block-size:100%;overflow:hidden;box-sizing:border-box}
+ .app>.sidebar{grid-area:1/1}.app>.mainContent{grid-area:1/2}
+-:global([data-ui-mode="dark"]) .app{--library-nav-surface:rgba(31,47,68,.9);--library-progress:#67b0ff;--glass-canvas:#182235;--glass-solid:#24354b;--glass-surface:rgba(32,49,70,.65);--glass-edge:rgba(220,237,255,.2);--glass-shadow:0 8px 24px rgba(0,0,0,.2),inset 0 1px 0 rgba(255,255,255,.13)}
++:global([data-ui-mode="dark"]) .app{background-image:none;--library-nav-surface:rgba(24,24,24,.94);--library-progress:#67b0ff;--glass-canvas:#000;--glass-solid:#141414;--glass-surface:rgba(24,24,24,.86);--glass-edge:rgba(255,255,255,.14);--glass-shadow:0 8px 24px rgba(0,0,0,.24),inset 0 1px 0 rgba(255,255,255,.06)}
+ .sidebar{box-sizing:border-box;inline-size:100%;display:flex;flex-direction:column;gap:24px;min-block-size:0;padding:16px 12px;border-radius:24px;border:1px solid var(--glass-edge);background:var(--glass-solid);box-shadow:var(--glass-shadow);overflow:hidden}
+ .brandRow{display:flex;align-items:center;gap:8px;min-inline-size:0}.wordmark{flex:1;padding-inline:8px;font-size:18px;font-weight:600;line-height:32px;letter-spacing:-.03em;white-space:nowrap}.brandActions{display:flex;flex-shrink:0}.collapseButton{min-inline-size:36px;min-block-size:36px;padding:6px}.themeIcon{color:var(--ui-secondary);flex-shrink:0}
+ .sidebarContent{padding:0;min-block-size:0;flex:1}.sidebarScroll,.sidebarViewport{min-block-size:0;block-size:100%}.navigation{font-size:14px;--brick-nav-list-row-radius:16px;--brick-nav-list-link-surface-current:var(--ui-accent-soft);--brick-typography-label-strong-font-weight:500}.navLabel{display:block;min-inline-size:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.footerActions{display:flex;align-items:center;justify-content:space-between;flex-shrink:0}
+diff --git a/src/reader-ui/theme/tokens.module.css b/src/reader-ui/theme/tokens.module.css
+index 42205a8..f88d9a6 100644
+--- a/src/reader-ui/theme/tokens.module.css
++++ b/src/reader-ui/theme/tokens.module.css
+@@ -151,7 +151,7 @@
+ 
+ /* App-wide native palette includes portal overlays and settings, not just the shelf. */
+ .scope{--ui-canvas:#fff;--ui-base:#fff;--ui-subtle:#f0f4f8;--ui-text:#1d1d1f;--ui-secondary:#68717d;--ui-border:#d7dce3;--ui-border-subtle:#e6e9ee;--ui-accent:#007aff;--ui-accent-hover:#0069dc;--ui-accent-pressed:#0058bc;--ui-accent-soft:#dcecff;--ui-accent-soft-hover:#cee4ff;--ui-accent-soft-pressed:#bbd9ff;--ui-accent-text:#0066d6;--ui-on-accent:#fff;--brick-color-accent-solid:var(--ui-accent);--brick-color-accent-solid-hover:var(--ui-accent-hover);--brick-color-accent-solid-pressed:var(--ui-accent-pressed);--brick-color-accent-soft:var(--ui-accent-soft);--brick-color-accent-soft-hover:var(--ui-accent-soft-hover);--brick-color-accent-soft-pressed:var(--ui-accent-soft-pressed);--brick-color-accent-text:var(--ui-accent-text);--brick-color-focus-ring:var(--ui-accent-text);--brick-color-text-primary:var(--ui-text);--brick-color-text-secondary:var(--ui-secondary);--brick-color-surface-canvas:var(--ui-canvas);--brick-color-surface-subtle:var(--ui-subtle);--brick-color-border-default:var(--ui-border);--brick-color-border-subtle:var(--ui-border-subtle)}
+-.scope[data-ui-mode="dark"]{--ui-canvas:#1c1c1e;--ui-base:#242426;--ui-subtle:#25272b;--ui-text:#f5f5f7;--ui-secondary:#a8afb9;--ui-border:#4d535e;--ui-border-subtle:#363a42;--ui-accent:#0a84ff;--ui-accent-hover:#379bff;--ui-accent-pressed:#0071e3;--ui-accent-soft:#183c65;--ui-accent-soft-hover:#204b7a;--ui-accent-soft-pressed:#285989;--ui-accent-text:#67b0ff}
++.scope[data-ui-mode="dark"]{--ui-canvas:#000;--ui-base:#141414;--ui-subtle:#1c1c1c;--ui-text:#f5f5f7;--ui-secondary:#a8afb9;--ui-border:#4d535e;--ui-border-subtle:#363a42;--ui-accent:#0a84ff;--ui-accent-hover:#379bff;--ui-accent-pressed:#0071e3;--ui-accent-soft:#183c65;--ui-accent-soft-hover:#204b7a;--ui-accent-soft-pressed:#285989;--ui-accent-text:#67b0ff}
+ 
+ .scope{--ui-muted:#737b86;--ui-disabled:#8b929d;--ui-inverse:#fff;--ui-border-strong:#777f8c;--ui-overlay:#fff;--ui-raised:#fff;--ui-shadow:0 18px 52px rgba(20,24,32,.2);--ui-scrim:rgba(16,20,28,.42)}
+-.scope[data-ui-mode="dark"]{--ui-muted:#9aa2af;--ui-disabled:#818995;--ui-inverse:#1c1c1e;--ui-border-strong:#949caa;--ui-overlay:#29292c;--ui-raised:#29292c;--ui-on-accent:#fff;--ui-shadow:0 18px 52px rgba(0,0,0,.45);--ui-scrim:rgba(0,0,0,.56)}
++.scope[data-ui-mode="dark"]{--ui-muted:#9aa2af;--ui-disabled:#818995;--ui-inverse:#000;--ui-border-strong:#949caa;--ui-overlay:#242424;--ui-raised:#242424;--ui-on-accent:#fff;--ui-shadow:0 18px 52px rgba(0,0,0,.45);--ui-scrim:rgba(0,0,0,.56)}
+-- 
+2.50.1 (Apple Git-155)
+

@@ -1,0 +1,157 @@
+/* Reading controls inherit the shared Reader OS palette. */
+.surface {
+ background:var(--ui-canvas);
+ color:var(--ui-text);
+ --reader-control-bg:var(--ui-base);
+ --reader-page-top:calc(var(--reader-center-shell-top) + var(--reader-center-page-top-inset));
+ --reader-page-bottom:calc(var(--reader-center-shell-bottom) + var(--reader-center-page-bottom-inset));
+ --reader-page-side:calc(var(--reader-center-shell-margin) + var(--reader-center-page-inline-inset));
+}
+.surface :global(.previous-chapter-single-container),.surface :global(.reader-center-next-page-control){display:none;}
+
+/* Retire the old stacked-sheet decoration; these are app chrome, not rendition content. */
+.surface :global(.background-box2),.surface :global(.background-box3){display:none;}
+.surface :global(.background),.surface :global(.background-box1){border:0;box-shadow:none;border-radius:18px;}
+/* The decorative frame must not repaint the actual paper with a derived legacy color. */
+.surface :global(.background-box1){background:transparent;}
+/* The left footer slot stays clear of the centered page counter and scrubber. */
+.surface :global(.jump-return-button-container){left:calc(var(--reader-center-shell-margin,72px) + 32px);bottom:calc(var(--reader-center-shell-bottom,40px) + 15px);transform:none;height:44px;display:flex;align-items:center;z-index:43;}
+.surface :global(.jump-return-button){background:var(--ui-subtle);color:var(--ui-secondary);border:1px solid var(--ui-border-subtle);opacity:1;}
+
+.surface[data-reader-split] :global(.jump-return-button-container) {
+ left: calc(var(--reader-stage-left) + 32px);
+}
+.leftDock, .rightDock {
+ position:absolute;
+ z-index:20;
+ inset-block:52px 0;
+ box-sizing:border-box;
+ overflow:hidden;
+ overscroll-behavior:contain;
+ padding:16px;
+ background:var(--ui-base);
+ color:var(--ui-text);
+}
+.leftDock {
+ inset-inline-start:0;
+ width:var(--reader-left-column);
+ border-inline-end:1px solid var(--ui-border-subtle);
+}
+.rightDock {
+ inset-inline-end:0;
+ width:var(--reader-right-column);
+ border-inline-start:1px solid var(--ui-border-subtle);
+}
+.surface[data-reader-split] :global(.left-panel),
+.surface[data-reader-split] :global(.right-panel) { display:none; }
+
+/* The desktop reader uses one canvas with two flush, independently scrollable panes. */
+.surface[data-reader-split] {
+ --reader-left-column:clamp(206px, 17vw, 280px);
+ --reader-right-column:clamp(288px, 24vw, 376px);
+ /* Keep the reading area the same size and centered as the docks open and close. */
+ --reader-dock-gutter:calc(max(var(--reader-left-column), var(--reader-right-column)) + 14px);
+ --reader-stage-left:var(--reader-dock-gutter);
+ --reader-stage-right:var(--reader-dock-gutter);
+ --reader-page-top:74px;
+ --reader-page-bottom:68px;
+ --reader-page-side:var(--reader-stage-right);
+ --reader-rule:color-mix(in srgb, var(--ui-text) 11%, var(--ui-canvas));
+ background:var(--reader-center-page-background, var(--ui-canvas));
+}
+.surface[data-reader-split] :global(.background-box1) { display:none; }
+.surface[data-reader-split][data-reader-split] :global(#page-area.html-viewer-page) {
+ left:var(--reader-stage-left) !important;
+ right:var(--reader-stage-right) !important;
+ top:var(--reader-page-top) !important;
+ bottom:var(--reader-page-bottom) !important;
+ width:auto !important;
+ border-radius:0 !important;
+}
+.surface:is([data-reader-document-flow], [data-reader-document-spread]) {
+ --reader-book-left:var(--reader-stage-left, calc(var(--reader-center-shell-margin) + var(--reader-center-page-inline-inset)));
+ --reader-book-right:var(--reader-stage-right, calc(var(--reader-center-shell-margin) + var(--reader-center-page-inline-inset)));
+ --reader-book-width:min(var(--reader-book-max), calc(100% - var(--reader-book-left) - var(--reader-book-right)));
+}
+.surface[data-reader-document-flow] { --reader-book-max:704px; }
+.surface[data-reader-document-spread] {
+ --reader-book-max:1180px;
+ --reader-page-side:max(var(--reader-book-right), (100% - var(--reader-book-max)) / 2);
+}
+.surface:is([data-reader-document-flow], [data-reader-document-spread]) :global(#page-area.html-viewer-page),
+.surface[data-reader-split]:is([data-reader-document-flow], [data-reader-document-spread]) :global(#page-area.html-viewer-page) {
+ left:var(--reader-book-left) !important;
+ right:var(--reader-book-right) !important;
+ width:var(--reader-book-width) !important;
+ margin-inline:auto !important;
+}
+/* The paged position indicator follows page progress, independent of iframe overflow. */
+.surface[data-reader-document-paged] :global(#page-area.html-viewer-page) {
+ scrollbar-width:none;
+}
+.surface[data-reader-document-paged] :global(#page-area.html-viewer-page::-webkit-scrollbar) {
+ display:none;
+}
+.surface :global(#page-area[data-reader-restoring] iframe) { visibility:hidden; }
+
+.surface[data-reader-document-flow] :global(#page-area.scrolling-html-viewer-page) {
+ --reader-scroll-thumb:color-mix(in srgb, var(--ui-secondary) 13%, transparent);
+ scrollbar-color:var(--reader-scroll-thumb) transparent;
+}
+.surface[data-reader-document-flow] :global(#page-area.scrolling-html-viewer-page[data-reader-scrolling]),
+.surface[data-reader-document-flow] :global(#page-area.scrolling-html-viewer-page:has(iframe:focus-visible)) {
+ --reader-scroll-thumb:color-mix(in srgb, var(--ui-secondary) 38%, transparent);
+}
+@supports selector(::-webkit-scrollbar) {
+ /* Keep the native grab area wider than the visible thumb. */
+ .surface[data-reader-document-flow] :global(#page-area.scrolling-html-viewer-page) {
+  scrollbar-width:auto;
+  scrollbar-color:auto;
+ }
+ .surface[data-reader-document-flow] :global(#page-area.scrolling-html-viewer-page::-webkit-scrollbar:vertical) {
+  width:7px;
+ }
+ .surface[data-reader-document-flow] :global(#page-area.scrolling-html-viewer-page::-webkit-scrollbar-thumb:vertical) {
+  border:2px solid transparent;
+  border-radius:99px;
+  background:var(--reader-scroll-thumb) padding-box;
+ }
+ .surface[data-reader-document-flow] :global(#page-area.scrolling-html-viewer-page::-webkit-scrollbar-thumb:vertical:hover),
+ .surface[data-reader-document-flow] :global(#page-area.scrolling-html-viewer-page::-webkit-scrollbar-thumb:vertical:active) {
+  background-color:color-mix(in srgb, var(--ui-secondary) 56%, transparent);
+ }
+}
+@media (prefers-reduced-motion: no-preference) {
+ .surface[data-reader-document-flow] :global(#page-area.scrolling-html-viewer-page) {
+  transition:scrollbar-color 180ms ease-out;
+ }
+}
+@media (forced-colors:active) {
+ .surface[data-reader-document-flow] :global(#page-area.scrolling-html-viewer-page) { scrollbar-color:auto; }
+ .surface[data-reader-document-flow] :global(#page-area.scrolling-html-viewer-page::-webkit-scrollbar-thumb:vertical) {
+  background:CanvasText padding-box;
+ }
+}
+.leftDock, .rightDock {
+ inset-block-start:54px;
+ padding:12px 13px 18px;
+ background:var(--reader-sidebar);
+ scrollbar-width:thin;
+}
+
+/* Reveal the fixed-width side panels from the edge with no moving text or fading backdrop. */
+.leftDock { --reader-dock-closed:inset(0 100% 0 0); }
+.rightDock { --reader-dock-closed:inset(0 0 0 100%); }
+.leftDock[data-open="false"], .rightDock[data-open="false"] {
+ visibility:hidden;
+ clip-path:var(--reader-dock-closed);
+ pointer-events:none;
+}
+.leftDock[data-open="true"], .rightDock[data-open="true"] {
+ visibility:visible;
+ clip-path:inset(0);
+}
+@media (prefers-reduced-motion: no-preference) {
+ .leftDock, .rightDock { transition:clip-path 140ms cubic-bezier(.2,.75,.25,1), visibility 0s; }
+ .leftDock[data-open="false"], .rightDock[data-open="false"] { transition-delay:0s, 140ms; }
+}

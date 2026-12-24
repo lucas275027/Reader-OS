@@ -1,0 +1,167 @@
+From fe045431a83a4a3a7b3f3347264a879aafe049d9 Mon Sep 17 00:00:00 2001
+From: lucas275027 <lucas.yelei@icloud.com>
+Date: Thu, 15 Oct 2026 22:38:40 +0800
+Subject: [PATCH] fix: preserve batch actions and pinned books in the native
+ library
+
+---
+ .../readerBookActionMenu/component.tsx        |  2 +-
+ .../ReaderSelectionActionBarV4.d.ts           |  8 +++++++
+ src/pages/manager/NativeLibrary.tsx           | 21 ++++++++++++-------
+ src/pages/manager/nativeLibrary.css           |  2 ++
+ src/pages/manager/nativeLibraryModel.test.ts  |  9 ++++++++
+ src/pages/manager/nativeLibraryModel.ts       |  8 +++++--
+ 6 files changed, 39 insertions(+), 11 deletions(-)
+ create mode 100644 src/components/selectBook/ReaderSelectionActionBarV4.d.ts
+
+diff --git a/src/components/dialogs/readerBookActionMenu/component.tsx b/src/components/dialogs/readerBookActionMenu/component.tsx
+index 32d988b..b8bb70d 100644
+--- a/src/components/dialogs/readerBookActionMenu/component.tsx
++++ b/src/components/dialogs/readerBookActionMenu/component.tsx
+@@ -92,11 +92,11 @@ const ReaderBookActionMenu: React.FC<any> = (props) => {
+         props.history.push("/manager/empty");
+       }
+       toast.success(props.t("Cancellation successful"));
+-      props.handleFetchBooks();
+     } else {
+       ConfigService.setListConfig(book.key, "favoriteBooks");
+       toast.success(props.t("Addition successful"));
+     }
++    props.handleFetchBooks();
+     closeMenu();
+   };
+ 
+diff --git a/src/components/selectBook/ReaderSelectionActionBarV4.d.ts b/src/components/selectBook/ReaderSelectionActionBarV4.d.ts
+new file mode 100644
+index 0000000..56b6fe4
+--- /dev/null
++++ b/src/components/selectBook/ReaderSelectionActionBarV4.d.ts
+@@ -0,0 +1,8 @@
++/** Stable consumer signature; implementation is staged from workspace/component-foundation. */
++import React from "react";
++import Book from "../../models/Book";
++export default function ReaderSelectionActionBarV4(props: {
++  books: Book[]; visibleBooks: Book[]; selectedBooks: string[]; searchResults: Book[]; isSearch: boolean;
++  handleSelectBook: (value:boolean)=>void; handleSelectedBooks: (keys:string[])=>void;
++  handleAddDialog: (value:boolean)=>void; handleDeleteDialog: (value:boolean)=>void; t:(key:string)=>string;
++}): React.ReactElement;
+diff --git a/src/pages/manager/NativeLibrary.tsx b/src/pages/manager/NativeLibrary.tsx
+index affce3c..aa407de 100644
+--- a/src/pages/manager/NativeLibrary.tsx
++++ b/src/pages/manager/NativeLibrary.tsx
+@@ -1,17 +1,20 @@
+ import React, { useEffect, useState } from "react";
+ import { connect } from "react-redux";
++import { useTranslation } from "react-i18next";
++import type { stateType } from "../../store";
++import ReaderSelectionActionBarV4 from "../../components/selectBook/ReaderSelectionActionBarV4";
+ import { ConfigService } from "../../assets/lib/kookit-extra-browser.min";
+ import Book from "../../models/Book";
+ import Note from "../../models/Note";
+ import CoverUtil from "../../utils/file/coverUtil";
+ import DatabaseService from "../../utils/storage/databaseService";
+ import BookUtil from "../../utils/file/bookUtil";
+-import { handleReadingBook } from "../../store/actions";
++import { handleReadingBook, handleSelectBook, handleSelectedBooks, handleAddDialog, handleDeleteDialog } from "../../store/actions";
+ import ReaderBookActionMenu from "../../components/dialogs/readerBookActionMenu/component";
+ import { readingProgress } from "./bookshelfV42/recentReadingModel";
+ import { getReaderAppearance, setReaderAppearance } from "./readerAppearance";
+ import { observeReaderUiTheme } from "./readerUiTheme";
+-import { NativeLibrarySection, ReadingFilter, selectNativeBooks, resolveNativeBooks } from "./nativeLibraryModel";
++import { NativeLibrarySection, ReadingFilter, selectNativeBooks, resolveNativeBooks, toggleNativeSelection } from "./nativeLibraryModel";
+ 
+ 
+ const Icon = ({name}: {name:string}) => <span className={`icon-${name}`} aria-hidden="true" />;
+@@ -33,8 +36,10 @@ function Progress({value}: {value:unknown}) {
+   const percent=readingProgress(value);
+   return percent===null?null:<div className="native-progress"><span className="native-progress-track"><span style={{width:`${percent}%`}}/></span><span>{percent}%</span></div>;
+ }
+-interface Props {books:Book[];notes:Note[];section:NativeLibrarySection;handleReadingBook:(book:Book)=>void;onOpenNotes:(book:Book)=>void;shelfTitle?:string;onImport:()=>void;onImportCloud:()=>void;onImportOPDS:()=>void;onManage:()=>void;}
+-function NativeLibrary({books,notes,section,handleReadingBook,onOpenNotes,onImport,onImportCloud,onImportOPDS,onManage,shelfTitle}:Props) {
++interface Props {isSelectBook:boolean;selectedBooks:string[];handleSelectBook:(value:boolean)=>void;handleSelectedBooks:(keys:string[])=>void;handleAddDialog:(value:boolean)=>void;handleDeleteDialog:(value:boolean)=>void;books:Book[];notes:Note[];section:NativeLibrarySection;handleReadingBook:(book:Book)=>void;onOpenNotes:(book:Book)=>void;shelfTitle?:string;onImport:()=>void;onImportCloud:()=>void;onImportOPDS:()=>void;onManage:()=>void;}
++function NativeLibrary({isSelectBook,selectedBooks,handleSelectBook,handleSelectedBooks,handleAddDialog,handleDeleteDialog,books,notes,section,handleReadingBook,onOpenNotes,onImport,onImportCloud,onImportOPDS,onManage,shelfTitle}:Props) {
++  const {t}=useTranslation();
++  useEffect(()=>{handleSelectBook(false);handleSelectedBooks([]);return()=>{handleSelectBook(false);handleSelectedBooks([]);};},[section,shelfTitle,handleSelectBook,handleSelectedBooks]);
+   const [query,setQuery]=useState("");const [filter,setFilter]=useState<ReadingFilter>("all");const [view,setView]=useState("grid");const [selectedKey,setSelectedKey]=useState("");const [tab,setTab]=useState("details");const [detailOpen,setDetailOpen]=useState(false);
+   const [records,setRecords]=useState<Book[]>([]);const [loading,setLoading]=useState(true);const [loadError,setLoadError]=useState(false);const [revision,reload]=useState(0);
+   useEffect(()=>{let active=true;setLoading(true);setLoadError(false);DatabaseService.getAllRecords("books").then((all:Book[])=>{if(active)setRecords(resolveNativeBooks(books||[],all||[]));}).catch(()=>{if(active)setLoadError(true);}).finally(()=>{if(active)setLoading(false);});return()=>{active=false;};},[books,revision]);
+@@ -46,7 +51,7 @@ function NativeLibrary({books,notes,section,handleReadingBook,onOpenNotes,onImpo
+   const favorites=ConfigService.getAllListConfig("favoriteBooks")||[];
+   const shelfKeys=shelfTitle?(ConfigService.getAllMapConfig("shelfList")||{})[shelfTitle]||[]:null;
+   const scopedRecords=shelfKeys?records.filter(book=>Array.isArray(shelfKeys)&&shelfKeys.includes(book.key)):records;
+-  const items=selectNativeBooks(scopedRecords,query,filter,section,locations,recent,favorites);
++  const items=selectNativeBooks(scopedRecords,query,filter,section,locations,recent,favorites,ConfigService.getAllListConfig("topBooks")||[]);
+   const selected=items.find(book=>book.key===selectedKey)||items[0];
+   const selectedNotes=selected?(notes||[]).filter(note=>note.bookKey===selected.key).sort((a,b)=>b.key.localeCompare(a.key)):[];
+   const read=(book:Book)=>{handleReadingBook(book);BookUtil.redirectBook(book);};
+@@ -54,9 +59,9 @@ function NativeLibrary({books,notes,section,handleReadingBook,onOpenNotes,onImpo
+   const location=selected?locations[selected.key]||{}:{};
+   return <section className={`native-library${detailOpen?" has-mobile-detail":""}`} onKeyDown={event=>{if(event.key==="Escape"){setDetailOpen(false);event.currentTarget.querySelectorAll("details[open]").forEach(element=>element.removeAttribute("open"));}}}>
+     <div className="native-library-main"><header className="native-library-heading"><div><h1>{title}</h1><p>{loading?(books||[]).length:items.length} 本图书</p></div><label className="native-search"><Icon name="search"/><input type="search" aria-label="搜索书名、作者" placeholder="搜索书名、作者或关键词" value={query} onChange={e=>setQuery(e.target.value)}/></label><details className="native-import"><summary>导入图书</summary><div className="native-import-menu" onClick={event=>event.currentTarget.closest("details")?.removeAttribute("open")}><button type="button" onClick={e=>{e.currentTarget.closest('details')?.removeAttribute('open');onImport();}}>导入本地图书</button><button type="button" onClick={onImportCloud}>从云端导入</button><button type="button" onClick={onImportOPDS}>从 OPDS 导入</button><button type="button" onClick={onManage}>管理书架</button></div></details></header>
+-    <div className="native-library-toolbar"><div className="native-segments" role="group" aria-label="阅读状态">{([["all","全部"],["reading","在读"],["finished","已读"]] as const).map(([value,label])=><button type="button" key={value} aria-pressed={filter===value} onClick={()=>setFilter(value)}>{label}</button>)}</div><div className="native-view-modes" role="group" aria-label="书库视图"><button type="button" aria-label="网格视图" aria-pressed={view==="grid"} onClick={()=>setView("grid")}><Icon name="grid"/></button><button type="button" aria-label="列表视图" aria-pressed={view==="list"} onClick={()=>setView("list")}><Icon name="list"/></button></div></div>
+-    <div className="native-library-scroll">{loading?<div className="native-empty" role="status">正在读取书库…</div>:loadError?<div className="native-empty" role="alert">书库读取失败。<button type="button" onClick={()=>reload(value=>value+1)}>重试</button></div>:<><div className={`native-books native-books--${view}`}>{items.map(book=><article className={`native-book${selected?.key===book.key?" is-selected":""}`} key={book.key}><button type="button" className="native-book-select" aria-label={`查看详情：${book.name}`} aria-pressed={selected?.key===book.key} onClick={()=>{setSelectedKey(book.key);setDetailOpen(true);}} onDoubleClick={()=>read(book)}><div className="native-book-cover"><Cover book={book}/></div><div className="native-book-copy"><h2 title={book.name}>{book.name}</h2><p title={book.author}>{book.author||"未知作者"}</p><Progress value={locations[book.key]?.percentage}/></div></button><ReaderBookActionMenu book={book}><button type="button" className="native-book-more" aria-label={`更多操作：${book.name}`}><Icon name="more"/></button></ReaderBookActionMenu></article>)}</div>{!loading&&!loadError&&items.length===0&&<div className="native-empty"><h2>{query?"没有找到图书":filter==="finished"?"还没有已读图书":filter==="reading"?"还没有在读图书":section==="favorite"?"收藏喜欢的图书":section==="recent"?"从一本书开始":"你的书库，从这里开始"}</h2><p>{query?"试试其他书名或作者。":"导入图书后，选中封面即可查看详情并开始阅读。"}</p>{(query||filter!=="all")?<button type="button" onClick={()=>{setQuery("");setFilter("all");}}>清除筛选</button>:<button type="button" onClick={onImport}>导入图书</button>}</div>}</>}</div></div>
++    <div className="native-library-toolbar">{isSelectBook?<ReaderSelectionActionBarV4 books={records} visibleBooks={items} selectedBooks={selectedBooks} searchResults={items} isSearch={Boolean(query)} handleSelectBook={handleSelectBook} handleSelectedBooks={handleSelectedBooks} handleAddDialog={handleAddDialog} handleDeleteDialog={handleDeleteDialog} t={key=>String(t(key))}/>:<><div className="native-segments" role="group" aria-label="阅读状态">{([["all","全部"],["reading","在读"],["finished","已读"]] as const).map(([value,label])=><button type="button" key={value} aria-pressed={filter===value} onClick={()=>setFilter(value)}>{label}</button>)}</div><div className="native-view-modes" role="group" aria-label="书库视图"><button type="button" aria-label="网格视图" aria-pressed={view==="grid"} onClick={()=>setView("grid")}><Icon name="grid"/></button><button type="button" aria-label="列表视图" aria-pressed={view==="list"} onClick={()=>setView("list")}><Icon name="list"/></button></div></>}</div>
++    <div className="native-library-scroll">{loading?<div className="native-empty" role="status">正在读取书库…</div>:loadError?<div className="native-empty" role="alert">书库读取失败。<button type="button" onClick={()=>reload(value=>value+1)}>重试</button></div>:<><div className={`native-books native-books--${view}`}>{items.map(book=><article className={`native-book${(isSelectBook?selectedBooks.includes(book.key):selected?.key===book.key)?" is-selected":""}`} key={book.key}><button type="button" className="native-book-select" aria-label={`${isSelectBook?"选择图书":"查看详情"}：${book.name}`} aria-pressed={isSelectBook?selectedBooks.includes(book.key):selected?.key===book.key} onClick={()=>{if(isSelectBook)handleSelectedBooks(toggleNativeSelection(selectedBooks,book.key));else{setSelectedKey(book.key);setDetailOpen(true);}}} onDoubleClick={()=>{if(!isSelectBook)read(book);}}><div className="native-book-cover"><Cover book={book}/></div><div className="native-book-copy"><h2 title={book.name}>{book.name}</h2><p title={book.author}>{book.author||"未知作者"}</p><Progress value={locations[book.key]?.percentage}/></div></button>{isSelectBook?<input type="checkbox" className="native-selection-checkbox" aria-label={`选择：${book.name}`} checked={selectedBooks.includes(book.key)} onChange={()=>handleSelectedBooks(toggleNativeSelection(selectedBooks,book.key))}/>:<ReaderBookActionMenu book={book}><button type="button" className="native-book-more" aria-label={`更多操作：${book.name}`}><Icon name="more"/></button></ReaderBookActionMenu>}</article>)}</div>{!loading&&!loadError&&items.length===0&&<div className="native-empty"><h2>{query?"没有找到图书":filter==="finished"?"还没有已读图书":filter==="reading"?"还没有在读图书":section==="favorite"?"收藏喜欢的图书":section==="recent"?"从一本书开始":"你的书库，从这里开始"}</h2><p>{query?"试试其他书名或作者。":"导入图书后，选中封面即可查看详情并开始阅读。"}</p>{(query||filter!=="all")?<button type="button" onClick={()=>{setQuery("");setFilter("all");}}>清除筛选</button>:<button type="button" onClick={onImport}>导入图书</button>}</div>}</>}</div></div>
+     <aside className="native-inspector" aria-label="图书详情">{selected?<><button type="button" className="native-detail-close" onClick={()=>setDetailOpen(false)}>关闭详情</button><div className="native-inspector-scroll"><div className="native-inspector-overview"><div className="native-inspector-cover"><Cover book={selected}/></div><div><h2>{selected.name}</h2><p className="native-inspector-author">{selected.author||"未知作者"}</p><p className="native-last-label">{location.chapterTitle?"上次读到":"准备开始阅读"}</p>{location.chapterTitle&&<p className="native-last-chapter">{location.chapterTitle}</p>}<Progress value={location.percentage}/></div></div><div className="native-read-actions"><button type="button" className="native-primary" onClick={()=>read(selected)}>{readingProgress(location.percentage)!>0?"继续阅读":"开始阅读"}</button><ReaderBookActionMenu book={selected}><button type="button" className="native-secondary" aria-label="当前图书更多操作"><Icon name="more"/></button></ReaderBookActionMenu></div><div className="native-detail-tabs" role="tablist" aria-label="图书信息"><button type="button" role="tab" aria-selected={tab==="details"} onClick={()=>setTab("details")}>详情</button><button type="button" role="tab" aria-selected={tab==="notes"} onClick={()=>setTab("notes")}>笔记{selectedNotes.length>0?` · ${selectedNotes.length}`:""}</button></div><div className="native-detail-content" role="tabpanel">{tab==="details"&&<><p className="native-description">{selected.description?selected.description.replace(/<[^>]*>/g,""):"这本书还没有简介。"}</p><dl className="native-book-facts"><div><dt>作者</dt><dd>{selected.author||"未知作者"}</dd></div>{selected.publisher&&<div><dt>出版社</dt><dd>{selected.publisher}</dd></div>}<div><dt>格式</dt><dd>{selected.format}</dd></div>{selected.page>0&&<div><dt>页数</dt><dd>{selected.page}</dd></div>}</dl></>}<div className="native-notes-heading"><h3>{tab==="details"?"最近笔记":"本书笔记"}</h3>{selectedNotes.length>0&&<button type="button" onClick={()=>onOpenNotes(selected)}>查看全部</button>}</div>{selectedNotes.length===0?<p className="native-note-empty">阅读时留下的摘录与想法，会保存在这里。</p>:selectedNotes.slice(0,tab==="details"?2:50).map(note=><blockquote className="native-note" key={note.key}><p>{note.notes||note.text}</p><footer>{note.chapter||"本书摘录"}</footer></blockquote>)}</div></div></>:<div className="native-inspector-placeholder">选中一本书，查看详情与笔记</div>}</aside>
+   </section>;
+ }
+-export default connect(null,{handleReadingBook})(NativeLibrary);
++export default connect((state:stateType)=>({isSelectBook:state.manager.isSelectBook,selectedBooks:state.manager.selectedBooks||[]}),{handleReadingBook,handleSelectBook,handleSelectedBooks,handleAddDialog,handleDeleteDialog})(NativeLibrary);
+diff --git a/src/pages/manager/nativeLibrary.css b/src/pages/manager/nativeLibrary.css
+index 1e2e021..4b19a58 100644
+--- a/src/pages/manager/nativeLibrary.css
++++ b/src/pages/manager/nativeLibrary.css
+@@ -115,3 +115,5 @@
+ .native-trash { width:30px; height:32px; flex-shrink:0; font-size:18px; }
+ .native-trash[aria-current="page"] { color:var(--ros-accent); background:var(--ros-accent-soft); }
+ @media(max-width:650px) { .native-footer-actions { flex-direction:column; align-items:stretch; } .native-trash { width:100%; } }
++
++.native-selection-checkbox { position:absolute; top:8px; left:8px; width:20px; height:20px; accent-color:var(--ros-accent); cursor:pointer; }
+diff --git a/src/pages/manager/nativeLibraryModel.test.ts b/src/pages/manager/nativeLibraryModel.test.ts
+index dd61ed0..4a2db34 100644
+--- a/src/pages/manager/nativeLibraryModel.test.ts
++++ b/src/pages/manager/nativeLibraryModel.test.ts
+@@ -16,3 +16,12 @@ test('hydrates Redux key-only records from the database while retaining library
+  const hydrated=resolveNativeBooks([{key:'b'},{key:'a'},{key:'missing'}],books);
+  expect(hydrated.map(book=>book.name)).toEqual(['Second','中文 Long Title']);
+ });
++import { toggleNativeSelection } from './nativeLibraryModel';
++test('batch selection toggles without dropping other selections',()=>{
++ expect(toggleNativeSelection(['a'],'b')).toEqual(['a','b']);
++ expect(toggleNativeSelection(['a','b'],'a')).toEqual(['b']);
++});
++test('pinned books lead the library while recent reading keeps its chronology',()=>{
++ expect(selectNativeBooks(books,'','all','library',locations,[],[],['c']).map(b=>b.key)).toEqual(['c','a','b','d']);
++ expect(selectNativeBooks(books,'','all','recent',locations,['a','c'],[],['c']).map(b=>b.key)).toEqual(['a','c']);
++});
+diff --git a/src/pages/manager/nativeLibraryModel.ts b/src/pages/manager/nativeLibraryModel.ts
+index 81497ac..946dd0e 100644
+--- a/src/pages/manager/nativeLibraryModel.ts
++++ b/src/pages/manager/nativeLibraryModel.ts
+@@ -2,7 +2,7 @@ import type Book from "../../models/Book";
+ import { readingProgress } from "./bookshelfV42/recentReadingModel";
+ export type NativeLibrarySection = "library" | "recent" | "favorite";
+ export type ReadingFilter = "all" | "reading" | "finished";
+-export function selectNativeBooks(books: Book[], query: string, filter: ReadingFilter, section: NativeLibrarySection, locations: Record<string, any>, recent: string[], favorites: string[]): Book[] {
++export function selectNativeBooks(books: Book[], query: string, filter: ReadingFilter, section: NativeLibrarySection, locations: Record<string, any>, recent: string[], favorites: string[], pinned: string[] = []): Book[] {
+   const search = query.trim().toLocaleLowerCase();
+   const result = books.filter(book => {
+     if (search && !`${book.name} ${book.author}`.toLocaleLowerCase().includes(search)) return false;
+@@ -11,9 +11,13 @@ export function selectNativeBooks(books: Book[], query: string, filter: ReadingF
+     if (filter === "finished" && progress !== 100) return false;
+     return section === "favorite" ? favorites.includes(book.key) : section !== "recent" || recent.includes(book.key);
+   });
+-  return section === "recent" ? result.sort((a,b) => recent.indexOf(a.key) - recent.indexOf(b.key)) : result;
++  return section === "recent" ? result.sort((a,b) => recent.indexOf(a.key) - recent.indexOf(b.key)) : [...result.filter(book => pinned.includes(book.key)), ...result.filter(book => !pinned.includes(book.key))];
+ }
+ export function resolveNativeBooks(order: {key:string}[], records: Book[]): Book[] {
+   const byKey = new Map(records.map(book => [book.key,book]));
+   return order.map(item => byKey.get(item.key)).filter((book):book is Book => Boolean(book && typeof book.name === "string"));
+ }
++
++export function toggleNativeSelection(selected: string[], key: string): string[] {
++  return selected.includes(key) ? selected.filter(value=>value!==key) : [...selected,key];
++}
+-- 
+2.50.1 (Apple Git-155)
+

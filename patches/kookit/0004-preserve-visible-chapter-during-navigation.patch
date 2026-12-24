@@ -1,0 +1,252 @@
+diff --git a/src/utils/navigationUtil.ts b/src/utils/navigationUtil.ts
+--- a/src/utils/navigationUtil.ts
++++ b/src/utils/navigationUtil.ts
+@@ -307,6 +307,19 @@
+     reader.readAsDataURL(blob);
+   });
+ };
++const loadedChapterByDocument = new WeakMap<Document, ChapterDoc>();
++
++function getChapterAnchor(doc: Document, href: string) {
++  const index = href.indexOf("#");
++  if (index < 0) return null;
++  const fragment = href.slice(index + 1);
++  try {
++    return doc.getElementById(decodeURIComponent(fragment));
++  } catch {
++    return doc.getElementById(fragment);
++  }
++}
++
+ export const handleRenderChapter = async (
+   chapterDocIndex: number,
+   chapterTitle: string,
+@@ -317,11 +330,9 @@
+   format: string,
+   tempLocation: any,
+   doc: Document,
+-  iframe: any
+-) => {
+-  doc.body.innerHTML = "";
+-  iframe.height = 0 + "px";
+-  doc.body.scrollTo(0, 0);
++  iframe: any,
++  targetHref = ""
++) => {
+   if (
+     (chapterTitle && !chapterDocIndex) ||
+     (chapterDocList[chapterDocIndex] &&
+@@ -354,77 +365,84 @@
+   if (chapterDocIndex === -1 || chapterDocIndex > chapterDocList.length - 1) {
+     chapterDocIndex = 0;
+   }
+-  let chapterText = await handleOneChapterDoc(
+-    chapterDocList[chapterDocIndex].text,
+-    false
+-  );
+-  let bodyAttrs = getBodyAttributes(chapterText);
+-  const viewport = getViewportSize(chapterText);
+-  doc.body.innerHTML = chapterText;
+-  // Apply body attrs without duplicating style on re-render
+-  if (bodyAttrs["class"]) {
+-    doc.body.setAttribute("class", bodyAttrs["class"]);
+-  } else {
+-    doc.body.removeAttribute("class");
+-  }
+-  if (bodyAttrs["id"]) {
+-    doc.body.setAttribute("id", bodyAttrs["id"]);
+-  } else {
+-    doc.body.removeAttribute("id");
+-  }
+-
+-  let baseStyle = doc.body.getAttribute("style") || "";
+-  // Remove transform and transform-origin from baseStyle to avoid stale values
+-  if (baseStyle) {
+-    baseStyle = baseStyle
+-      .split(";")
+-      .map((s) => s.trim())
+-      .filter((s) => s && !/^transform(-origin)?\s*:/i.test(s))
+-      .join("; ");
+-    if (baseStyle) baseStyle += ";";
+-  }
+-  const incomingStyle = (bodyAttrs as any)["style"] || "";
+-  const mergedStyle = mergeStyleStrings(baseStyle, incomingStyle);
+-
+-  // If chapter specifies a fixed viewport size, scale down to fit both page width
+-  // and iframe height so the whole page is visible (e.g. pdf2html fixed layout).
+-  const chapterFixedWidth =
+-    viewport?.width || getStylePxNumber(incomingStyle, "width");
+-  const chapterFixedHeight =
+-    viewport?.height || getStylePxNumber(incomingStyle, "height");
+-  if (chapterFixedWidth && chapterFixedHeight) {
+-    const pageWidth = getPageWidth(element, readerMode);
+-    const iframeHeight = iframe?.getBoundingClientRect().height;
+-    const availableHeight =
+-      iframeHeight > 0 ? iframeHeight : element.clientHeight;
+-    if (
+-      pageWidth > 0 &&
+-      availableHeight > 0 &&
+-      getStylePxNumber(mergedStyle, "width") &&
+-      getStylePxNumber(mergedStyle, "width") !== element.clientWidth
+-    ) {
+-      const widthRatio = pageWidth / chapterFixedWidth;
+-      const heightRatio = availableHeight / chapterFixedHeight;
+-      const scaleValue = Math.min(1, widthRatio, heightRatio);
+-      const scaledStyle = mergeStyleStrings(
+-        mergedStyle,
+-        `transform: scale(${scaleValue}); transform-origin: left top;`
+-      );
+-      doc.body.setAttribute("style", scaledStyle);
+-      doc.body.setAttribute("data-kookit-fixed-scale", "true");
++  const chapter = chapterDocList[chapterDocIndex];
++  if (!chapter) throw new Error("无法读取目标章节");
++  const reuseChapter = loadedChapterByDocument.get(doc) === chapter &&
++    getChapterAnchor(doc, targetHref) !== null;
++  if (!reuseChapter) {
++    // Read and prepare the source while the previous chapter is still visible.
++    let chapterText = await handleOneChapterDoc(
++      chapter.text,
++      false
++    );
++    let bodyAttrs = getBodyAttributes(chapterText);
++    const viewport = getViewportSize(chapterText);
++    doc.body.innerHTML = chapterText;
++    // Apply body attrs without duplicating style on re-render
++    if (bodyAttrs["class"]) {
++      doc.body.setAttribute("class", bodyAttrs["class"]);
+     } else {
++      doc.body.removeAttribute("class");
++    }
++    if (bodyAttrs["id"]) {
++      doc.body.setAttribute("id", bodyAttrs["id"]);
++    } else {
++      doc.body.removeAttribute("id");
++    }
++
++    let baseStyle = doc.body.getAttribute("style") || "";
++    // Remove transform and transform-origin from baseStyle to avoid stale values
++    if (baseStyle) {
++      baseStyle = baseStyle
++        .split(";")
++        .map((s) => s.trim())
++        .filter((s) => s && !/^transform(-origin)?\s*:/i.test(s))
++        .join("; ");
++      if (baseStyle) baseStyle += ";";
++    }
++    const incomingStyle = (bodyAttrs as any)["style"] || "";
++    const mergedStyle = mergeStyleStrings(baseStyle, incomingStyle);
++
++    // If chapter specifies a fixed viewport size, scale down to fit both page width
++    // and iframe height so the whole page is visible (e.g. pdf2html fixed layout).
++    const chapterFixedWidth =
++      viewport?.width || getStylePxNumber(incomingStyle, "width");
++    const chapterFixedHeight =
++      viewport?.height || getStylePxNumber(incomingStyle, "height");
++    if (chapterFixedWidth && chapterFixedHeight) {
++      const pageWidth = getPageWidth(element, readerMode);
++      const availableHeight = element.clientHeight;
++      if (
++        pageWidth > 0 &&
++        availableHeight > 0 &&
++        getStylePxNumber(mergedStyle, "width") &&
++        getStylePxNumber(mergedStyle, "width") !== element.clientWidth
++      ) {
++        const widthRatio = pageWidth / chapterFixedWidth;
++        const heightRatio = availableHeight / chapterFixedHeight;
++        const scaleValue = Math.min(1, widthRatio, heightRatio);
++        const scaledStyle = mergeStyleStrings(
++          mergedStyle,
++          `transform: scale(${scaleValue}); transform-origin: left top;`
++        );
++        doc.body.setAttribute("style", scaledStyle);
++        doc.body.setAttribute("data-kookit-fixed-scale", "true");
++      } else {
++        doc.body.setAttribute("style", mergedStyle);
++        doc.body.removeAttribute("data-kookit-fixed-scale");
++      }
++    } else if (mergedStyle) {
+       doc.body.setAttribute("style", mergedStyle);
+       doc.body.removeAttribute("data-kookit-fixed-scale");
+-    }
+-  } else if (mergedStyle) {
+-    doc.body.setAttribute("style", mergedStyle);
+-    doc.body.removeAttribute("data-kookit-fixed-scale");
+-  } else {
+-    doc.body.removeAttribute("style");
+-    doc.body.removeAttribute("data-kookit-fixed-scale");
+-  }
+-  await handleCssLink(doc);
+-  await handlePlainText(doc);
++    } else {
++      doc.body.removeAttribute("style");
++      doc.body.removeAttribute("data-kookit-fixed-scale");
++    }
++    await handleCssLink(doc);
++    await handlePlainText(doc);
++    await handleIframeHeight(element, readerMode, format, iframe, doc);
++    loadedChapterByDocument.set(doc, chapter);
++  }
+   if (!chapterTitle) {
+     //取前面最近的章节，且存在的标题
+     let tempChapterDocIndex = chapterDocIndex;
+@@ -451,8 +469,8 @@
+   tempLocation.text = "";
+   tempLocation.xpath = `/body/DocFragment[${chapterDocIndex + 1}]`;
+   tempLocation.timestamp = parseInt(new Date().getTime() / 1000 + "");
+-  await handleIframeHeight(element, readerMode, format, iframe, doc);
+-  await handleScrollPosition(element, readerMode, "", "", "", "", doc);
++  const destination = getChapterAnchor(doc, targetHref) ? targetHref : "";
++  await handleScrollPosition(element, readerMode, "", "", destination, "", doc);
+ };
+ 
+ export function getBodyAttributes(htmlStr: string) {
+@@ -593,15 +611,9 @@
+           : 0;
+     }
+   } else if (href && href.indexOf("#") > -1) {
+-    let id = CSS.escape(href.split("#").reverse()[0]);
+-    if (!doc.body.querySelector("#" + CSS.escape(id))) {
+-      return;
+-    }
+-    targetNode = getCloestBlock(
+-      doc.body.querySelector("#" + CSS.escape(id)) || doc.body,
+-      element,
+-      readerMode
+-    );
++    const anchor = getChapterAnchor(doc, href);
++    if (!anchor) return;
++    targetNode = getCloestBlock(anchor, element, readerMode);
+     if (vertical) {
+       top = targetNode
+         ? convertStyleNum(targetNode.offsetTop) -
+diff --git a/src/renders/GeneralRender.ts b/src/renders/GeneralRender.ts
+--- a/src/renders/GeneralRender.ts
++++ b/src/renders/GeneralRender.ts
+@@ -501,7 +501,8 @@
+       this.format,
+       this.tempLocation,
+       doc,
+-      iframe
++      iframe,
++      chapterHref || ""
+     );
+     if (chapterHref && chapterHref.startsWith("kindle")) {
+       let result = await this.book.resolveHref(chapterHref);
+@@ -511,17 +512,6 @@
+           await this.goToNode(node);
+         }
+       }
+-    }
+-    if (chapterHref && chapterHref.indexOf("#") > -1) {
+-      await handleScrollPosition(
+-        this.element,
+-        this.readerMode,
+-        "",
+-        "",
+-        chapterHref,
+-        "",
+-        doc
+-      );
+     }
+     if (recordPosition) await this.record();
+     this.trigger("rendered");

@@ -1,0 +1,8 @@
+@import "./readerUiReaderFoundationV4.css";
+@import "./readerUiReaderLegacyBoundaryV4.css";
+
+/* Upstream rendition boundary: Reader OS presentation must not restyle book content. */
+.ebook-viewer {
+  overflow-y: scroll;
+  z-index: 5;
+}

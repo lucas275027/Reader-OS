@@ -1,0 +1,121 @@
+@import "./knowledgeCenterUnifiedFrame.css";
+/* Reader OS 0124 · Knowledge Center layout ownership.
+ * The shell owns one primary vertical scroll frame. Primary Knowledge views
+ * remain in normal flow; overlays such as Inspector keep their own local scroll.
+ */
+.reader-os-app.is-knowledge-center .reader-center-knowledge-center {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  padding: 18px 72px 24px calc(var(--ros-sidebar-width) + 32px);
+  box-sizing: border-box;
+}
+
+.reader-os-app.is-knowledge-center .reader-knowledge-header {
+  position: relative;
+  top: auto;
+  left: auto;
+  right: auto;
+  bottom: auto;
+  flex: 0 0 auto;
+  width: auto;
+  min-width: 0;
+}
+
+.reader-os-app.is-knowledge-center .reader-center-knowledge-scroll-frame {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  margin-top: 16px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+
+.reader-os-app.is-knowledge-center .reader-center-knowledge-content {
+  position: static;
+  top: auto;
+  left: auto;
+  right: auto;
+  bottom: auto;
+  width: auto;
+  height: auto;
+  min-width: 0;
+  min-height: 100%;
+  overflow: visible;
+}
+
+.reader-os-app.is-knowledge-center .reader-center-knowledge-card-workspace,
+.reader-os-app.is-knowledge-center .note-list-container-parent {
+  position: static;
+  top: auto;
+  left: auto;
+  right: auto;
+  bottom: auto;
+  width: 100%;
+  height: auto;
+  min-width: 0;
+  min-height: 0;
+  overflow: visible;
+  box-sizing: border-box;
+}
+
+.reader-os-app.is-knowledge-center .reader-center-knowledge-card-stage {
+  min-width: 0;
+  min-height: 0;
+  overflow: visible;
+}
+
+.reader-os-app.is-knowledge-center .reader-center-knowledge-card-grid,
+.reader-os-app.is-knowledge-center .reader-center-knowledge-card-list,
+.reader-os-app.is-knowledge-center .reader-center-knowledge-excerpt-list {
+  height: auto;
+  max-height: none;
+  min-height: 0;
+  overflow: visible;
+}
+
+.reader-os-app.is-knowledge-center .reader-center-knowledge-card-grid {
+  align-items: start;
+}
+
+.reader-os-app.is-knowledge-center .reader-excerpt-stream,
+.reader-os-app.is-knowledge-center .reader-theme-grid,
+.reader-os-app.is-knowledge-center .reader-center-knowledge-theme {
+  position: static;
+  top: auto;
+  left: auto;
+  right: auto;
+  bottom: auto;
+  width: auto;
+  height: auto;
+  max-height: none;
+  min-height: 0;
+  overflow: visible;
+}
+
+.reader-os-app.is-knowledge-center .reader-center-note-empty-state {
+  position: static;
+}
+
+@media (max-width: 980px) {
+  .reader-os-app.is-knowledge-center .reader-center-knowledge-center {
+    padding-left: calc(var(--ros-sidebar-width) + 24px);
+    padding-right: 24px;
+  }
+}
+
+@media (max-width: 760px) {
+  .reader-os-app.is-knowledge-center .reader-center-knowledge-center {
+    padding: 14px 20px 20px calc(var(--ros-sidebar-width) + 20px);
+  }
+
+  .reader-os-app.is-knowledge-center .reader-center-knowledge-scroll-frame {
+    margin-top: 14px;
+  }
+}

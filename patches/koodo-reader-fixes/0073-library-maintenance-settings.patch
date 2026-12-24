@@ -1,0 +1,380 @@
+From a769cd811c3ce9ad80e7c6330e14a016fa73bd0e Mon Sep 17 00:00:00 2001
+From: lucas275027 <lucas.yelei@icloud.com>
+Date: Tue, 20 Oct 2026 08:17:45 +0800
+Subject: [PATCH] Move library maintenance and recycle bin into settings
+
+---
+ .../dialogs/settingDialog/component.test.tsx  | 22 ++++++++
+ .../dialogs/settingDialog/component.tsx       |  3 +-
+ .../dialogs/settingDialog/index.tsx           |  4 ++
+ .../dialogs/settingDialog/interface.tsx       |  3 ++
+ .../vaultShelfControls/index.test.tsx         | 11 ++++
+ src/components/vaultShelfControls/index.tsx   | 27 +++++-----
+ src/components/vaultShelfControls/style.css   | 52 ++++---------------
+ src/pages/manager/component.tsx               | 46 ++--------------
+ src/reader-ui/library/LibrarySidebar.tsx      |  6 +--
+ src/reader-ui/library/LibraryWorkspace.tsx    |  3 +-
+ 10 files changed, 71 insertions(+), 106 deletions(-)
+ create mode 100644 src/components/dialogs/settingDialog/component.test.tsx
+
+diff --git a/src/components/dialogs/settingDialog/component.test.tsx b/src/components/dialogs/settingDialog/component.test.tsx
+new file mode 100644
+index 0000000..2208d94
+--- /dev/null
++++ b/src/components/dialogs/settingDialog/component.test.tsx
+@@ -0,0 +1,22 @@
++import React,{act} from 'react';
++import {createRoot} from 'react-dom/client';
++import SettingDialog from './component';
++declare const jest:any,it:any,expect:any;
++jest.mock('../../../reader-ui/settings/SettingsWorkspace',()=>({SettingsWorkspace:({sections}:any)=><main>{sections.find((s:any)=>s.id==='library-data').content}</main>}));
++jest.mock('../../vaultShelfControls',()=>({__esModule:true,default:({onOpenTrash}:any)=><button onClick={onOpenTrash}>打开回收站</button>}));
++jest.mock('../../../containers/settings/readingSetting',()=>()=>null);
++jest.mock('../../../containers/settings/appearanceSetting',()=>()=>null);
++jest.mock('../../../containers/settings/backgroundSetting',()=>()=>null);
++jest.mock('../../../containers/settings/fontSetting',()=>()=>null);
++jest.mock('../../../containers/settings/shortcutSetting',()=>()=>null);
++jest.mock('../../../containers/settings/readerOsCoreSetting/component',()=>({ReaderOsLibraryDataSetting:()=>null,ReaderOsAdvancedSetting:()=>null,ReaderOsLanguageControl:()=>null}));
++it('closes settings and opens the existing trash route without deleting records',()=>{
++ (globalThis as any).IS_REACT_ACT_ENVIRONMENT=true;
++ const rootElement=document.createElement('div'),root=createRoot(rootElement);
++ const props:any={settingMode:'library-data',handleSetting:jest.fn(),handleSettingMode:jest.fn(),handleShelf:jest.fn(),handleMode:jest.fn(),handleFetchBooks:jest.fn(),history:{push:jest.fn()}};
++ act(()=>root.render(<SettingDialog {...props}/>));
++ expect(props.history.push).not.toHaveBeenCalled();
++ act(()=>rootElement.querySelector('button')!.click());
++ expect(props.handleSetting).toHaveBeenCalledWith(false);expect(props.handleShelf).toHaveBeenCalledWith('');expect(props.handleMode).toHaveBeenCalledWith('trash');expect(props.history.push).toHaveBeenCalledWith('/manager/trash');
++ act(()=>root.unmount());
++});
+diff --git a/src/components/dialogs/settingDialog/component.tsx b/src/components/dialogs/settingDialog/component.tsx
+index 3d5ba7e..842e6a4 100644
+--- a/src/components/dialogs/settingDialog/component.tsx
++++ b/src/components/dialogs/settingDialog/component.tsx
+@@ -1,4 +1,5 @@
+ import React from 'react';
++import VaultShelfControls from '../../vaultShelfControls';
+ import { SettingInfoProps } from './interface';
+ import ReadingSetting from '../../../containers/settings/readingSetting';
+ import AppearanceSetting from '../../../containers/settings/appearanceSetting';
+@@ -19,7 +20,7 @@ export default function SettingDialog(p: SettingInfoProps) {
+   }, {
+     id: 'library-data',
+     label: '书库与数据',
+-    content: <ReaderOsLibraryDataSetting />
++    content: <><VaultShelfControls onChange={p.handleFetchBooks} onOpenTrash={()=>{p.handleSetting(false);p.handleSettingMode("reading");p.handleShelf("");p.handleMode("trash");p.history.push("/manager/trash");}}/><ReaderOsLibraryDataSetting /></>
+   }, {
+     id: 'shortcut',
+     label: '快捷键',
+diff --git a/src/components/dialogs/settingDialog/index.tsx b/src/components/dialogs/settingDialog/index.tsx
+index d23450e..8b196b0 100644
+--- a/src/components/dialogs/settingDialog/index.tsx
++++ b/src/components/dialogs/settingDialog/index.tsx
+@@ -2,6 +2,9 @@ import { connect } from "react-redux";
+ import SettingDialog from "./component";
+ import { withTranslation } from "react-i18next";
+ import {
++  handleFetchBooks,
++  handleShelf,
++  handleMode,
+   handleSetting,
+   handleFetchPlugins,
+   handleFetchDataSourceList,
+@@ -17,6 +20,7 @@ const mapStateToProps = (state: stateType) => {
+   };
+ };
+ const actionCreator = {
++  handleFetchBooks,handleShelf,handleMode,
+   handleSetting,
+   handleFetchPlugins,
+   handleFetchDataSourceList,
+diff --git a/src/components/dialogs/settingDialog/interface.tsx b/src/components/dialogs/settingDialog/interface.tsx
+index c5c5802..a77fc62 100644
+--- a/src/components/dialogs/settingDialog/interface.tsx
++++ b/src/components/dialogs/settingDialog/interface.tsx
+@@ -7,5 +7,8 @@ export interface SettingInfoProps extends RouteComponentProps<any> {
+   handleFetchPlugins: () => void;
+   t: (title: string) => string;
+   settingMode: string;
++  handleFetchBooks: () => void;
++  handleShelf: (value:string) => void;
++  handleMode: (value:string) => void;
+ }
+ export interface SettingInfoState {}
+diff --git a/src/components/vaultShelfControls/index.test.tsx b/src/components/vaultShelfControls/index.test.tsx
+index de410f9..823fe9e 100644
+--- a/src/components/vaultShelfControls/index.test.tsx
++++ b/src/components/vaultShelfControls/index.test.tsx
+@@ -13,6 +13,7 @@ jest.mock("../../assets/lib/kookit-extra-browser.min", () => ({
+     },
+   },
+ }));
++jest.mock("../../reader-ui/primitives/Controls",()=>({Button:({variant,tone,...props}:any)=><button {...props}/>}));
+ describe("bookshelf refresh controls", () => {
+   it("offers manual refresh and a reversible missing-file view", () => {
+     const root = document.createElement("div");
+@@ -55,3 +56,13 @@ describe("bookshelf refresh controls", () => {
+     }
+   });
+ });
++
++it('opens the recycle bin from the settings maintenance section',()=>{
++ const host=document.createElement('div'),root=createRoot(host),open=jest.fn();
++ (globalThis as any).IS_REACT_ACT_ENVIRONMENT=true;
++ act(()=>root.render(<VaultShelfControls onChange={()=>{}} onOpenTrash={open}/>));
++ const button=host.querySelector<HTMLButtonElement>('button[aria-label="打开回收站"]');
++ expect(button).not.toBeNull();act(()=>button!.click());expect(open).toHaveBeenCalledTimes(1);
++ expect(host.textContent).toContain('书库维护');
++ act(()=>root.unmount());
++});
+diff --git a/src/components/vaultShelfControls/index.tsx b/src/components/vaultShelfControls/index.tsx
+index 1e0e942..b42e4fe 100644
+--- a/src/components/vaultShelfControls/index.tsx
++++ b/src/components/vaultShelfControls/index.tsx
+@@ -8,9 +8,9 @@ import "./style.css";
+ import {Dialog} from "../../reader-ui/overlays/Dialog";
+ import {Button} from "../../reader-ui/primitives/Controls";
+ export default function VaultShelfControls({
+-  onChange, embedded=false,
++  onChange, onOpenTrash,
+ }: {
+-  embedded?:boolean;
++  onOpenTrash?:()=>void;
+   onChange: () => void;
+ }) {
+   const [confirmPublish,setConfirmPublish]=useState(false),[publishing,setPublishing]=useState(false),[publishStatus,setPublishStatus]=useState("");
+@@ -42,8 +42,8 @@ export default function VaultShelfControls({
+     };
+   }, []);
+   return (
+-    <div className="reader-center-vault-controls" style={embedded?{position:"relative",top:"auto",right:"auto"}:undefined}>
+-      <button
++    <section className="reader-center-vault-controls" aria-label="书库维护"><h3>书库维护</h3>
++      <div className="reader-center-maintenance-row"><div><strong>刷新书架</strong><p>重新核对 Vault 中的图书文件与同步资料。</p></div><Button
+         type="button"
+         aria-label="刷新书架"
+         disabled={busy}
+@@ -56,18 +56,19 @@ export default function VaultShelfControls({
+           );
+         }}
+       >
+-        {busy ? "刷新中…" : "↻ 刷新"}
+-      </button>
+-      {window.parent!==window&&<button type="button" disabled={busy||publishing} onClick={()=>setConfirmPublish(true)}>发布本机书籍资料</button>}
++        {busy ? "刷新中…" : "刷新"}
++      </Button></div>
++      {window.parent!==window&&<div className="reader-center-maintenance-row"><div><strong>迁移旧书籍资料</strong><p>仅用于迁移旧版本保存在本机的封面和简介，新增图书无需执行。</p></div><Button disabled={busy||publishing} onClick={()=>setConfirmPublish(true)}>迁移旧资料</Button></div>}
++      {onOpenTrash&&<div className="reader-center-maintenance-row"><div><strong>回收站</strong><p>查看和恢复已移除的图书。</p></div><Button aria-label="打开回收站" onClick={onOpenTrash}>打开回收站</Button></div>}
+       {publishStatus&&<span role="status" className="reader-center-vault-publish-status">{publishStatus}</span>}
+-      {confirmPublish&&<Dialog open={confirmPublish} label="发布本机书籍资料到 Vault？" onClose={()=>{if(!publishing)setConfirmPublish(false);}} footer={<><Button disabled={publishing} onClick={()=>setConfirmPublish(false)}>取消</Button><Button disabled={publishing} onClick={async()=>{
++      {confirmPublish&&<Dialog open={confirmPublish} label="迁移旧书籍资料？" onClose={()=>{if(!publishing)setConfirmPublish(false);}} footer={<><Button disabled={publishing} onClick={()=>setConfirmPublish(false)}>取消</Button><Button disabled={publishing} onClick={async()=>{
+         setPublishing(true);try{const {publishLocalBookMetadata}=await import("../../utils/reader/bookMetadataVaultBridge");setPublishStatus(await publishLocalBookMetadata(setPublishStatus));onChange();setConfirmPublish(false);}catch(e){setPublishStatus(e instanceof Error?e.message:"发布失败");}finally{setPublishing(false);}
+-      }}>{publishing?"发布中…":"发布资料"}</Button></>}>
++      }}>{publishing?"迁移中…":"迁移资料"}</Button></>}>
+         <p>请在保存过新封面、简介的 Mac 上执行一次。将本机尚未同步的书名、作者、出版社、简介和封面写入 Reader Center/Book Metadata，供网盘或 Syncthing 同步。</p>
+         <p>请确认网盘包含该文件夹。已同步的书籍会跳过，笔记、划线和阅读进度保持原样。</p>
+       </Dialog>}
+       {missing > 0 && (
+-        <button
++        <div className="reader-center-maintenance-row"><div><strong>缺失文件（{missing}）</strong><p>原文件已移出 Books，切换查看保留的缓存记录。</p></div><Button
+           type="button"
+           aria-label="显示或隐藏缺失文件"
+           aria-pressed={show}
+@@ -80,13 +81,13 @@ export default function VaultShelfControls({
+           }}
+         >
+           {show ? "含缺失文件" : "缺失文件"} ({missing})
+-        </button>
++        </Button></div>
+       )}
+       {error && (
+         <span role="status" className="reader-center-vault-error" title={error}>
+-          刷新未完成，已保留原书架
++          {error}
+         </span>
+       )}
+-    </div>
++    </section>
+   );
+ }
+diff --git a/src/components/vaultShelfControls/style.css b/src/components/vaultShelfControls/style.css
+index 05ab409..62e53f4 100644
+--- a/src/components/vaultShelfControls/style.css
++++ b/src/components/vaultShelfControls/style.css
+@@ -1,43 +1,9 @@
+-.reader-center-vault-controls {
+-  position: fixed;
+-  top: 29px;
+-  right: 180px;
+-  display: flex;
+-  align-items: center;
+-  gap: 8px;
+-  z-index: 6;
+-}
+-.reader-center-vault-controls button {
+-  cursor: pointer;
+-  background: transparent;
+-  color: inherit;
+-  border: 1px solid currentColor;
+-  border-radius: 16px;
+-  padding: 5px 9px;
+-  font-size: 12px;
+-  white-space: nowrap;
+-  opacity: 0.8;
+-}
+-.reader-center-vault-controls button:disabled {
+-  cursor: progress;
+-  opacity: 0.5;
+-}
+-.reader-center-vault-controls button[aria-pressed="true"] {
+-  background: rgba(128, 128, 128, 0.16);
+-}
+-.reader-center-vault-error {
+-  position: absolute;
+-  right: 0;
+-  top: 35px;
+-  font-size: 11px;
+-  color: #b54a40;
+-  width: 190px;
+-  text-align: right;
+-}
+-@media (max-width: 950px) {
+-  .reader-center-vault-controls {
+-    right: 20px;
+-  }
+-}
+-
+-.reader-center-vault-publish-status {position:absolute;right:0;top:38px;max-height:130px;overflow:auto;width:min(420px,80vw);padding:10px 14px;border-radius:12px;background:var(--background-primary,#f4f4f4);color:var(--text-normal,#333);box-shadow:0 4px 20px #0002;font-size:12px;line-height:1.6;}
++.reader-center-vault-controls{display:grid;gap:18px;margin:0 0 28px;min-width:0;color:inherit}
++.reader-center-vault-controls>h3{margin:0;font-size:14px;font-weight:650;color:var(--ui-secondary)}
++.reader-center-maintenance-row{display:flex;align-items:center;justify-content:space-between;gap:20px;padding-bottom:16px;border-bottom:1px solid var(--ui-border-subtle);min-width:0}
++.reader-center-maintenance-row>div{flex:1;min-width:0}
++.reader-center-maintenance-row strong{font-size:14px;font-weight:550}
++.reader-center-maintenance-row p{margin:6px 0 0;color:var(--ui-secondary);font-size:12px;line-height:1.7}
++.reader-center-maintenance-row>button{flex-shrink:0}
++.reader-center-vault-error,.reader-center-vault-publish-status{font-size:12px;line-height:1.7;overflow-wrap:anywhere;color:var(--ui-secondary)}
++@media(max-width:500px){.reader-center-maintenance-row{align-items:flex-start;gap:12px;flex-wrap:wrap}}
+diff --git a/src/pages/manager/component.tsx b/src/pages/manager/component.tsx
+index 1e25d13..0f3c718 100644
+--- a/src/pages/manager/component.tsx
++++ b/src/pages/manager/component.tsx
+@@ -6,7 +6,7 @@ import { getReaderAppearance } from "./readerAppearance";
+ import { observeReaderUiTheme } from "../manager/readerUiTheme";
+ import RecentReadingPanel from "./bookshelfV42/RecentReadingPanel";
+ import React from "react";
+-import { DropdownMenu, Popover, Toolbar } from "@flowstack-ui/brick";
++import { Popover, Toolbar } from "@flowstack-ui/brick";
+ import Header from "../../containers/header";
+ import DeleteDialog from "../../components/dialogs/deleteDialog";
+ import EditDialog from "../../components/dialogs/editDialog";
+@@ -39,7 +39,6 @@ import {
+ } from "../../utils/reader/bookDrag";
+ import Footer from "../../components/footer";
+ import ProtectionOverlay from "../../components/protection";
+-import VaultShelfControls from "../../components/vaultShelfControls";
+ import KnowledgeCenterShell from "../../components/readerKnowledgeCenter/KnowledgeCenterShell";
+ import KnowledgeCardGallery from "../../components/readerKnowledgeCenter/KnowledgeCardGallery";
+ import KnowledgeCardList from "../../components/readerKnowledgeCenter/KnowledgeCardList";
+@@ -725,46 +724,7 @@ class Manager extends React.Component<ManagerProps, ManagerState> {
+               </Popover.Portal>
+             </Popover.Root>
+           )}
+-          <DropdownMenu.Root
+-            open={this.state.isMoreOpen}
+-            onOpenChange={(isMoreOpen) => {
+-              this.setState({ isMoreOpen, isShelfSurfaceOpen: false });
+-            }}
+-          >
+-            <DropdownMenu.Trigger asChild>
+-              <button
+-                type="button"
+-                className="reader-center-library-more-trigger ros-icon-button"
+-                aria-label="更多资料库操作"
+-              >
+-                •••
+-              </button>
+-            </DropdownMenu.Trigger>
+-            <DropdownMenu.Portal>
+-              <DropdownMenu.Content
+-                className="reader-center-library-more-surface ros-popover"
+-                ariaLabel="更多资料库操作"
+-                align="end"
+-                sideOffset={8}
+-              >
+-                <DropdownMenu.Item
+-                  className="reader-center-library-more-item"
+-                  value="trash"
+-                  onSelect={() => this.handleLibraryMode("trash")}
+-                >
+-                  <span className="icon-trash-line" aria-hidden="true"></span>
+-                  回收站
+-                </DropdownMenu.Item>
+-                <DropdownMenu.Separator />
+-                <DropdownMenu.Label className="reader-center-library-maintenance-title">
+-                  书库维护
+-                </DropdownMenu.Label>
+-                <div className="reader-center-library-maintenance">
+-                  <VaultShelfControls onChange={this.props.handleFetchBooks} />
+-                </div>
+-              </DropdownMenu.Content>
+-            </DropdownMenu.Portal>
+-          </DropdownMenu.Root>
++
+         </Toolbar.Root>
+         {!isKnowledgeCenter && (
+           <Header {...({ handleDrag: this.handleDrag } as any)} />
+@@ -908,7 +868,7 @@ class Manager extends React.Component<ManagerProps, ManagerState> {
+         </div>
+         <NativeSidebar section={isKnowledgeCenter ? "knowledge" : this.props.mode === "trash" ? "trash" : this.props.mode === "favorite" ? "favorite" : this.props.mode === "shelf" ? `shelf:${this.props.shelfTitle}` : this.state.nativeSection}
+           onSelect={(section) => { if(section === "knowledge") this.handleKnowledgeCenter(); else if(section.startsWith("shelf:")){this.props.handleShelf(section.slice(6));this.props.handleMode("shelf");this.props.history.push("/manager/shelf");} else { this.setState({nativeSection: section === "recent" ? "recent" : "library"}); this.props.handleShelf("");this.props.handleMode(section === "favorite" ? "favorite" : "home");this.props.history.push(section === "favorite" ? "/manager/favorite" : "/manager/home"); } }}
+-          onSettings={() => this.props.handleSetting(true)} onTrash={() => this.handleLibraryMode("trash")} />
++          onSettings={() => this.props.handleSetting(true)} />
+         <main className={libraryCss.mainContent}>
+         {!isKnowledgeCenter && !isBookshelfV42 && (
+           <LibraryV3Heading
+diff --git a/src/reader-ui/library/LibrarySidebar.tsx b/src/reader-ui/library/LibrarySidebar.tsx
+index 9ac4b4b..482867d 100644
+--- a/src/reader-ui/library/LibrarySidebar.tsx
++++ b/src/reader-ui/library/LibrarySidebar.tsx
+@@ -15,13 +15,11 @@ export function ReaderAppearanceSwitch() {
+ export function LibrarySidebar({
+   section,
+   onSelect,
+-  onSettings,
+-  onTrash
++  onSettings
+ }: {
+   section: string;
+   onSelect: (section: string) => void;
+   onSettings: () => void;
+-  onTrash: () => void;
+ }) {
+   const shelves = Array.from(new Set([...(ConfigService.getAllListConfig('sortedShelfList') || []), ...Object.keys(ConfigService.getAllMapConfig('shelfList') || {})]));
+   const items = [{
+@@ -51,5 +49,5 @@ export function LibrarySidebar({
+           }}><span className={css.navLabel}>{item.label}</span></NavList.Link></NavList.Item>)}</NavList.List>{shelves.length > 0 && <NavList.Section><NavList.SectionLabel className={css.navSectionLabel}>我的书架</NavList.SectionLabel><NavList.List>{shelves.map(name => <NavList.Item key={name}><NavList.Link href="#/manager/shelf" active={section === `shelf:${name}`} aria-label={`书架：${name}`} startIcon={<ReaderIcon name="folder" />} onClick={event => {
+               event.preventDefault();
+               onSelect('shelf:' + name);
+-            }}><span className={css.navLabel}>{name}</span></NavList.Link></NavList.Item>)}</NavList.List></NavList.Section>}</NavList.Root><div className={css.sidebarBottom}><div className={css.footerActions}><Button aria-label="设置" variant="ghost" startIcon={<ReaderIcon name="settings" />} onClick={onSettings}><span className={css.navLabel}>设置</span></Button><Button variant="ghost" aria-label="回收站" aria-current={section === 'trash' ? 'page' : undefined} onClick={onTrash}><ReaderIcon name="trash" /></Button></div></div></aside>;
++            }}><span className={css.navLabel}>{name}</span></NavList.Link></NavList.Item>)}</NavList.List></NavList.Section>}</NavList.Root><div className={css.sidebarBottom}><div className={css.footerActions}><Button aria-label="设置" variant="ghost" startIcon={<ReaderIcon name="settings" />} onClick={onSettings}><span className={css.navLabel}>设置</span></Button></div></div></aside>;
+ }
+diff --git a/src/reader-ui/library/LibraryWorkspace.tsx b/src/reader-ui/library/LibraryWorkspace.tsx
+index 885f461..a79564e 100644
+--- a/src/reader-ui/library/LibraryWorkspace.tsx
++++ b/src/reader-ui/library/LibraryWorkspace.tsx
+@@ -1,5 +1,4 @@
+ import React from 'react';
+-import VaultShelfControls from '../../components/vaultShelfControls';
+ import { ToggleGroup } from '@flowstack-ui/brick';
+ import type Book from '../../models/Book';
+ import type Note from '../../models/Note';
+@@ -123,7 +122,7 @@ export function LibraryWorkspace(p: LibraryWorkspaceProps) {
+           onSelect: p.onManage
+         }]} /></header><div className={css.toolbar}>{p.isSelectBook ? <BatchActions books={records} visibleBooks={items} selectedBooks={p.selectedBooks} searchResults={items} isSearch={!!query} handleSelectBook={p.handleSelectBook} handleSelectedBooks={p.handleSelectedBooks} handleAddDialog={p.handleAddDialog} handleDeleteDialog={p.handleDeleteDialog} t={text => text} /> : <><ToggleGroup.Root type="single" value={filter} onValueChange={v => {
+             if (v) setFilter((v as ReadingFilter));
+-          }} aria-label="阅读状态" attached variant="solid" shape="pill"><ToggleGroup.Item value="all">全部</ToggleGroup.Item><ToggleGroup.Item value="reading">在读</ToggleGroup.Item><ToggleGroup.Item value="finished">已读</ToggleGroup.Item></ToggleGroup.Root><div className={css.viewActions}>{window.parent!==window&&<VaultShelfControls embedded onChange={()=>reload(old=>old+1)}/>}<Button onClick={p.onSort} disabled={p.section === 'recent'}>排序</Button><ToggleGroup.Root type="single" value={view} onValueChange={v => {
++          }} aria-label="阅读状态" attached variant="solid" shape="pill"><ToggleGroup.Item value="all">全部</ToggleGroup.Item><ToggleGroup.Item value="reading">在读</ToggleGroup.Item><ToggleGroup.Item value="finished">已读</ToggleGroup.Item></ToggleGroup.Root><div className={css.viewActions}><Button onClick={p.onSort} disabled={p.section === 'recent'}>排序</Button><ToggleGroup.Root type="single" value={view} onValueChange={v => {
+             if (v) setView(v);
+           }} aria-label="书库视图" className={css.viewSwitch} size="sm" variant="ghost" tone="neutral"><ToggleGroup.Item iconOnly value="grid" aria-label="网格视图"><ReaderIcon name="grid" /></ToggleGroup.Item><ToggleGroup.Item iconOnly value="list" aria-label="列表视图"><ReaderIcon name="list" /></ToggleGroup.Item></ToggleGroup.Root></div></>}</div><div className={css.libraryScroll}>{loading ? <p className={css.empty} role="status">正在读取书库…</p> : error ? <div className={css.empty}><Message error>{error}</Message><Button onClick={() => reload(old => old + 1)}>重试读取</Button></div> : <><div className={view === 'grid' ? css.books : css.bookList}>{items.map(book => {
+               const active = p.isSelectBook ? p.selectedBooks.includes(book.key) : selected?.key === book.key;
+-- 
+2.50.1 (Apple Git-155)
+

@@ -1,0 +1,1515 @@
+From 142546aaac2467391a49def93e6449f7991d18a7 Mon Sep 17 00:00:00 2001
+From: Lucas Reader OS <reader-os@local.invalid>
+Date: Fri, 4 Sep 2026 15:37:56 +0000
+Subject: [PATCH] feat: apply Lucas Reader OS Kookit integration baseline
+
+---
+ rollup.config.js                          |  12 +-
+ src/helpers/bookHelper.ts                 |   1 +
+ src/helpers/styleHelper.ts                |  44 +++-
+ src/renders/GeneralRender.ts              | 258 +++++++++++++++++++++-
+ src/renders/PdfTextRender.ts              |  94 +++++++-
+ src/utils/bookPageMap.ts                  | 159 +++++++++++++
+ src/utils/bookPaginator.ts                | 111 ++++++++++
+ src/utils/layoutUtil.ts                   |  73 +++++-
+ src/utils/touchUtil.ts                    |  27 ++-
+ tests/BookPageMap.test.ts                 | 117 ++++++++++
+ tests/BookPaginator.test.ts               |  86 ++++++++
+ tests/BookPaginatorDom.test.ts            |  22 ++
+ tests/FontFaceRealm.test.ts               |  55 +++++
+ tests/GeneralRenderBookPagination.test.ts |  62 ++++++
+ tests/PrintedPage.test.ts                 |  36 +++
+ vitest.config.mjs                         |  10 +
+ 16 files changed, 1121 insertions(+), 46 deletions(-)
+ create mode 100644 src/utils/bookPageMap.ts
+ create mode 100644 src/utils/bookPaginator.ts
+ create mode 100644 tests/BookPageMap.test.ts
+ create mode 100644 tests/BookPaginator.test.ts
+ create mode 100644 tests/BookPaginatorDom.test.ts
+ create mode 100644 tests/FontFaceRealm.test.ts
+ create mode 100644 tests/GeneralRenderBookPagination.test.ts
+ create mode 100644 tests/PrintedPage.test.ts
+ create mode 100644 vitest.config.mjs
+
+diff --git a/rollup.config.js b/rollup.config.js
+index 99c888f..f3320cd 100644
+--- a/rollup.config.js
++++ b/rollup.config.js
+@@ -5,13 +5,17 @@ import terser from "@rollup/plugin-terser";
+ import json from "@rollup/plugin-json";
+ import { babel } from "@rollup/plugin-babel";
+ import path from "path";
++const desktopRoot = process.env.KOODO_READER_PATH
++  ? path.resolve(process.env.KOODO_READER_PATH)
++  : path.resolve("../koodo-reader");
++const mobileRoot = process.env.KOODO_READER_EXPO_PATH
++  ? path.resolve(process.env.KOODO_READER_EXPO_PATH)
++  : path.resolve("dist/mobile");
+ const getDesktopOutputPath = (filename) => {
+-  const basePath = "D:\\Project\\koodo-reader";
+-  return path.join(basePath, "src", "assets", "lib", filename);
++  return path.join(desktopRoot, "src", "assets", "lib", filename);
+ };
+ const getMobileOutputPath = (filename) => {
+-  const basePath = "D:\\Project\\koodo-reader-expo";
+-  return path.join(basePath, "assets", "lib", filename);
++  return path.join(mobileRoot, "assets", "lib", filename);
+ };
+ export default [
+   {
+diff --git a/src/helpers/bookHelper.ts b/src/helpers/bookHelper.ts
+index 5dbefcd..4b7c198 100644
+--- a/src/helpers/bookHelper.ts
++++ b/src/helpers/bookHelper.ts
+@@ -47,6 +47,7 @@ class BookHelper {
+       isScannedPDF: string;
+       ocrEngine: string;
+       externalWorker?: any;
++      logicalPaginationWidth?: number;
+     },
+     Kookit: any
+   ) => {
+diff --git a/src/helpers/styleHelper.ts b/src/helpers/styleHelper.ts
+index 01dc6ae..028246a 100644
+--- a/src/helpers/styleHelper.ts
++++ b/src/helpers/styleHelper.ts
+@@ -170,6 +170,15 @@ class StyleHelper {
+     cssRules.push(
+       `aside[type="sidebar"],aside[epub\\:type="sidebar"]{ margin: 1.5em 0; padding: 1.2em 1.4em; background-color: #c7eafc; break-inside: avoid; page-break-inside: avoid; }`
+     );
++    if (
++      ConfigService.getReaderConfig("isOverwriteBackground") === "yes" ||
++      ConfigService.getReaderConfig("backgroundColor") ||
++      ConfigService.getReaderConfig("textColor")
++    ) {
++      cssRules.push(
++        "section,main,header,footer,nav,aside,figure,figcaption,details,summary{background-color:transparent!important;}"
++      );
++    }
+ 
+     return cssRules.join("");
+   }
+@@ -204,8 +213,27 @@ class StyleHelper {
+     const fontFamily = ConfigService.getReaderConfig("fontFamily");
+     const subFontFamily = ConfigService.getReaderConfig("subFontFamily");
+     if (fontFamily || subFontFamily) {
++      const normalizeFontFamily = (value: string) => {
++        const trimmed = value.trim();
++        if (!trimmed) return "";
++        if (
++          (trimmed.startsWith('"') && trimmed.endsWith('"')) ||
++          (trimmed.startsWith("'") && trimmed.endsWith("'"))
++        ) {
++          return trimmed;
++        }
++        return /[\s,]/.test(trimmed)
++          ? `"${trimmed.replace(/["\\]/g, "\\$&")}"`
++          : trimmed;
++      };
++      const fontStack = [fontFamily, subFontFamily]
++        .filter(Boolean)
++        .flatMap((value) => value.split(","))
++        .map(normalizeFontFamily)
++        .filter(Boolean);
++      fontStack.push("sans-serif");
+       cssRules.push(
+-        `font-family: ${fontFamily ? fontFamily : ""} ${subFontFamily ? (fontFamily ? ", " : "") + subFontFamily : ""} !important`
++        `font-family: ${fontStack.join(", ")} !important`
+       );
+       const fontWeightMap: Record<string, string> = {
+         extralight: "200",
+@@ -229,8 +257,6 @@ class StyleHelper {
+     // Text color - complex logic with fallbacks
+     const textColor = ConfigService.getReaderConfig("textColor");
+     const backgroundColor = ConfigService.getReaderConfig("backgroundColor");
+-    const appSkin = ConfigService.getReaderConfig("appSkin");
+-    const isOSNight = ConfigService.getReaderConfig("isOSNight");
+     const isOverwriteText = ConfigService.getReaderConfig("isOverwriteText");
+     const isOverwriteBackground = ConfigService.getReaderConfig(
+       "isOverwriteBackground"
+@@ -241,19 +267,13 @@ class StyleHelper {
+ 
+     if (textColor) {
+       colorValue = textColor;
+-    } else if (
+-      backgroundColor === "rgba(44,47,49,1)" ||
+-      appSkin === "night" ||
+-      (appSkin === "system" && isOSNight === "yes")
+-    ) {
++    } else if (backgroundColor === "rgba(44,47,49,1)") {
+       colorValue = "white";
+     }
+ 
+     if (
+       isOverwriteText === "yes" ||
+-      backgroundColor === "rgba(44,47,49,1)" ||
+-      appSkin === "night" ||
+-      (appSkin === "system" && isOSNight === "yes")
++      backgroundColor === "rgba(44,47,49,1)"
+     ) {
+       colorImportant = "!important";
+     }
+@@ -261,7 +281,7 @@ class StyleHelper {
+     if (colorValue) {
+       cssRules.push(`color: ${colorValue} ${colorImportant}`.trim());
+     }
+-    if (isOverwriteBackground === "yes") {
++    if (isOverwriteBackground === "yes" || backgroundColor || textColor) {
+       cssRules.push("background-color: transparent !important");
+     }
+ 
+diff --git a/src/renders/GeneralRender.ts b/src/renders/GeneralRender.ts
+index 4564d11..4bd9219 100644
+--- a/src/renders/GeneralRender.ts
++++ b/src/renders/GeneralRender.ts
+@@ -45,6 +45,21 @@ import {
+   slideAnimateTo,
+ } from "../utils/touchUtil";
+ import { getBlockElement, isParentBlock } from "../utils/common";
++import {
++  blockIndexForBookPage,
++  createBookPageMap,
++  logicalPageForBlockIndex,
++  normalizeChapterProgress,
++  toBookPageProgress,
++} from "../utils/bookPageMap";
++import type { BookPageMap } from "../utils/bookPageMap";
++import {
++  buildPageAnchorsFromOffsets,
++  createPaginationMeasurementHost,
++  paginateChapterPages,
++  paginationFingerprint,
++} from "../utils/bookPaginator";
++import type { PaginationLayout } from "../utils/bookPaginator";
+ declare var window: any;
+ export interface TextRule {
+   id: string;
+@@ -95,6 +110,11 @@ class GeneralRender extends EventEmitter {
+     }
+   >;
+   fullTranslationMode: string = "no";
++  bookPageMap: BookPageMap | null = null;
++  bookPageMapFingerprint: string = "";
++  bookPaginationPromise: Promise<void> | null = null;
++  bookPaginationAbortController: AbortController | null = null;
++  logicalPaginationWidth: number = 0;
+ 
+   constructor(config: {
+     readerMode: string;
+@@ -114,6 +134,7 @@ class GeneralRender extends EventEmitter {
+     platform?: string;
+     textRules?: TextRule[];
+     codeHighlight?: string;
++    logicalPaginationWidth?: number;
+   }) {
+     super();
+     this.readerMode = config.readerMode;
+@@ -150,6 +171,9 @@ class GeneralRender extends EventEmitter {
+     window.codeHighlight = this.codeHighlight;
+     this.textRules = config.textRules || [];
+     window.textRules = this.textRules;
++    this.logicalPaginationWidth = Number.isFinite(config.logicalPaginationWidth)
++      ? Math.max(0, Math.floor(config.logicalPaginationWidth || 0))
++      : 0;
+ 
+     //手机版环境已经有严格的安全限制，无需额外限制，PDF中无法执行代码，强行开启则无法渲染图书
+     this.isAllowScript =
+@@ -660,6 +684,7 @@ class GeneralRender extends EventEmitter {
+     this.trigger("rendered");
+   }
+   removeContent() {
++    this.invalidateBookPagination();
+     this.element.innerHTML = "";
+   }
+   async prev() {
+@@ -1082,6 +1107,219 @@ class GeneralRender extends EventEmitter {
+       percentage: this.tempLocation.percentage,
+     } as any;
+   }
++  async getBookProgress() {
++    const percentage = this.tempLocation?.percentage || "0";
++    if (!this.bookPageMap) {
++      void this.ensureBookPagination();
++      return {
++        currentPage: 0,
++        totalPage: 0,
++        percentage,
++        isReady: false,
++      };
++    }
++
++    const chapterIndex = Number.parseInt(
++      this.tempLocation?.chapterDocIndex || "0",
++    );
++    const blockIndex = Number.parseInt(this.tempLocation?.count || "", 10);
++    const anchoredPage = logicalPageForBlockIndex(
++      this.bookPageMap,
++      chapterIndex,
++      blockIndex,
++    );
++    if (anchoredPage > 0) {
++      return {
++        currentPage: anchoredPage,
++        totalPage: this.bookPageMap.totalPage,
++        percentage,
++        isReady: true,
++      };
++    }
++
++    // Legacy locations may not have a usable block index. Keep the previous
++    // physical-page path only as a compatibility fallback.
++    const localProgress = this.getProgress();
++    if (!localProgress) {
++      return {
++        currentPage: 0,
++        totalPage: this.bookPageMap.totalPage,
++        percentage,
++        isReady: false,
++      };
++    }
++    const physicalProgress = normalizeChapterProgress(
++      localProgress,
++      this.readerMode,
++    );
++    const bookProgress = toBookPageProgress(
++      this.bookPageMap,
++      chapterIndex,
++      physicalProgress.currentPage,
++    );
++    return { ...bookProgress, percentage, isReady: true };
++  }
++  getLiveBookBlocks(): HTMLElement[] {
++    const doc = this.getDocument();
++    return doc ? getBlockElement(doc.body) : [];
++  }
++  async goToBookPage(targetPage: number) {
++    if (!this.bookPageMap) {
++      await this.ensureBookPagination();
++    }
++    if (!this.bookPageMap || this.bookPageMap.totalPage === 0) return;
++    const location = blockIndexForBookPage(this.bookPageMap, targetPage);
++    const anchors =
++      this.bookPageMap.chapterPageAnchors[location.chapterIndex] || [];
++    const hasAnchor = Number.isFinite(anchors[location.chapterPage - 1]);
++    await this.goToChapterDocIndex(location.chapterIndex);
++    if (hasAnchor) {
++      const node = this.getLiveBookBlocks()[location.blockIndex];
++      if (node) {
++        await this.goToNode(node);
++        return;
++      }
++    }
++    await this.goToPage(location.chapterPage);
++  }
++  async ensureBookPagination() {
++    const layout = this.getPaginationLayout();
++    if (!layout || this.chapterDocList.length === 0) return;
++    const fingerprint = paginationFingerprint(layout);
++    if (this.bookPageMap && this.bookPageMapFingerprint === fingerprint) return;
++    if (
++      this.bookPaginationPromise &&
++      this.bookPageMapFingerprint === fingerprint
++    ) {
++      return this.bookPaginationPromise;
++    }
++
++    this.bookPaginationAbortController?.abort();
++    const controller = new AbortController();
++    this.bookPaginationAbortController = controller;
++    this.bookPageMap = null;
++    this.bookPageMapFingerprint = fingerprint;
++    const job = this.measureBookChapterPages(controller.signal)
++      .then(({ chapterPages, chapterPageAnchors }) => {
++        if (controller.signal.aborted) return;
++        this.bookPageMap = createBookPageMap(
++          chapterPages,
++          chapterPageAnchors,
++        );
++        this.trigger("book-pagination-changed");
++      })
++      .catch((error) => {
++        if (error?.name !== "AbortError") {
++          console.error("Kookit could not paginate the book", error);
++        }
++      })
++      .finally(() => {
++        if (this.bookPaginationAbortController === controller) {
++          this.bookPaginationAbortController = null;
++          this.bookPaginationPromise = null;
++        }
++      });
++    this.bookPaginationPromise = job;
++    return job;
++  }
++  private getPaginationLayout(): PaginationLayout | null {
++    const doc = this.getDocument();
++    if (!doc || !this.element) return null;
++    const style = doc.defaultView?.getComputedStyle(doc.body);
++    const readerMode = ["single", "double", "scroll"].includes(this.readerMode)
++      ? (this.readerMode as PaginationLayout["readerMode"])
++      : "single";
++    return {
++      width: this.logicalPaginationWidth || this.element.clientWidth,
++      height: this.element.clientHeight,
++      readerMode,
++      textOrientation: this.textOrientation || "horizontal",
++      fontSize: style?.fontSize || "",
++      fontFamily: style?.fontFamily || "",
++      lineHeight: style?.lineHeight || "",
++      paraSpacing: style?.paddingBottom || "",
++      letterSpacing: style?.letterSpacing || "",
++      margin: style?.margin || "",
++      bookLayout: this.bookLayout || "",
++    };
++  }
++  private async measureBookChapterPages(signal: AbortSignal): Promise<{
++    chapterPages: number[];
++    chapterPageAnchors: number[][];
++  }> {
++    const currentDoc = this.getDocument();
++    if (!currentDoc || !this.element) {
++      return { chapterPages: [], chapterPageAnchors: [] };
++    }
++    const canonicalWidth =
++      this.logicalPaginationWidth || this.element.clientWidth;
++    const measurement = createPaginationMeasurementHost(
++      this.element.ownerDocument || document,
++      canonicalWidth,
++      this.element.clientHeight,
++    );
++    const { host, iframe } = measurement;
++    const chapterPageAnchors: number[][] = [];
++
++    try {
++      const measureDoc = iframe.contentDocument;
++      if (!measureDoc) {
++        return { chapterPages: [], chapterPageAnchors: [] };
++      }
++      measureDoc.head.innerHTML = currentDoc.head.innerHTML;
++      const chapterPages = await paginateChapterPages(
++        this.chapterDocList.length,
++        async (chapterIndex) => {
++          const chapter = this.chapterDocList[chapterIndex];
++          // Logical pages always use the same two-column measurement layout.
++          // Live single/double/scroll presentation is mapped back to these
++          // canonical page anchors by recorded block index.
++          await handleRenderChapter(
++            chapterIndex,
++            chapter.label || "",
++            chapter.href,
++            this.chapterDocList,
++            host,
++            "double",
++            this.format,
++            {},
++            measureDoc,
++            iframe,
++          );
++          const info = progressInfo("double", measureDoc, host);
++          const isVerticalPagination = this.textOrientation === "vertical";
++          const dimension = isVerticalPagination
++            ? host.clientHeight
++            : host.clientWidth;
++          const section = Math.floor(dimension / 12);
++          const gap = section % 2 === 0 ? section : section - 1;
++          const logicalPageSize = Math.max(1, (dimension - gap) / 2);
++          const pageStride = logicalPageSize + gap;
++          const blocks = getBlockElement(measureDoc.body);
++          const offsets = blocks.map((node) =>
++            isVerticalPagination ? node.offsetTop : node.offsetLeft,
++          );
++          chapterPageAnchors[chapterIndex] = buildPageAnchorsFromOffsets(
++            offsets,
++            pageStride,
++            info.totalPage,
++          );
++          return info.totalPage;
++        },
++        signal,
++      );
++      return { chapterPages, chapterPageAnchors };
++    } finally {
++      measurement.dispose();
++    }
++  }
++  private invalidateBookPagination() {
++    this.bookPaginationAbortController?.abort();
++    this.bookPaginationAbortController = null;
++    this.bookPaginationPromise = null;
++    this.bookPageMap = null;
++    this.bookPageMapFingerprint = "";
++  }
+   async record() {
+     if (this.animation !== "none" && this.isMobile !== "yes") {
+       await new Promise((r) => setTimeout(r, 1000));
+@@ -1137,6 +1375,8 @@ class GeneralRender extends EventEmitter {
+     let doc = this.getDocument();
+     if (!doc) return;
+ 
++    this.invalidateBookPagination();
++
+     const styleId = "kookit-default-style";
+     let existingStyle = doc.head.querySelector(`style#${styleId}`);
+ 
+@@ -1258,13 +1498,14 @@ class GeneralRender extends EventEmitter {
+   ) {
+     let doc = this.getDocument();
+     if (!doc || fontBase64.length === 0) return;
+-    const font = new FontFace(
++    const FontFaceConstructor = doc.defaultView?.FontFace || FontFace;
++    const font = new FontFaceConstructor(
+       fontName,
+       `url(data:font/${fontType};charset=utf-8;base64,${fontBase64})`
+     );
+     let loadedFont = await font.load();
+-    // 将加载的字体添加到文档的字体集合中
+-    document.fonts.add(loadedFont);
++    // Fonts must be registered in the book iframe, not the host document.
++    doc.fonts?.add(loadedFont);
+     const fontFaceCSS =
+       "@font-face {" +
+       "  font-family: '" +
+@@ -1278,7 +1519,7 @@ class GeneralRender extends EventEmitter {
+       fontFormat +
+       "');" +
+       "}";
+-    const styleElement = document.createElement("style");
++    const styleElement = doc.createElement("style");
+     styleElement.type = "text/css";
+     styleElement.appendChild(document.createTextNode(fontFaceCSS));
+     doc.head.appendChild(styleElement);
+@@ -1287,12 +1528,13 @@ class GeneralRender extends EventEmitter {
+     let doc = this.getDocument();
+     if (!doc || fontUrl.length === 0) return;
+     // 使用 FontFace API 创建字体
+-    const font = new FontFace(fontName, `url(${fontUrl})`);
++    const FontFaceConstructor = doc.defaultView?.FontFace || FontFace;
++    const font = new FontFaceConstructor(fontName, `url(${fontUrl})`);
+ 
+     // 加载字体并监听加载完成事件
+     let loadedFont = await font.load();
+-    // 将加载的字体添加到文档的字体集合中
+-    document.fonts.add(loadedFont);
++    // Fonts must be registered in the book iframe, not the host document.
++    doc.fonts?.add(loadedFont);
+     const fontFaceCSS =
+       "@font-face {" +
+       "  font-family: '" +
+@@ -1302,7 +1544,7 @@ class GeneralRender extends EventEmitter {
+       fontUrl +
+       "') format('truetype');" +
+       "}";
+-    const styleElement = document.createElement("style");
++    const styleElement = doc.createElement("style");
+     styleElement.type = "text/css";
+     styleElement.appendChild(document.createTextNode(fontFaceCSS));
+     doc.head.appendChild(styleElement);
+diff --git a/src/renders/PdfTextRender.ts b/src/renders/PdfTextRender.ts
+index 4a3bce4..7ec10ee 100644
+--- a/src/renders/PdfTextRender.ts
++++ b/src/renders/PdfTextRender.ts
+@@ -25,6 +25,9 @@ class PdfTextRender extends GeneralRender {
+   externalWorker: any;
+   pdfPageCount: number = 0;
+   pdfDoc: any;
++  /** Original one-PDF-page documents used by OCR and annotation indexing. */
++  sourceChapterDocList: any[] = [];
++  pairCache: Record<number, string> = {};
+   constructor(pdfBuffer: ArrayBuffer, config: any) {
+     super({ ...config, format: "PDFTEXT" });
+     this.pdfBuffer = pdfBuffer;
+@@ -80,8 +83,13 @@ class PdfTextRender extends GeneralRender {
+         this.chapterDocList = await parser.getChapterDoc();
+       }
+ 
+-      for (let index = 0; index < this.chapterDocList.length; index++) {
+-        let chapterDoc = this.chapterDocList[index];
++      // A converted PDF is made of one reflowable document per source page.
++      // In a two-page reader, loading only the current document leaves the
++      // other half of every spread empty. Keep OCR/cache indices tied to the
++      // original pages, but expose paired documents to the layout engine.
++      this.sourceChapterDocList = this.chapterDocList.slice();
++      for (let index = 0; index < this.sourceChapterDocList.length; index++) {
++        let chapterDoc = this.sourceChapterDocList[index];
+         chapterDoc.text.load = async () => {
+           if (this.cache[index]) {
+             // 即使缓存存在，也要检查后续章节
+@@ -91,12 +99,73 @@ class PdfTextRender extends GeneralRender {
+ 
+           let src = "";
+           // 优先处理当前章节
+-          src = await this.processCurrentChapter(index);
++          src = await this.processCurrentChapter(index, chapterDoc);
+           // 异步处理后续章节
+           this.preProcessNextChapters(index);
+           return src;
+         };
+       }
++      if (this.readerMode === "double" && this.sourceChapterDocList.length > 1) {
++        const sourceDocs = this.sourceChapterDocList;
++        const sourceChapters = this.chapterList;
++        this.chapterDocList = [];
++        this.chapterList = sourceChapters.map((chapter: any) => {
++          const remap = (item: any): any => ({
++            ...item,
++            index: Math.floor(Number(item.index || 0) / 2),
++            subitems: Array.isArray(item.subitems)
++              ? item.subitems.map(remap)
++              : [],
++          });
++          return remap(chapter);
++        });
++        for (let index = 0; index < sourceDocs.length; index += 2) {
++          const first = sourceDocs[index];
++          const second = sourceDocs[index + 1];
++          const pairIndex = this.chapterDocList.length;
++          this.chapterDocList.push({
++            label: first.label || String(index),
++            href: first.href || `title${index}`,
++            text: {
++              load: async () => {
++                if (this.pairCache[pairIndex]) return this.pairCache[pairIndex];
++                const urls = await Promise.all(
++                  [first, second]
++                    .filter(Boolean)
++                    .map((doc) => doc.text.load())
++                );
++                const html = await Promise.all(urls.map(fetchText));
++                const combined = html
++                  .map((value, pageOffset) => {
++                    const parsed = new DOMParser().parseFromString(
++                      value,
++                      "text/html"
++                    );
++                    const body = parsed.body?.innerHTML || value;
++                    return `<section class="kookit-pdf-text-page" data-pdf-page="${index + pageOffset}">${body}</section>`;
++                  })
++                  .join("");
++                const pairUrl = URL.createObjectURL(
++                  new Blob(
++                    [
++                      `<!doctype html><html><head><meta charset="utf-8"><style>.kookit-pdf-text-page{break-after:column;page-break-after:always;}</style></head><body>${combined}</body></html>`,
++                    ],
++                    { type: "text/html" }
++                  )
++                );
++                this.pairCache[pairIndex] = pairUrl;
++                return pairUrl;
++              },
++              render: async () => {},
++              unload: async () => {},
++              getPage: async () => null,
++              getDimension: async () => ({ width: 0, height: 0 }),
++              getScale: async () => 1,
++              getPageCount: async () => 0,
++            },
++          });
++        }
++      }
+       createIframe(element, this.isAllowScript);
+       let doc = this.getDocument();
+       if (!doc) return;
+@@ -110,7 +179,7 @@ class PdfTextRender extends GeneralRender {
+   }
+ 
+   // 优先处理当前章节
+-  async processCurrentChapter(index: number): Promise<string> {
++  async processCurrentChapter(index: number, chapterDoc?: any): Promise<string> {
+     if (this.cache[index]) {
+       return this.cache[index];
+     }
+@@ -121,7 +190,8 @@ class PdfTextRender extends GeneralRender {
+       return this.cache[index];
+     }
+ 
+-    const chapterDoc = this.chapterDocList[index];
++    chapterDoc =
++      chapterDoc || this.sourceChapterDocList[index] || this.chapterDocList[index];
+     this.isFinishOCR = false; // 重置完成标志
+     this.shouldShowProgress = true; // 当前章节显示进度
+     const src = await this.getTextByOCR(chapterDoc, index);
+@@ -132,12 +202,15 @@ class PdfTextRender extends GeneralRender {
+ 
+   // 同步预处理后续章节
+   async preProcessNextChapters(currentIndex: number) {
+-    const maxIndex = Math.min(currentIndex + 5, this.chapterDocList.length - 1);
++    const sourceDocs = this.sourceChapterDocList.length
++      ? this.sourceChapterDocList
++      : this.chapterDocList;
++    const maxIndex = Math.min(currentIndex + 5, sourceDocs.length - 1);
+ 
+     for (let i = currentIndex + 1; i <= maxIndex; i++) {
+       // 只处理未缓存且未在处理中的章节
+       if (!this.cache[i] && !this.processingPromises.has(i)) {
+-        const promise = this.processChapterOCR(i).finally(() => {
++        const promise = this.processChapterOCR(i, sourceDocs[i]).finally(() => {
+           this.processingPromises.delete(i);
+         });
+         this.processingPromises.set(i, promise);
+@@ -154,10 +227,11 @@ class PdfTextRender extends GeneralRender {
+   }
+ 
+   // 处理单个章节的OCR
+-  async processChapterOCR(index: number): Promise<void> {
++  async processChapterOCR(index: number, chapterDoc?: any): Promise<void> {
+     try {
+-      const chapterDoc = this.chapterDocList[index];
+-      const src = await this.getTextByOCR(chapterDoc, index);
++      const sourceDoc =
++        chapterDoc || this.sourceChapterDocList[index] || this.chapterDocList[index];
++      const src = await this.getTextByOCR(sourceDoc, index);
+       this.cache[index] = src;
+     } catch (error) {
+       console.error(`Failed to process OCR for chapter ${index}:`, error);
+diff --git a/src/utils/bookPageMap.ts b/src/utils/bookPageMap.ts
+new file mode 100644
+index 0000000..f9cb49b
+--- /dev/null
++++ b/src/utils/bookPageMap.ts
+@@ -0,0 +1,159 @@
++export interface BookPageMap {
++  chapterPages: number[];
++  chapterOffsets: number[];
++  chapterPageAnchors: number[][];
++  totalPage: number;
++}
++
++export interface PageProgress {
++  currentPage: number;
++  totalPage: number;
++}
++
++function nonNegativeInteger(value: number): number {
++  return Number.isFinite(value) ? Math.max(0, Math.floor(value)) : 0;
++}
++
++export function createBookPageMap(
++  chapterPages: number[],
++  chapterPageAnchors: number[][] = [],
++): BookPageMap {
++  const normalizedPages = chapterPages.map(nonNegativeInteger);
++  const chapterOffsets: number[] = [];
++  let totalPage = 0;
++  for (const pageCount of normalizedPages) {
++    chapterOffsets.push(totalPage);
++    totalPage += pageCount;
++  }
++  const normalizedAnchors = normalizedPages.map((pageCount, chapterIndex) => {
++    const source = chapterPageAnchors[chapterIndex] || [];
++    if (pageCount === 0 || source.length === 0) return [];
++    let lastAnchor = 0;
++    return Array.from({ length: pageCount }, (_, pageIndex) => {
++      const value = source[pageIndex];
++      if (Number.isFinite(value)) {
++        lastAnchor = nonNegativeInteger(value);
++      }
++      return lastAnchor;
++    });
++  });
++  return {
++    chapterPages: normalizedPages,
++    chapterOffsets,
++    chapterPageAnchors: normalizedAnchors,
++    totalPage,
++  };
++}
++
++export function toBookPageProgress(
++  map: BookPageMap,
++  chapterIndex: number,
++  chapterPhysicalPage: number,
++): PageProgress {
++  if (map.totalPage === 0) return { currentPage: 0, totalPage: 0 };
++  const safeChapterIndex = Math.min(
++    Math.max(0, Math.floor(chapterIndex || 0)),
++    Math.max(0, map.chapterPages.length - 1),
++  );
++  const pageCount = map.chapterPages[safeChapterIndex] || 0;
++  const page = Math.min(
++    Math.max(1, Math.floor(chapterPhysicalPage || 1)),
++    Math.max(1, pageCount),
++  );
++  return {
++    currentPage: Math.min(
++      map.totalPage,
++      (map.chapterOffsets[safeChapterIndex] || 0) + page,
++    ),
++    totalPage: map.totalPage,
++  };
++}
++
++export function locateBookPage(
++  map: BookPageMap,
++  targetPage: number,
++): { chapterIndex: number; chapterPage: number } {
++  if (map.totalPage === 0) return { chapterIndex: 0, chapterPage: 0 };
++  const page = Math.min(
++    map.totalPage,
++    Math.max(1, Math.floor(targetPage || 1)),
++  );
++  for (
++    let chapterIndex = 0;
++    chapterIndex < map.chapterPages.length;
++    chapterIndex += 1
++  ) {
++    const pageCount = map.chapterPages[chapterIndex];
++    const offset = map.chapterOffsets[chapterIndex];
++    if (pageCount > 0 && page <= offset + pageCount) {
++      return { chapterIndex, chapterPage: page - offset };
++    }
++  }
++  return { chapterIndex: 0, chapterPage: 0 };
++}
++
++export function logicalPageForBlockIndex(
++  map: BookPageMap,
++  chapterIndex: number,
++  blockIndex: number,
++): number {
++  if (map.totalPage === 0) return 0;
++  const safeChapterIndex = Math.min(
++    Math.max(0, Math.floor(chapterIndex || 0)),
++    Math.max(0, map.chapterPages.length - 1),
++  );
++  const pageCount = map.chapterPages[safeChapterIndex] || 0;
++  const anchors = map.chapterPageAnchors[safeChapterIndex] || [];
++  if (pageCount === 0 || anchors.length === 0 || !Number.isFinite(blockIndex)) {
++    return 0;
++  }
++
++  const target = nonNegativeInteger(blockIndex);
++  let low = 0;
++  let high = Math.min(pageCount, anchors.length) - 1;
++  let pageIndex = 0;
++  while (low <= high) {
++    const mid = Math.floor((low + high) / 2);
++    if (anchors[mid] <= target) {
++      pageIndex = mid;
++      low = mid + 1;
++    } else {
++      high = mid - 1;
++    }
++  }
++  // A long block can span multiple logical pages, which produces duplicate
++  // page-start anchors. A recorded block index identifies the block's start,
++  // so keep it on the first logical page occupied by that block rather than
++  // jumping to the last duplicate anchor.
++  while (pageIndex > 0 && anchors[pageIndex - 1] === anchors[pageIndex]) {
++    pageIndex -= 1;
++  }
++  return Math.min(
++    map.totalPage,
++    (map.chapterOffsets[safeChapterIndex] || 0) + pageIndex + 1,
++  );
++}
++
++export function blockIndexForBookPage(
++  map: BookPageMap,
++  targetPage: number,
++): { chapterIndex: number; chapterPage: number; blockIndex: number } {
++  const location = locateBookPage(map, targetPage);
++  const anchors = map.chapterPageAnchors[location.chapterIndex] || [];
++  return {
++    ...location,
++    blockIndex: nonNegativeInteger(anchors[location.chapterPage - 1] || 0),
++  };
++}
++
++export function normalizeChapterProgress(
++  progress: PageProgress,
++  readerMode: string,
++): PageProgress {
++  const totalPage = nonNegativeInteger(progress.totalPage);
++  if (totalPage === 0) return { currentPage: 0, totalPage: 0 };
++  const localPage = Math.max(1, Math.floor(progress.currentPage || 1));
++  const currentPage =
++    readerMode === "double" ? (localPage - 1) * 2 + 1 : localPage;
++  return { currentPage: Math.min(currentPage, totalPage), totalPage };
++}
+diff --git a/src/utils/bookPaginator.ts b/src/utils/bookPaginator.ts
+new file mode 100644
+index 0000000..f85dcd1
+--- /dev/null
++++ b/src/utils/bookPaginator.ts
+@@ -0,0 +1,111 @@
++export interface PaginationLayout {
++  width: number;
++  height: number;
++  readerMode: "single" | "double" | "scroll";
++  textOrientation: string;
++  fontSize: string;
++  fontFamily: string;
++  lineHeight: string;
++  paraSpacing: string;
++  letterSpacing: string;
++  margin: string;
++  bookLayout: string;
++}
++
++export function paginationFingerprint(layout: PaginationLayout): string {
++  return JSON.stringify([
++    layout.width,
++    layout.height,
++    layout.textOrientation,
++    layout.fontSize,
++    layout.fontFamily,
++    layout.lineHeight,
++    layout.paraSpacing,
++    layout.letterSpacing,
++    layout.margin,
++    layout.bookLayout,
++  ]);
++}
++
++function abortError(): DOMException {
++  return new DOMException("Book pagination was cancelled", "AbortError");
++}
++
++function yieldToBrowser(): Promise<void> {
++  return new Promise((resolve) => setTimeout(resolve, 0));
++}
++
++export async function paginateChapterPages(
++  chapterCount: number,
++  measureChapter: (chapterIndex: number) => Promise<number>,
++  signal?: AbortSignal,
++  yieldControl: () => Promise<void> = yieldToBrowser,
++): Promise<number[]> {
++  const pages: number[] = [];
++  const count = Math.max(0, Math.floor(chapterCount || 0));
++  for (let chapterIndex = 0; chapterIndex < count; chapterIndex += 1) {
++    if (signal?.aborted) throw abortError();
++    const measured = await measureChapter(chapterIndex);
++    if (signal?.aborted) throw abortError();
++    pages.push(
++      Number.isFinite(measured) ? Math.max(0, Math.floor(measured)) : 0,
++    );
++    if (chapterIndex + 1 < count) {
++      await yieldControl();
++    }
++  }
++  return pages;
++}
++
++export function createPaginationMeasurementHost(
++  ownerDocument: Document,
++  width: number,
++  height: number,
++): {
++  host: HTMLDivElement;
++  iframe: HTMLIFrameElement;
++  dispose: () => void;
++} {
++  const host = ownerDocument.createElement("div");
++  host.setAttribute("aria-hidden", "true");
++  host.style.cssText = [
++    "position:fixed",
++    "visibility:hidden",
++    "pointer-events:none",
++    "overflow:hidden",
++    "left:-100000px",
++    "top:0",
++    `width:${Math.max(0, Math.floor(width))}px`,
++    `height:${Math.max(0, Math.floor(height))}px`,
++  ].join(";");
++  const iframe = ownerDocument.createElement("iframe");
++  iframe.style.width = "100%";
++  iframe.style.height = "100%";
++  host.appendChild(iframe);
++  ownerDocument.body.appendChild(host);
++  return { host, iframe, dispose: () => host.remove() };
++}
++
++export function buildPageAnchorsFromOffsets(
++  offsets: number[],
++  pageStride: number,
++  totalPage: number,
++): number[] {
++  const pageCount = Math.max(0, Math.floor(totalPage || 0));
++  if (pageCount === 0) return [];
++  const stride = Math.max(1, Number.isFinite(pageStride) ? pageStride : 1);
++  const anchors = Array<number>(pageCount).fill(-1);
++  offsets.forEach((offset, blockIndex) => {
++    if (!Number.isFinite(offset)) return;
++    const pageIndex = Math.min(
++      pageCount - 1,
++      Math.max(0, Math.floor(Math.max(0, offset) / stride)),
++    );
++    if (anchors[pageIndex] === -1) anchors[pageIndex] = blockIndex;
++  });
++  let lastAnchor = 0;
++  return anchors.map((anchor) => {
++    if (anchor >= 0) lastAnchor = anchor;
++    return lastAnchor;
++  });
++}
+diff --git a/src/utils/layoutUtil.ts b/src/utils/layoutUtil.ts
+index 56a608a..3d58504 100644
+--- a/src/utils/layoutUtil.ts
++++ b/src/utils/layoutUtil.ts
+@@ -21,6 +21,7 @@ export const handleIframeHeight = async (
+   iframe: any,
+   doc: Document
+ ) => {
++  handleEpubPrintedPage(doc, format);
+   await Promise.race([
+     Promise.all(
+       Array.from([...doc.images, ...doc.querySelectorAll("image")]).map(
+@@ -52,11 +53,9 @@ export const handleIframeHeight = async (
+         let section = Math.floor(element.clientWidth / 12);
+         let gap = section % 2 === 0 ? section : section - 1;
+         let pageWidth = (element.clientWidth + gap) / 2;
+-        if (
+-          ((doc.body.scrollWidth - doc.body.clientWidth) / pageWidth) % 2 ===
+-          1
+-        ) {
++        if (hasOddLayoutColumnCount(doc, pageWidth, gap)) {
+           let tailElem = document.createElement("div");
++          tailElem.setAttribute("data-kookit-tail-page", "true");
+           tailElem.setAttribute(
+             "style",
+             "height: " +
+@@ -76,6 +75,72 @@ export const handleIframeHeight = async (
+   }
+ };
+ 
++const handleEpubPrintedPage = (doc: Document, format: string): void => {
++  delete doc.body.dataset.kookitPrintPage;
++  if (format.toUpperCase() !== "EPUB") return;
++
++  const children = Array.from(doc.body.children) as HTMLElement[];
++  let pageBreakIndex = -1;
++  for (let index = children.length - 1; index >= 0; index--) {
++    const element = children[index];
++    const epubType = element.getAttribute("epub:type") || "";
++    const role = element.getAttribute("role") || "";
++    if (
++      /^calibre_pb_/i.test(element.id) ||
++      epubType.split(/\s+/).includes("pagebreak") ||
++      role === "doc-pagebreak"
++    ) {
++      pageBreakIndex = index;
++      break;
++    }
++  }
++  if (pageBreakIndex < 1 || pageBreakIndex !== children.length - 1) return;
++
++  const marker = children[pageBreakIndex - 1];
++  const label = marker.textContent?.trim() || "";
++  if (!/^\d{1,4}$/.test(label)) return;
++
++  doc.body.dataset.kookitPrintPage = label;
++  marker.dataset.kookitPrintPageMarker = "true";
++  marker.style.setProperty("display", "none", "important");
++};
++
++const hasOddLayoutColumnCount = (
++  doc: Document,
++  pageWidth: number,
++  gap: number,
++): boolean => {
++  if (!doc.body || pageWidth <= 0) return false;
++  const bodyRect = doc.body.getBoundingClientRect();
++  const columnAdvance = pageWidth + gap;
++  let lastColumn = -1;
++  const recordRect = (rect: DOMRect) => {
++    if (rect.width <= 0 || rect.height <= 0) return;
++    const relativeLeft = rect.left - bodyRect.left;
++    const column = Math.floor((relativeLeft + 1) / columnAdvance);
++    if (column >= 0) lastColumn = Math.max(lastColumn, column);
++  };
++
++  const walker = doc.createTreeWalker(doc.body, 4);
++  let node = walker.nextNode();
++  while (node) {
++    if (node.textContent?.trim()) {
++      const range = doc.createRange();
++      range.selectNodeContents(node);
++      Array.from(range.getClientRects()).forEach(recordRect);
++      range.detach?.();
++    }
++    node = walker.nextNode();
++  }
++
++  doc.body
++    .querySelectorAll("img,svg,canvas,video,audio,iframe,table,pre")
++    .forEach((element) =>
++      Array.from(element.getClientRects()).forEach(recordRect),
++    );
++  return lastColumn >= 0 && lastColumn % 2 === 0;
++};
++
+ export const handleOneChapterDoc = async (item, isSearch: boolean) => {
+   let chapterText = "";
+   if (item && item.load) {
+diff --git a/src/utils/touchUtil.ts b/src/utils/touchUtil.ts
+index 4c7e4a1..8ff68d9 100644
+--- a/src/utils/touchUtil.ts
++++ b/src/utils/touchUtil.ts
+@@ -162,14 +162,25 @@ const preventLinkNavigation = async (event: any, doc: any, render: any) => {
+     return false;
+   }
+   if (result.external) {
+-    window.ReactNativeWebView.postMessage(
+-      JSON.stringify({
+-        event: "link-clicked",
+-        href: href,
+-        footnote: "",
+-        ...result,
+-      })
+-    );
++    if (window.ReactNativeWebView?.postMessage) {
++      window.ReactNativeWebView.postMessage(
++        JSON.stringify({
++          event: "link-clicked",
++          href: href,
++          footnote: "",
++          ...result,
++        })
++      );
++    } else {
++      window.top?.postMessage(
++        {
++          type: "reader-center:open-book-link",
++          href,
++          provenance: "book-content",
++        },
++        "*"
++      );
++    }
+     return true;
+   }
+   let footnoteResult = await render.getFootnoteContent(result.node);
+diff --git a/tests/BookPageMap.test.ts b/tests/BookPageMap.test.ts
+new file mode 100644
+index 0000000..06b540d
+--- /dev/null
++++ b/tests/BookPageMap.test.ts
+@@ -0,0 +1,117 @@
++import { describe, expect, it } from "vitest";
++import {
++  blockIndexForBookPage,
++  createBookPageMap,
++  logicalPageForBlockIndex,
++  locateBookPage,
++  normalizeChapterProgress,
++  toBookPageProgress,
++} from "../src/utils/bookPageMap";
++
++describe("book-wide page map", () => {
++  it("adds chapter offsets to a chapter-local physical page", () => {
++    const map = createBookPageMap([10, 3, 7]);
++
++    expect(toBookPageProgress(map, 1, 2)).toEqual({
++      currentPage: 12,
++      totalPage: 20,
++    });
++    expect(toBookPageProgress(map, 2, 7)).toEqual({
++      currentPage: 20,
++      totalPage: 20,
++    });
++  });
++
++  it("locates a full-book page across empty front matter chapters", () => {
++    const map = createBookPageMap([0, 10, 0, 3, 7]);
++
++    expect(locateBookPage(map, 1)).toEqual({ chapterIndex: 1, chapterPage: 1 });
++    expect(locateBookPage(map, 11)).toEqual({ chapterIndex: 3, chapterPage: 1 });
++    expect(locateBookPage(map, 20)).toEqual({ chapterIndex: 4, chapterPage: 7 });
++  });
++
++  it("normalizes invalid counts and clamps page inputs", () => {
++    const map = createBookPageMap([3.9, -2, Number.NaN, 2]);
++
++    expect(map).toEqual({
++      chapterPages: [3, 0, 0, 2],
++      chapterOffsets: [0, 3, 3, 3],
++      chapterPageAnchors: [[], [], [], []],
++      totalPage: 5,
++    });
++    expect(toBookPageProgress(map, -1, -10)).toEqual({
++      currentPage: 1,
++      totalPage: 5,
++    });
++    expect(locateBookPage(map, 99)).toEqual({
++      chapterIndex: 3,
++      chapterPage: 2,
++    });
++  });
++
++  it("returns a neutral location for a book with no measurable pages", () => {
++    const map = createBookPageMap([0, 0]);
++
++    expect(toBookPageProgress(map, 0, 1)).toEqual({
++      currentPage: 0,
++      totalPage: 0,
++    });
++    expect(locateBookPage(map, 1)).toEqual({
++      chapterIndex: 0,
++      chapterPage: 0,
++    });
++  });
++
++  it("converts a double-page spread index to its left physical page", () => {
++    expect(
++      normalizeChapterProgress(
++        { currentPage: 3, totalPage: 9 },
++        "double",
++      ),
++    ).toEqual({ currentPage: 5, totalPage: 9 });
++    expect(
++      normalizeChapterProgress(
++        { currentPage: 3, totalPage: 9 },
++        "single",
++      ),
++    ).toEqual({ currentPage: 3, totalPage: 9 });
++  });
++  it("maps content block indices onto stable logical pages", () => {
++    const map = createBookPageMap(
++      [4, 3],
++      [
++        [0, 6, 12, 18],
++        [0, 5, 10],
++      ],
++    );
++
++    expect(logicalPageForBlockIndex(map, 0, 0)).toBe(1);
++    expect(logicalPageForBlockIndex(map, 0, 11)).toBe(2);
++    expect(logicalPageForBlockIndex(map, 0, 12)).toBe(3);
++    expect(logicalPageForBlockIndex(map, 1, 6)).toBe(6);
++  });
++
++  it("returns a stable block anchor for a full-book logical page", () => {
++    const map = createBookPageMap(
++      [4, 3],
++      [
++        [0, 6, 12, 18],
++        [0, 5, 10],
++      ],
++    );
++
++    expect(blockIndexForBookPage(map, 6)).toEqual({
++      chapterIndex: 1,
++      chapterPage: 2,
++      blockIndex: 5,
++    });
++  });
++
++  it("maps duplicate long-block anchors to the first logical page they occupy", () => {
++    const map = createBookPageMap([4], [[0, 5, 5, 10]]);
++
++    expect(logicalPageForBlockIndex(map, 0, 5)).toBe(2);
++    expect(logicalPageForBlockIndex(map, 0, 7)).toBe(2);
++  });
++
++});
+diff --git a/tests/BookPaginator.test.ts b/tests/BookPaginator.test.ts
+new file mode 100644
+index 0000000..d21a92d
+--- /dev/null
++++ b/tests/BookPaginator.test.ts
+@@ -0,0 +1,86 @@
++import { describe, expect, it } from "vitest";
++import {
++  buildPageAnchorsFromOffsets,
++  paginateChapterPages,
++  paginationFingerprint,
++  type PaginationLayout,
++} from "../src/utils/bookPaginator";
++
++const layout: PaginationLayout = {
++  width: 1200,
++  height: 800,
++  readerMode: "double",
++  textOrientation: "horizontal",
++  fontSize: "18px",
++  fontFamily: "system-ui",
++  lineHeight: "1.7",
++  paraSpacing: "8px",
++  letterSpacing: "0px",
++  margin: "0px",
++  bookLayout: "",
++};
++
++describe("book paginator", () => {
++  it("reuses only an identical layout fingerprint", () => {
++    const original = paginationFingerprint(layout);
++
++    expect(paginationFingerprint({ ...layout })).toBe(original);
++    expect(paginationFingerprint({ ...layout, readerMode: "single" })).toBe(
++      original,
++    );
++    expect(paginationFingerprint({ ...layout, readerMode: "double" })).toBe(
++      original,
++    );
++
++    for (const [key, value] of [
++      ["width", 1000],
++      ["height", 700],
++      ["fontSize", "20px"],
++      ["fontFamily", "serif"],
++      ["lineHeight", "2"],
++      ["paraSpacing", "12px"],
++      ["letterSpacing", "1px"],
++      ["margin", "20px"],
++      ["bookLayout", "fixed"],
++    ] as const) {
++      expect(paginationFingerprint({ ...layout, [key]: value })).not.toBe(
++        original,
++      );
++    }
++  });
++
++  it("measures chapters sequentially and normalizes their counts", async () => {
++    const active: number[] = [];
++    let maximumConcurrent = 0;
++    const result = await paginateChapterPages(3, async (index) => {
++      active.push(index);
++      maximumConcurrent = Math.max(maximumConcurrent, active.length);
++      await Promise.resolve();
++      active.pop();
++      return [2.9, -1, 4][index];
++    });
++
++    expect(result).toEqual([2, 0, 4]);
++    expect(maximumConcurrent).toBe(1);
++  });
++
++  it("stops before measuring another chapter after cancellation", async () => {
++    const controller = new AbortController();
++    const measured: number[] = [];
++
++    await expect(
++      paginateChapterPages(3, async (index) => {
++        measured.push(index);
++        controller.abort();
++        return 2;
++      }, controller.signal),
++    ).rejects.toMatchObject({ name: "AbortError" });
++    expect(measured).toEqual([0]);
++  });
++  it("creates the first content-block anchor for each logical page", () => {
++    expect(
++      buildPageAnchorsFromOffsets([0, 20, 410, 430, 820], 400, 3),
++    ).toEqual([0, 2, 4]);
++  });
++
++});
+diff --git a/tests/BookPaginatorDom.test.ts b/tests/BookPaginatorDom.test.ts
+new file mode 100644
+index 0000000..ce5c740
+--- /dev/null
++++ b/tests/BookPaginatorDom.test.ts
+@@ -0,0 +1,22 @@
++// @vitest-environment jsdom
++
++import { describe, expect, it } from "vitest";
++import { createPaginationMeasurementHost } from "../src/utils/bookPaginator";
++
++describe("pagination measurement host", () => {
++  it("uses and cleans up the reader container's owner document", () => {
++    const ownerDocument = document.implementation.createHTMLDocument("outer");
++    const measurement = createPaginationMeasurementHost(
++      ownerDocument,
++      1200,
++      800,
++    );
++
++    expect(ownerDocument.body.contains(measurement.host)).toBe(true);
++    expect(measurement.host.style.width).toBe("1200px");
++    expect(measurement.host.style.height).toBe("800px");
++
++    measurement.dispose();
++    expect(ownerDocument.body.contains(measurement.host)).toBe(false);
++  });
++});
+diff --git a/tests/FontFaceRealm.test.ts b/tests/FontFaceRealm.test.ts
+new file mode 100644
+index 0000000..85adcfb
+--- /dev/null
++++ b/tests/FontFaceRealm.test.ts
+@@ -0,0 +1,55 @@
++// @vitest-environment jsdom
++
++import { describe, expect, it } from "vitest";
++
++import GeneralRender from "../src/renders/GeneralRender";
++
++class HostFontFace {
++  constructor(
++    readonly family: string,
++    readonly source: string
++  ) {}
++
++  async load() {
++    return this;
++  }
++}
++
++class BookFontFace extends HostFontFace {}
++
++describe("Kookit reader font installation", () => {
++  it("creates an imported font in the EPUB document realm", async () => {
++    const previousFontFace = globalThis.FontFace;
++    Object.defineProperty(globalThis, "FontFace", {
++      configurable: true,
++      value: HostFontFace,
++    });
++
++    const registeredFonts: unknown[] = [];
++    const bookDocument = document.implementation.createHTMLDocument("book");
++    Object.defineProperty(bookDocument, "defaultView", {
++      configurable: true,
++      value: { FontFace: BookFontFace },
++    });
++    Object.defineProperty(bookDocument, "fonts", {
++      configurable: true,
++      value: { add: (font: unknown) => registeredFonts.push(font) },
++    });
++
++    try {
++      await GeneralRender.prototype.displayFontUrl.call(
++        { getDocument: () => bookDocument },
++        "Reader_Test_Font",
++        "blob:reader-test-font"
++      );
++    } finally {
++      Object.defineProperty(globalThis, "FontFace", {
++        configurable: true,
++        value: previousFontFace,
++      });
++    }
++
++    expect(registeredFonts).toHaveLength(1);
++    expect(registeredFonts[0]).toBeInstanceOf(BookFontFace);
++  });
++});
+diff --git a/tests/GeneralRenderBookPagination.test.ts b/tests/GeneralRenderBookPagination.test.ts
+new file mode 100644
+index 0000000..d051904
+--- /dev/null
++++ b/tests/GeneralRenderBookPagination.test.ts
+@@ -0,0 +1,62 @@
++// @vitest-environment jsdom
++
++import { describe, expect, it, vi } from "vitest";
++import GeneralRender from "../src/renders/GeneralRender";
++import { createBookPageMap } from "../src/utils/bookPageMap";
++
++function rendition(): any {
++  const value = Object.create(GeneralRender.prototype);
++  value.readerMode = "double";
++  value.format = "EPUB";
++  value.chapterDocList = [{}, {}, {}];
++  value.tempLocation = { chapterDocIndex: "1", count: "6", percentage: "0.6" };
++  value.getProgress = () => ({ currentPage: 2, totalPage: 3, percentage: "0.6" });
++  value.ensureBookPagination = vi.fn(async () => undefined);
++  return value;
++}
++
++describe("GeneralRender book-wide pagination", () => {
++  it("reports no chapter-local page total while the full map is pending", async () => {
++    const render = rendition();
++    render.bookPageMap = null;
++
++    await expect(render.getBookProgress()).resolves.toEqual({
++      currentPage: 0,
++      totalPage: 0,
++      percentage: "0.6",
++      isReady: false,
++    });
++  });
++
++  it("uses the recorded content block instead of the live spread index", async () => {
++    const render = rendition();
++    render.bookPageMap = createBookPageMap(
++      [4, 3, 7],
++      [[0, 4, 8, 12], [0, 5, 10], [0, 5, 10, 15, 20, 25, 30]],
++    );
++
++    await expect(render.getBookProgress()).resolves.toEqual({
++      currentPage: 6,
++      totalPage: 14,
++      percentage: "0.6",
++      isReady: true,
++    });
++  });
++
++  it("jumps to the canonical page-start block in the live chapter", async () => {
++    const render = rendition();
++    render.bookPageMap = createBookPageMap([2, 2], [[0, 4], [0, 5]]);
++    const nodes = Array.from({ length: 8 }, (_, index) => ({ id: `b${index}` }));
++    render.goToChapterDocIndex = vi.fn(async () => undefined);
++    render.getDocument = () => ({ body: {} });
++    render.getLiveBookBlocks = () => nodes;
++    render.goToNode = vi.fn(async () => undefined);
++    render.goToPage = vi.fn(async () => undefined);
++
++    await render.goToBookPage(4);
++
++    expect(render.goToChapterDocIndex).toHaveBeenCalledWith(1);
++    expect(render.goToNode).toHaveBeenCalledWith(nodes[5]);
++    expect(render.goToPage).not.toHaveBeenCalled();
++  });
++});
+diff --git a/tests/PrintedPage.test.ts b/tests/PrintedPage.test.ts
+new file mode 100644
+index 0000000..d22330c
+--- /dev/null
++++ b/tests/PrintedPage.test.ts
+@@ -0,0 +1,36 @@
++// @vitest-environment jsdom
++
++import { describe, expect, it } from "vitest";
++
++import { handleIframeHeight } from "../src/utils/layoutUtil";
++
++describe("Kookit EPUB printed page handling", () => {
++  it("removes a terminal Calibre page number from reflow and exposes its label", async () => {
++    const bookDocument = document.implementation.createHTMLDocument("book");
++    bookDocument.body.innerHTML = `
++      <p>本页最后一段正文。</p>
++      <p class="print-page">385</p>
++      <div id="calibre_pb_436"></div>
++    `;
++    const pageNumber = bookDocument.querySelector(".print-page") as HTMLElement;
++
++    const pageArea = document.createElement("div");
++    Object.defineProperties(pageArea, {
++      clientWidth: { configurable: true, value: 1200 },
++      clientHeight: { configurable: true, value: 800 },
++    });
++    const iframe = { height: "" };
++
++    await handleIframeHeight(
++      pageArea,
++      "scroll",
++      "EPUB",
++      iframe,
++      bookDocument
++    );
++
++    expect(bookDocument.body.dataset.kookitPrintPage).toBe("385");
++    expect(pageNumber.dataset.kookitPrintPageMarker).toBe("true");
++    expect(pageNumber.style.getPropertyValue("display")).toBe("none");
++  });
++});
+diff --git a/vitest.config.mjs b/vitest.config.mjs
+new file mode 100644
+index 0000000..f723965
+--- /dev/null
++++ b/vitest.config.mjs
+@@ -0,0 +1,10 @@
++import { fileURLToPath } from "node:url";
++
++import { defineConfig } from "vitest/config";
++
++export default defineConfig({
++  root: fileURLToPath(new URL(".", import.meta.url)),
++  test: {
++    include: ["tests/**/*.test.ts"],
++  },
++});
+-- 
+2.47.3
+

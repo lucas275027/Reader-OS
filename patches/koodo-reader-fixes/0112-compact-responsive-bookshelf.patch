@@ -1,0 +1,25 @@
+From 1afb03c8f8b4633a26800a6e7a558e684a7a4474 Mon Sep 17 00:00:00 2001
+From: lucas275027 <lucas.yelei@icloud.com>
+Date: Thu, 29 Oct 2026 00:33:47 +0800
+Subject: [PATCH] Pack bookshelf columns by available width with consistent
+ gaps
+
+---
+ src/reader-ui/library/LibraryWorkspace.module.css | 4 ++++
+ 1 file changed, 4 insertions(+)
+
+diff --git a/src/reader-ui/library/LibraryWorkspace.module.css b/src/reader-ui/library/LibraryWorkspace.module.css
+index e2ad8c5..a3bf0b2 100644
+--- a/src/reader-ui/library/LibraryWorkspace.module.css
++++ b/src/reader-ui/library/LibraryWorkspace.module.css
+@@ -95,3 +95,7 @@
+ .brandRow{gap:4px}.brandRow .wordmark{flex:1;min-width:0;padding:0 6px;font-size:18px}.brandActions{display:flex;align-items:center;gap:2px;flex-shrink:0}.collapseButton{min-inline-size:32px;min-block-size:32px;padding:4px;flex-shrink:0}.sidebarContent{padding:0;min-block-size:0;flex:1}.sidebarScroll,.sidebarViewport{min-block-size:0;block-size:100%}.navigation{overflow:visible;flex:none}.sidebarBottom{flex-shrink:0}.sidebar[data-collapsed="true"]{padding:12px 6px}.sidebar[data-collapsed="true"] .brandRow,.sidebar[data-collapsed="true"] .brandActions{flex-direction:column}.sidebar[data-collapsed="true"] .wordmark,.sidebar[data-collapsed="true"] .navLabel,.sidebar[data-collapsed="true"] .navSectionLabel{display:none}.sidebar[data-collapsed="true"] .footerActions{justify-content:center}.sidebar[data-collapsed="true"] .navigation{--brick-nav-list-item-padding-inline:8px}
+ @media(max-width:650px){.app{--brick-sidebar-expanded-width-md:240px;--brick-sidebar-rail-width-md:60px;padding:8px;gap:8px}.sidebar{padding:12px 6px;border-radius:16px}.collapseButton{min-inline-size:44px;min-block-size:44px}.sidebar[data-collapsed="false"]{position:absolute;inset-block:8px;inset-inline-start:8px;inline-size:240px;z-index:30;padding:16px 10px}.app[data-state="expanded"]{grid-template-columns:60px minmax(0,1fr)}.sidebar[data-collapsed="false"] .brandRow,.sidebar[data-collapsed="false"] .brandActions{flex-direction:row}.sidebar[data-collapsed="false"] .wordmark{display:block;inline-size:auto}.sidebar[data-collapsed="false"] .wordmarkFull{display:inline}.sidebar[data-collapsed="false"] .wordmarkCompact{display:none}.sidebar[data-collapsed="false"] .navLabel,.sidebar[data-collapsed="false"] .navSectionLabel{display:block}.sidebar[data-collapsed="false"] .footerActions{align-items:flex-start}.sidebar[data-collapsed="true"] .brandRow{gap:0}}
+ .app>.sidebar{grid-area:1/1}.app>.mainContent{grid-area:1/2}
++/* Pack covers by available content width, including when the sidebar is a rail. */
++.books{grid-template-columns:repeat(auto-fill,minmax(min(100%,160px),1fr));gap:32px 24px}
++.library .books .bookSelect.bookSelect{max-inline-size:none;max-width:none;margin-inline:0}
++@media(max-width:650px){.books{grid-template-columns:repeat(2,minmax(0,1fr));gap:28px 18px}}
+-- 
+2.50.1 (Apple Git-155)
+

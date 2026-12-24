@@ -1,0 +1,294 @@
+From 5975b71cffa9ab2cdb92fa291768166b66be9956 Mon Sep 17 00:00:00 2001
+From: lucas275027 <lucas.yelei@icloud.com>
+Date: Wed, 28 Oct 2026 23:41:44 +0800
+Subject: [PATCH] Simplify appearance settings and remove inactive legacy
+ controls
+
+---
+ .../dialogs/settingDialog/component.tsx       |  3 +-
+ .../appearanceSetting/component.test.tsx      | 87 +++++--------------
+ .../settings/appearanceSetting/component.tsx  | 82 +----------------
+ .../settings/appearanceSetting/interface.tsx  |  9 --
+ .../settings/SettingsWorkspace.module.css     |  2 +
+ 5 files changed, 31 insertions(+), 152 deletions(-)
+
+diff --git a/src/components/dialogs/settingDialog/component.tsx b/src/components/dialogs/settingDialog/component.tsx
+index 842e6a4..c50e26f 100644
+--- a/src/components/dialogs/settingDialog/component.tsx
++++ b/src/components/dialogs/settingDialog/component.tsx
+@@ -7,6 +7,7 @@ import BackgroundSetting from '../../../containers/settings/backgroundSetting';
+ import FontSetting from '../../../containers/settings/fontSetting';
+ import ShortcutSetting from '../../../containers/settings/shortcutSetting';
+ import { ReaderOsAdvancedSetting, ReaderOsLanguageControl, ReaderOsLibraryDataSetting } from '../../../containers/settings/readerOsCoreSetting/component';
++import css from '../../../reader-ui/settings/SettingsWorkspace.module.css';
+ import { SettingsWorkspace } from '../../../reader-ui/settings/SettingsWorkspace';
+ export default function SettingDialog(p: SettingInfoProps) {
+   const sections = [{
+@@ -16,7 +17,7 @@ export default function SettingDialog(p: SettingInfoProps) {
+   }, {
+     id: 'appearance',
+     label: '外观',
+-    content: <><AppearanceSetting /><BackgroundSetting /><FontSetting /></>
++    content: <><AppearanceSetting /><details className={css.optional}><summary>字体与背景资源</summary><div><FontSetting /><BackgroundSetting /></div></details></>
+   }, {
+     id: 'library-data',
+     label: '书库与数据',
+diff --git a/src/containers/settings/appearanceSetting/component.test.tsx b/src/containers/settings/appearanceSetting/component.test.tsx
+index 4ce538b..04373ca 100644
+--- a/src/containers/settings/appearanceSetting/component.test.tsx
++++ b/src/containers/settings/appearanceSetting/component.test.tsx
+@@ -1,65 +1,24 @@
+-import AppearanceSetting from "./component";
+-import { ConfigService } from "../../../assets/lib/kookit-extra-browser.min";
+-import { reloadManager } from "../../../utils/common";
+-import { syncNativeThemeSource } from "../../../utils/reader/launchUtil";
+-
+-declare const jest: any;
+-declare const describe: any;
+-declare const it: any;
+-declare const expect: any;
+-
+-jest.mock("../../../assets/lib/kookit-extra-browser.min", () => {
+-  const { jest: jestGlobals } = require("@jest/globals");
+-  return {
+-    ConfigService: {
+-      getReaderConfig: jestGlobals.fn(() => ""),
+-      setReaderConfig: jestGlobals.fn(),
+-    },
+-    HighlightUtil: class {
+-      getTtsHighlightValue = () => ({ styleType: "background", color: "#fff" });
+-      getSearchHighlightValue = () => ({ styleType: "background", color: "#fff" });
+-    },
+-    KookitConfig: {},
+-  };
+-});
+-jest.mock("../../../utils/common", () => ({
+-  reloadManager: require("@jest/globals").jest.fn(),
+-  parseColorInput: (value: string) => value,
+-}));
+-jest.mock("../../../utils/reader/launchUtil", () => ({
+-  applyCustomSystemCSS: require("@jest/globals").jest.fn(),
+-  applyCustomSystemFont: require("@jest/globals").jest.fn(),
+-  syncNativeThemeSource: require("@jest/globals").jest.fn(),
+-}));
+-jest.mock("../../../utils/file/fontUtil", () => ({
+-  __esModule: true,
+-  default: {
+-    getMergedFontOptions: require("@jest/globals").jest.fn(() => Promise.resolve([])),
+-  },
+-}));
+-jest.mock("react-hot-toast", () => ({
+-  __esModule: true,
+-  default: { success: require("@jest/globals").jest.fn() },
+-}));
+-
+-describe("application appearance and reading theme", () => {
+-  it("changes the application skin without rewriting the reader palette", () => {
+-    const appearance = new (AppearanceSetting as any)({
+-      t: (value: string) => value,
+-    });
+-
+-    appearance.changeSkin("night");
+-
+-    expect(ConfigService.setReaderConfig).toHaveBeenCalledWith("appSkin", "night");
+-    expect(syncNativeThemeSource).toHaveBeenCalledWith("night");
+-    expect(ConfigService.setReaderConfig).not.toHaveBeenCalledWith(
+-      "backgroundColor",
+-      expect.anything()
+-    );
+-    expect(ConfigService.setReaderConfig).not.toHaveBeenCalledWith(
+-      "textColor",
+-      expect.anything()
+-    );
+-    expect(reloadManager).toHaveBeenCalled();
+-  });
++import React,{act} from 'react';
++import {createRoot} from 'react-dom/client';
++import AppearanceSetting from './component';
++declare const jest:any,it:any,expect:any;
++jest.mock('../../../assets/lib/kookit-extra-browser.min',()=>({ConfigService:{getReaderConfig:()=>'',setReaderConfig:require('@jest/globals').jest.fn()},HighlightUtil:class{getTtsHighlightValue=()=>({styleType:'background',color:'#fff'});getSearchHighlightValue=()=>({styleType:'background',color:'#fff'});buildTtsHighlightPreviewStyle=()=>({});buildSearchHighlightPreviewStyle=()=>({});},KookitConfig:{HighlightPresetColors:{background:['#fff']},HighlightStyleTypes:[{value:'background',label:'背景'}]}}));
++jest.mock('../../../reader-ui/settings/AppAppearanceControl',()=>({AppAppearanceControl:()=> <div>明暗主题</div>}));
++jest.mock('../../../reader-ui/settings/HighlightPreference',()=>({HighlightPreference:({title}:any)=><div>{title}</div>}));
++jest.mock('../../../reader-ui/settings/SettingsFields',()=>({SettingsSection:({title,children}:any)=><section><h3>{title}</h3>{children}</section>,SettingsToggle:({label}:any)=><button>{label}</button>}));
++jest.mock('../../../reader-ui/primitives/Controls',()=>({Select:({label}:any)=><select aria-label={label}/>,Button:({children,...p}:any)=><button {...p}>{children}</button>,Field:({children}:any)=><div>{children}</div>,Input:()=>null,Textarea:()=>null}));
++jest.mock('../../../utils/common',()=>({reloadManager:require('@jest/globals').jest.fn(),parseColorInput:(v:string)=>v}));
++jest.mock('../../../utils/reader/launchUtil',()=>({applyCustomSystemCSS:require('@jest/globals').jest.fn(),applyCustomSystemFont:require('@jest/globals').jest.fn()}));
++jest.mock('../../../utils/file/fontUtil',()=>({__esModule:true,default:{getMergedFontOptions:async()=>[]}}));
++jest.mock('react-hot-toast',()=>({__esModule:true,default:{success:require('@jest/globals').jest.fn(),error:require('@jest/globals').jest.fn()}}));
++it('shows essential appearance controls without inactive legacy shelf and color settings',async()=>{
++ (globalThis as any).IS_REACT_ACT_ENVIRONMENT=true;
++ const host=document.createElement('div'),root=createRoot(host);
++ await act(async()=>root.render(<AppearanceSetting {...({t:(s:string)=>s} as any)}/>));
++ expect(host.textContent).toContain('明暗主题');
++ expect(host.querySelector('select[aria-label="System font"]')).not.toBeNull();
++ for(const label of ['Theme color','自定义颜色','Custom app style',"Don't crop book cover","Don't use first page as PDF cover",'Show number of books in each shelf'])expect(host.textContent).not.toContain(label);
++ const details=host.querySelector('details');expect(details).not.toBeNull();expect(details!.open).toBe(false);
++ expect(details!.textContent).toContain('TTS highlight style');expect(details!.textContent).toContain('Search highlight style');
++ act(()=>root.unmount());
+ });
+diff --git a/src/containers/settings/appearanceSetting/component.tsx b/src/containers/settings/appearanceSetting/component.tsx
+index 073459a..c36d4fb 100644
+--- a/src/containers/settings/appearanceSetting/component.tsx
++++ b/src/containers/settings/appearanceSetting/component.tsx
+@@ -1,19 +1,13 @@
+-import { SettingsSection, SettingsToggle } from "../../../reader-ui/settings/SettingsFields";
++import { SettingsSection } from "../../../reader-ui/settings/SettingsFields";
+ import { AppAppearanceControl } from "../../../reader-ui/settings/AppAppearanceControl";
+ import { HighlightPreference } from "../../../reader-ui/settings/HighlightPreference";
+-import { Button, Input, Textarea, Select, Field } from "../../../reader-ui/primitives/Controls";
++import { Select } from "../../../reader-ui/primitives/Controls";
+ import css from "../../../reader-ui/settings/SettingsWorkspace.module.css";
+ import React from "react";
+ import { SettingInfoProps, SettingInfoState } from "./interface";
+-import { Trans } from "react-i18next";
+-import { isElectron } from "react-device-detect";
+-import toast from "react-hot-toast";
+ import { ConfigService, HighlightUtil, KookitConfig } from "../../../assets/lib/kookit-extra-browser.min";
+-import { appearanceSettingList } from "../../../constants/settingList";
+-import { themeList } from "../../../constants/themeList";
+-import { reloadManager, parseColorInput } from "../../../utils/common";
+ import FontUtil from "../../../utils/file/fontUtil";
+-import { applyCustomSystemCSS, applyCustomSystemFont } from "../../../utils/reader/launchUtil";
++import { applyCustomSystemFont } from "../../../utils/reader/launchUtil";
+ class AppearanceSetting extends React.Component<SettingInfoProps, SettingInfoState> {
+   highlightUtil: any;
+   constructor(props: SettingInfoProps) {
+@@ -22,20 +16,11 @@ class AppearanceSetting extends React.Component<SettingInfoProps, SettingInfoSta
+     const ttsHighlight = this.highlightUtil.getTtsHighlightValue();
+     const searchHighlight = this.highlightUtil.getSearchHighlightValue();
+     this.state = {
+-      currentThemeIndex: themeList.findIndex(item => item.color === (ConfigService.getReaderConfig("themeColor") || "default")),
+-      isShowCustomColorPicker: false,
+-      customColor: ConfigService.getReaderConfig("themeColor") || "#0179CA",
+-      pendingCustomColor: ConfigService.getReaderConfig("themeColor") || "#0179CA",
+       fontListVersion: 0,
+       fontOptions: ([] as {
+         label: string;
+         value: string;
+       }[]),
+-      isDisablePDFCover: ConfigService.getReaderConfig("isDisablePDFCover") === "yes",
+-      isDisableCrop: ConfigService.getReaderConfig("isDisableCrop") === "yes",
+-      isShowShelfBookCount: ConfigService.getReaderConfig("isShowShelfBookCount") === "yes",
+-      isCustomSystemCSS: ConfigService.getReaderConfig("isCustomSystemCSS") === "yes",
+-      customSystemCSS: ConfigService.getReaderConfig("customSystemCSS") || "",
+       ttsHighlightStyleType: ttsHighlight.styleType,
+       ttsHighlightColor: ttsHighlight.color,
+       searchHighlightStyleType: searchHighlight.styleType,
+@@ -56,45 +41,11 @@ class AppearanceSetting extends React.Component<SettingInfoProps, SettingInfoSta
+       fontListVersion: prevState.fontListVersion + 1
+     }));
+   };
+-  handleRest = (_bool: boolean) => {
+-    toast.success(this.props.t("Change successful"));
+-  };
+-  handleSetting = (stateName: string) => {
+-    const nextValue = !this.state[stateName];
+-    ConfigService.setReaderConfig(stateName, nextValue ? "yes" : "no");
+-    this.setState(({
+-      [stateName]: nextValue
+-    } as any));
+-    this.handleRest(nextValue);
+-  };
+   changeFont = async (font: string) => {
+     ConfigService.setReaderConfig("systemFont", font === "Built-in font" ? "" : font);
+     await applyCustomSystemFont();
+     this.forceUpdate();
+   };
+-  handleTheme = (color: string, index: number) => {
+-    this.setState({
+-      currentThemeIndex: index,
+-      isShowCustomColorPicker: false
+-    });
+-    ConfigService.setReaderConfig("themeColor", color);
+-    reloadManager();
+-  };
+-  handleCustomColor = (color: string) => {
+-    this.setState({
+-      pendingCustomColor: color
+-    });
+-  };
+-  handleConfirmCustomColor = () => {
+-    const color = this.state.pendingCustomColor;
+-    this.setState({
+-      customColor: color,
+-      currentThemeIndex: -1,
+-      isShowCustomColorPicker: false
+-    });
+-    ConfigService.setReaderConfig("themeColor", color);
+-    reloadManager();
+-  };
+   handleTtsStyleType = (styleType: string) => {
+     const color = KookitConfig.HighlightPresetColors[styleType][0];
+     this.setState({
+@@ -149,32 +100,7 @@ class AppearanceSetting extends React.Component<SettingInfoProps, SettingInfoSta
+         label: this.props.t(item.label)
+       }))} onStyle={tts ? this.handleTtsStyleType : this.handleSearchStyleType} onColor={tts ? this.handleTtsPresetColor : this.handleSearchPresetColor} preview={tts ? this.highlightUtil.buildTtsHighlightPreviewStyle(style, color) : this.highlightUtil.buildSearchHighlightPreviewStyle(style, color)} />;
+     };
+-    return <><SettingsSection title="应用主题"><AppAppearanceControl /><p>Light / Dark 仅控制 Reader OS；阅读纸张配色单独设置。</p></SettingsSection><SettingsSection title="显示选项">{appearanceSettingList.filter(item => !item.isElectron || isElectron).map(item => <SettingsToggle key={item.propName} label={this.props.t(item.title)} checked={!!this.state[item.propName]} onChange={() => this.handleSetting(item.propName)} />)}</SettingsSection><SettingsSection title={this.props.t("System font")}><Select hideLabel label={this.props.t("System font")} value={ConfigService.getReaderConfig("systemFont") || "Built-in font"} onChange={this.changeFont} options={this.state.fontOptions.map(item => ({
+-          value: item.value,
+-          label: item.value === "Built-in font" ? this.props.t(item.label) : item.label
+-        }))} /></SettingsSection><SettingsSection title={this.props.t("Theme color")}><div className={css.actions}>{themeList.map((item, index) => <Button key={item.color} aria-label={`${this.props.t(item.title)}主题色`} aria-pressed={index === this.state.currentThemeIndex} onClick={() => this.handleTheme(item.color, index)}><span className={css.swatch} style={{
+-              backgroundColor: item.color === 'default' ? '#456c59' : item.color
+-            }} />{this.props.t(item.title)}</Button>)}<Button onClick={() => this.setState({
+-            isShowCustomColorPicker: !this.state.isShowCustomColorPicker
+-          })}>自定义颜色</Button></div>{this.state.isShowCustomColorPicker && <><Field label="自定义颜色"><Input value={this.state.pendingCustomColor} onChange={e => this.setState({
+-              pendingCustomColor: e.currentTarget.value
+-            })} /></Field><Button onClick={() => {
+-            const color = parseColorInput(this.state.pendingCustomColor);
+-            if (color) this.setState({
+-              pendingCustomColor: color
+-            }, this.handleConfirmCustomColor);else toast.error('请输入有效颜色');
+-          }}>应用颜色</Button></>}</SettingsSection>{highlight("tts")}{highlight("search")}<SettingsSection title={this.props.t("Custom app style")}><SettingsToggle label={this.props.t("Custom app style")} checked={this.state.isCustomSystemCSS} onChange={next => {
+-          ConfigService.setReaderConfig("isCustomSystemCSS", next ? "yes" : "no");
+-          this.setState({
+-            isCustomSystemCSS: next
+-          }, applyCustomSystemCSS);
+-        }} />{this.state.isCustomSystemCSS && <><Field label="应用 CSS"><Textarea value={this.state.customSystemCSS} onChange={e => this.setState({
+-              customSystemCSS: e.currentTarget.value
+-            })} /></Field><Button onClick={() => {
+-            ConfigService.setReaderConfig("customSystemCSS", this.state.customSystemCSS);
+-            applyCustomSystemCSS();
+-            this.handleRest(true);
+-          }}>保存应用 CSS</Button></>}</SettingsSection></>;
++    return <><SettingsSection title="应用主题"><AppAppearanceControl /><p className={css.help}>仅控制 Reader OS；阅读纸张配色在阅读页单独设置。</p></SettingsSection><SettingsSection title="界面字体"><Select hideLabel label={this.props.t("System font")} value={ConfigService.getReaderConfig("systemFont") || "Built-in font"} onChange={this.changeFont} options={[{value:"Built-in font",label:"内置字体"},...this.state.fontOptions.filter(item=>item.value!=="Built-in font").map(item=>({value:item.value,label:item.label}))]}/></SettingsSection><details className={css.optional}><summary>阅读高亮</summary><div>{highlight("tts")}{highlight("search")}</div></details></>;
+   }
+ }
+ export default AppearanceSetting;
+diff --git a/src/containers/settings/appearanceSetting/interface.tsx b/src/containers/settings/appearanceSetting/interface.tsx
+index 270a568..e6bbb97 100644
+--- a/src/containers/settings/appearanceSetting/interface.tsx
++++ b/src/containers/settings/appearanceSetting/interface.tsx
+@@ -3,20 +3,11 @@ export interface SettingInfoProps extends RouteComponentProps<any> {
+   t: (title: string) => string;
+ }
+ export interface SettingInfoState {
+-  currentThemeIndex: number;
+-  isShowCustomColorPicker: boolean;
+-  customColor: string;
+-  pendingCustomColor: string;
+   fontListVersion: number;
+   fontOptions: {
+     label: string;
+     value: string;
+   }[];
+-  isDisablePDFCover: boolean;
+-  isDisableCrop: boolean;
+-  isShowShelfBookCount: boolean;
+-  isCustomSystemCSS: boolean;
+-  customSystemCSS: string;
+   ttsHighlightStyleType: string;
+   ttsHighlightColor: string;
+   searchHighlightStyleType: string;
+diff --git a/src/reader-ui/settings/SettingsWorkspace.module.css b/src/reader-ui/settings/SettingsWorkspace.module.css
+index f0d9e2a..e692303 100644
+--- a/src/reader-ui/settings/SettingsWorkspace.module.css
++++ b/src/reader-ui/settings/SettingsWorkspace.module.css
+@@ -2,3 +2,5 @@
+ .swatch{display:inline-block;inline-size:16px;block-size:16px;border:1px solid var(--ui-border);border-radius:50%;margin-inline-end:6px;flex-shrink:0}
+ .assetRow{display:flex;align-items:center;flex-wrap:wrap;gap:12px;border:1px solid var(--ui-border-subtle);border-radius:10px;padding:12px;min-inline-size:0}.assetCopy{flex:1;min-inline-size:100px;overflow-wrap:anywhere}.assetCopy>p{font-size:12px;color:var(--ui-secondary);margin:6px 0 0}.assetThumb{inline-size:64px;block-size:48px;object-fit:cover;border-radius:4px}.assetPreview{display:block;max-inline-size:100%;max-block-size:45vh;object-fit:contain;margin-inline:auto}.fontPreview{font-size:28px;line-height:1.8;overflow-wrap:anywhere;padding:20px;border:1px solid var(--ui-border-subtle);border-radius:10px}
+ .pinGrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;max-inline-size:300px;margin:20px auto}
++
++.help{margin:12px 0 0;font-size:12px;line-height:1.7;color:var(--ui-secondary)}.optional{border-block-start:1px solid var(--ui-border-subtle);padding-block:16px;min-inline-size:0}.optional>summary{cursor:pointer;font-size:14px;font-weight:600;line-height:1.6;color:var(--ui-text);padding-block:4px}.optional>summary:focus-visible{outline:2px solid var(--ui-accent);outline-offset:4px;border-radius:4px}.optional>div{padding-block-start:20px}
+-- 
+2.50.1 (Apple Git-155)
+

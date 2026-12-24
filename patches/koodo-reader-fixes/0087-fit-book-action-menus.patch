@@ -1,0 +1,75 @@
+From 69ce29400d8ddb74a64462fc34acac1468977dd2 Mon Sep 17 00:00:00 2001
+From: lucas275027 <lucas.yelei@icloud.com>
+Date: Thu, 22 Oct 2026 21:27:22 +0800
+Subject: [PATCH] fix: open action menus toward available viewport space
+
+---
+ src/reader-ui/overlays/Menu.test.tsx | 32 ++++++++++++++++++++++++++--
+ src/reader-ui/overlays/Menu.tsx      | 11 +++++++++-
+ 2 files changed, 40 insertions(+), 3 deletions(-)
+
+diff --git a/src/reader-ui/overlays/Menu.test.tsx b/src/reader-ui/overlays/Menu.test.tsx
+index 1b9867e..09c8bda 100644
+--- a/src/reader-ui/overlays/Menu.test.tsx
++++ b/src/reader-ui/overlays/Menu.test.tsx
+@@ -3,5 +3,33 @@ import {createRoot} from 'react-dom/client';
+ import {ReaderUiRoot} from '../ReaderUiRoot';
+ import {Menu} from './Menu';
+ declare const jest:any,it:any,expect:any;
+-jest.mock('@flowstack-ui/brick',()=>{const React=require('react');const Pass=({children}:any)=><>{children}</>;return {DropdownMenu:{Root:Pass,Trigger:React.forwardRef(({children}:any,ref:any)=>React.cloneElement(children,{ref})),Portal:Pass,Content:Pass,Item:Pass,ItemLabel:Pass,Separator:()=>null}}});
+-it('passes the return-focus ref to the public menu Trigger, independent of React 18 child-ref composition',()=>{(globalThis as any).IS_REACT_ACT_ENVIRONMENT=true;const host=document.createElement('div');document.body.append(host);const root=createRoot(host),ref=React.createRef<HTMLElement>();const props:any={trigger:<button>操作</button>,triggerRef:ref,actions:[]};try{act(()=>root.render(<ReaderUiRoot><Menu {...props}/></ReaderUiRoot>));expect(ref.current).toBe(host.querySelector('button'))}finally{act(()=>root.unmount());host.remove()}});
++jest.mock('@flowstack-ui/brick',()=>{
++  const React=require('react');
++  const Open=React.createContext(()=>{});
++  const Pass=({children}:any)=><>{children}</>;
++  return {DropdownMenu:{
++    Root:({children,onOpenChange}:any)=><Open.Provider value={onOpenChange || (()=>{})}>{children}</Open.Provider>,
++    Trigger:React.forwardRef(({children}:any,ref:any)=>{
++      const open=React.useContext(Open);
++      return React.cloneElement(children,{ref,onClick:()=>open(true)});
++    }),
++    Portal:Pass,Content:({children,side='bottom'}:any)=><div data-testid="menu" data-side={side}>{children}</div>,
++    Item:Pass,ItemLabel:Pass,Separator:()=>null
++  }};
++});
++it('passes the return-focus ref and selects the roomier side again on each opening',()=>{
++  (globalThis as any).IS_REACT_ACT_ENVIRONMENT=true;
++  const host=document.createElement('div');document.body.append(host);
++  const root=createRoot(host),ref=React.createRef<HTMLElement>();
++  try {
++    act(()=>root.render(<ReaderUiRoot><Menu trigger={<button>操作</button>} triggerRef={ref} actions={[]}/></ReaderUiRoot>));
++    const button=host.querySelector('button')!;
++    expect(ref.current).toBe(button);
++    button.getBoundingClientRect=()=>({top:window.innerHeight-50,bottom:window.innerHeight-20} as DOMRect);
++    act(()=>button.click());
++    expect(host.querySelector('[data-testid="menu"]')?.getAttribute('data-side')).toBe('top');
++    button.getBoundingClientRect=()=>({top:20,bottom:50} as DOMRect);
++    act(()=>button.click());
++    expect(host.querySelector('[data-testid="menu"]')?.getAttribute('data-side')).toBe('bottom');
++  } finally {act(()=>root.unmount());host.remove()}
++});
+diff --git a/src/reader-ui/overlays/Menu.tsx b/src/reader-ui/overlays/Menu.tsx
+index e54e8d2..db8ffc8 100644
+--- a/src/reader-ui/overlays/Menu.tsx
++++ b/src/reader-ui/overlays/Menu.tsx
+@@ -27,7 +27,16 @@ export function Menu({
+   const origin = useTaskOrigin(),
+     ownTrigger = React.useRef<HTMLElement>(null);
+   const returnTrigger = triggerRef || ownTrigger;
+-  return <DropdownMenu.Root><DropdownMenu.Trigger ref={returnTrigger} asChild>{trigger}</DropdownMenu.Trigger><DropdownMenu.Portal container={container}><DropdownMenu.Content className={tokens.scope} data-ui-mode={mode} align="end" sideOffset={8}>{actions.map((action, index) => <React.Fragment key={action.id}>{index > 0 && action.group !== actions[index - 1].group && <DropdownMenu.Separator />}<DropdownMenu.Item value={action.id} textValue={action.label} disabled={action.disabled} tone={action.danger ? 'danger' : undefined} onSelect={() => {
++  const [side, setSide] = React.useState<"top" | "bottom">("bottom");
++  const chooseSide = (open: boolean) => {
++    const button = returnTrigger.current;
++    if (!open || !button) return;
++    const rect = button.getBoundingClientRect();
++    const height = button.ownerDocument.defaultView?.innerHeight || 0;
++    // Start on the roomier side before the menu's available-height constraint is measured.
++    setSide(rect.top > height - rect.bottom ? "top" : "bottom");
++  };
++  return <DropdownMenu.Root onOpenChange={chooseSide}><DropdownMenu.Trigger ref={returnTrigger} asChild>{trigger}</DropdownMenu.Trigger><DropdownMenu.Portal container={container}><DropdownMenu.Content className={tokens.scope} data-ui-mode={mode} align="end" side={side} sideOffset={8}>{actions.map((action, index) => <React.Fragment key={action.id}>{index > 0 && action.group !== actions[index - 1].group && <DropdownMenu.Separator />}<DropdownMenu.Item value={action.id} textValue={action.label} disabled={action.disabled} tone={action.danger ? 'danger' : undefined} onSelect={() => {
+             if (origin) origin.current = returnTrigger.current;
+             action.onSelect();
+           }}><DropdownMenu.ItemLabel>{action.label}</DropdownMenu.ItemLabel></DropdownMenu.Item></React.Fragment>)}</DropdownMenu.Content></DropdownMenu.Portal></DropdownMenu.Root>;
+-- 
+2.50.1 (Apple Git-155)
+

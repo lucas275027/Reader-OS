@@ -1,0 +1,291 @@
+diff --git a/src/reader-ui/knowledge/AnnotationStream.tsx b/src/reader-ui/knowledge/AnnotationStream.tsx
+--- a/src/reader-ui/knowledge/AnnotationStream.tsx
++++ b/src/reader-ui/knowledge/AnnotationStream.tsx
+@@ -24,11 +24,15 @@
+ }
+ export function AnnotationStream(p: AnnotationStreamProps) {
+   const [knowledgeCards, setKnowledgeCards] = React.useState<KnowledgeCardSummary[]>([]),
+-    [selected, setSelected] = React.useState<Note | null>(null),
++    [cardSource, setCardSource] = React.useState<Note | null>(null),
++    [openKey, setOpenKey] = React.useState<string | null>(null),
+     [error, setError] = React.useState(''),
+     [limit, setLimit] = React.useState(24),
+     [retry, setRetry] = React.useState(0),
+     [status, setStatus] = React.useState('');
++  const detail = React.useRef<HTMLElement>(null);
++  const back = React.useRef<HTMLDivElement>(null);
++  const lastRow = React.useRef<HTMLButtonElement | null>(null);
+   React.useEffect(() => {
+     setLimit(24);
+   }, [p.cards]);
+@@ -77,52 +81,91 @@
+       setError(reason instanceof Error ? reason.message : '复制失败');
+     }
+   };
+-  const isNote = p.mode==='note';
+-  const itemType = isNote?'笔记':'摘录';
+-  return <div className={css.annotationList}>
+-    {error&&<Message error>{error}</Message>}
+-    {status&&<Message>{status}</Message>}
+-    {!p.cards.length&&<p className={css.empty} role="status">暂无符合条件的{itemType}。</p>}
+-    {p.cards.slice(0,limit).map(item => {
+-      const bookName=p.bookNamesMap[item.bookKey]||p.books.find(book=>book.key===item.bookKey)?.name||'来源图书不可用';
+-      const canJump=!!item.cfi&&p.books.some(book=>book.key===item.bookKey);
+-      const alreadyMade=knowledgeCards.some(card=>card.sourceAnnotationIds.includes(item.key));
+-      const thought=item.notes&&item.notes!=='annotation'?item.notes:'';
+-      const context=[item.chapter,formatReadingPercentage(item.percentage),annotationDateLabel(item)].filter(Boolean).join(' · ');
+-      return <article className={css.annotationItem} key={item.key}>
++  const isNote = p.mode === 'note';
++  const itemType = isNote ? '笔记' : '摘录';
++  const visible = p.cards.slice(0, limit);
++  const openItem = visible.find(item => item.key === openKey);
++  const active = openItem || visible[0];
++  const bookName = (item: Note) => p.bookNamesMap[item.bookKey] ||
++    p.books.find(book => book.key === item.bookKey)?.name || '来源图书不可用';
++  const thought = (item: Note) => item.notes && item.notes !== 'annotation' ? item.notes : '';
++  const showItem = (item: Note, row: HTMLButtonElement) => {
++    lastRow.current = row;
++    setOpenKey(item.key);
++    setStatus('');
++    setError('');
++    window.requestAnimationFrame(() => {
++      if (detail.current) detail.current.scrollTop = 0;
++      if (back.current?.offsetParent) detail.current?.focus();
++    });
++  };
++  const returnToList = () => {
++    setOpenKey(null);
++    window.requestAnimationFrame(() => lastRow.current?.focus());
++  };
++  if (!active) return <p className={css.empty} role="status">暂无符合条件的{itemType}。</p>;
++  const canJump = !!active.cfi && p.books.some(book => book.key === active.bookKey);
++  const alreadyMade = knowledgeCards.some(card => card.sourceAnnotationIds.includes(active.key));
++  const activeThought = thought(active);
++  const context = [active.chapter, formatReadingPercentage(active.percentage), annotationDateLabel(active)].filter(Boolean).join(' · ');
++
++  return <div className={css.annotationList} data-detail-open={!!openItem}>
++    <div className={css.annotationIndex}>
++      <ul aria-label={`${itemType}列表`}>
++        {visible.map(item => <li key={item.key}>
++          <button type="button" className={css.annotationRow}
++            aria-current={item.key === active.key ? 'true' : undefined}
++            onClick={event => showItem(item, event.currentTarget)}>
++            <span className={css.annotationRowBook}>{bookName(item)}</span>
++            <span className={css.annotationRowPreview}>{(isNote ? thought(item) || item.text : item.text || thought(item)) || itemType}</span>
++            <span className={css.annotationRowDate}>{annotationDateLabel(item)}</span>
++            <ReaderIcon name="next"/>
++          </button>
++        </li>)}
++      </ul>
++      {limit < p.cards.length && <Button className={css.annotationMore} variant="ghost" onClick={() => setLimit(old => old + 24)}>
++        加载更多（剩余 {p.cards.length - limit}）
++      </Button>}
++    </div>
++    <article className={css.annotationItem} ref={detail} tabIndex={-1} aria-label={`${itemType}详情`}>
++      <div className={css.annotationDetail}>
++        <div className={css.annotationBack} ref={back}>
++          <Button size="sm" variant="ghost" tone="neutral" onClick={returnToList}>
++            <ReaderIcon name="previous"/>返回{itemType}列表
++          </Button>
++        </div>
+         <header className={css.annotationIdentity}>
+           <div className={css.annotationSource}>
+-            <strong title={bookName}>{bookName}</strong>
+-            {context&&<p className={css.metadata}>{context}</p>}
++            <h2>{bookName(active)}</h2>
++            {context && <p className={css.metadata}>{context}</p>}
+           </div>
+           <div className={css.annotationActions}>
++            {canJump && <Button size="sm" variant="ghost" tone="neutral" onClick={() => void jump(active)}>
++              回到原文<ReaderIcon name="next"/>
++            </Button>}
+             <Menu glass trigger={
+               <Button size="sm" variant="ghost" tone="neutral" aria-label={`${itemType}更多操作`} title="更多操作">
+                 <ReaderIcon name="more"/>
+               </Button>
+             } actions={[
+-              {id:'edit',label:`编辑${itemType}`,onSelect:()=>{p.handleNoteKey(item.key);p.handleShowPopupNote(true);}},
+-              {id:'card',label:'制成知识卡',onSelect:()=>setSelected(item)},
+-              {id:'copy',label:`复制${itemType}链接`,onSelect:()=>void copy(item)},
++              {id:'edit', label:`编辑${itemType}`, onSelect:() => {p.handleNoteKey(active.key); p.handleShowPopupNote(true);}},
++              {id:'card', label:'制成知识卡', onSelect:() => setCardSource(active)},
++              {id:'copy', label:`复制${itemType}链接`, onSelect:() => void copy(active)},
+             ]}/>
+           </div>
+         </header>
+-        {isNote&&thought&&<p className={css.annotationThought}>{thought}</p>}
+-        {item.text&&<blockquote className={isNote&&thought?css.annotationQuoteContext:css.annotationQuote}>{item.text}</blockquote>}
+-        {!isNote&&thought&&<p className={css.annotationThought}>{thought}</p>}
+-        {((item.tag||[]).length>0||alreadyMade||canJump)&&<footer className={css.annotationFoot}>
+-          <div className={css.tags}>
+-            {(item.tag||[]).map(tag=><span className={css.tag} key={tag}>#{tag}</span>)}
+-            {alreadyMade&&<span className={css.tag}>已制卡</span>}
+-          </div>
+-          {canJump&&<Button size="sm" variant="ghost" tone="neutral" onClick={()=>void jump(item)}>回到原文<ReaderIcon name="next"/></Button>}
++        {error && <Message error>{error}</Message>}
++        {status && <Message>{status}</Message>}
++        {isNote && activeThought && <p className={css.annotationThought}>{activeThought}</p>}
++        {active.text && <blockquote className={isNote && activeThought ? css.annotationQuoteContext : css.annotationQuote}>{active.text}</blockquote>}
++        {!isNote && activeThought && <p className={css.annotationThought}>{activeThought}</p>}
++        {((active.tag || []).length > 0 || alreadyMade) && <footer className={css.tags}>
++          {(active.tag || []).map(tag => <span className={css.tag} key={tag}>#{tag}</span>)}
++          {alreadyMade && <span className={css.tag}>已制卡</span>}
+         </footer>}
+-      </article>;
+-    })}
+-    {limit<p.cards.length&&<Button className={css.annotationMore} variant="ghost" onClick={()=>setLimit(old=>old+24)}>
+-      加载更多（剩余 {p.cards.length-limit}）
+-    </Button>}
+-    {selected&&<CreateCardPanel source={selected} bookName={p.bookNamesMap[selected.bookKey]||p.books.find(book=>book.key===selected.bookKey)?.name||'来源图书不可用'}
+-      relatedCards={knowledgeCards} onClose={()=>setSelected(null)} onSaved={()=>setRetry(old=>old+1)}/>}
++      </div>
++    </article>
++    {cardSource && <CreateCardPanel source={cardSource} bookName={bookName(cardSource)}
++      relatedCards={knowledgeCards} onClose={() => setCardSource(null)} onSaved={() => setRetry(old => old + 1)}/>}
+   </div>;
+ }
+diff --git a/src/reader-ui/knowledge/KnowledgeWorkspace.module.css b/src/reader-ui/knowledge/KnowledgeWorkspace.module.css
+--- a/src/reader-ui/knowledge/KnowledgeWorkspace.module.css
++++ b/src/reader-ui/knowledge/KnowledgeWorkspace.module.css
+@@ -17,7 +17,7 @@
+ .search { --brick-input-background: var(--ui-subtle); }
+ .card, .source { border-radius: var(--reader-ui-radius); }
+ 
+-/* The shell shares the bookshelf's quiet header. Annotation text keeps a readable measure. */
++/* Shared knowledge navigation and annotation browser. */
+ .tabs { gap:8px; }
+ .heading { align-items:center; gap:8px 12px; min-inline-size:0; }
+ .heading h1 { margin:0; white-space:nowrap; }
+@@ -61,7 +61,8 @@
+  background:var(--ui-accent-soft);
+  color:var(--ui-accent-text);
+ }
+-.annotationContent { inline-size:min(100%, 860px); gap:8px; }
++.scroll:has(> .annotationContent) { overflow:hidden; padding-block-end:0; }
++.annotationContent { container-type:inline-size; display:flex; flex-direction:column; height:100%; gap:8px; }
+ .annotationToolbar {
+  display:flex;
+  align-items:center;
+@@ -79,42 +80,97 @@
+ }
+ .annotationToolbar > button { font-size:.8125rem; }
+ .annotationCount { color:var(--ui-muted); margin-inline-start:auto; font-size:.75rem; white-space:nowrap; }
+-.annotationList { display:grid; min-inline-size:0; }
+-.annotationItem {
++.annotationList {
+  display:grid;
+- gap:8px;
+- padding:14px 0;
+- border-block-end:1px solid var(--ui-border-subtle);
++ grid-template-columns:minmax(230px, 29%) minmax(0, 1fr);
++ flex:1;
++ min-block-size:0;
+  min-inline-size:0;
+ }
+-.annotationIdentity { display:flex; align-items:flex-start; justify-content:space-between; gap:8px; }
+-.annotationSource { min-inline-size:0; overflow-wrap:anywhere; }
+-.annotationSource strong { font-size:.8125rem; font-weight:600; }
+-.annotationSource p { font-size:.75rem; line-height:1.45; }
+-.annotationActions { flex:none; }
+-.annotationActions svg, .annotationFoot svg { inline-size:15px; block-size:15px; }
+-.annotationItem .annotationThought,
+-.annotationItem blockquote {
++.annotationIndex,.annotationItem { min-inline-size:0; min-block-size:0; overflow:auto; overscroll-behavior:contain; }
++.annotationIndex { padding:2px 10px 8px 2px; }
++.annotationIndex ul { margin:0; padding:0; list-style:none; }
++.annotationIndex li + li { margin-block-start:3px; }
++.annotationRow {
++ display:grid;
++ grid-template-columns:minmax(0,1fr) auto;
++ align-items:center;
++ gap:3px 8px;
++ inline-size:100%;
++ min-block-size:44px;
++ padding:10px 12px;
++ border:0;
++ border-radius:8px;
++ text-align:start;
++ font:inherit;
++ color:var(--ui-text);
++ background:transparent;
++ cursor:pointer;
++}
++.annotationRow:hover { background:var(--ui-subtle); }
++.annotationRow[aria-current="true"] { background:var(--ui-accent-soft); }
++.annotationRow:focus-visible,.annotationItem:focus-visible { outline:2px solid var(--ui-accent); outline-offset:-2px; }
++.annotationRowBook,.annotationRowDate { grid-column:1; color:var(--ui-secondary); font-size:.8125rem; }
++.annotationRowBook { font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
++.annotationRowPreview {
++ grid-column:1;
++ display:-webkit-box;
++ -webkit-box-orient:vertical;
++ -webkit-line-clamp:2;
++ overflow:hidden;
++ overflow-wrap:anywhere;
++ font-size:.875rem;
++ line-height:1.45;
++}
++.annotationRow svg { grid-column:2; grid-row:1 / span 3; opacity:0; color:var(--ui-accent-text); }
++.annotationRow[aria-current="true"] svg,.annotationRow:hover svg { opacity:1; }
++.annotationItem { border-inline-start:1px solid var(--ui-border-subtle); }
++.annotationDetail {
++ box-sizing:border-box;
++ display:grid;
++ align-content:start;
++ gap:20px;
++ max-inline-size:48rem;
++ margin-inline:auto;
++ padding:clamp(16px, 3cqi, 36px);
++}
++.annotationIdentity { display:flex; align-items:flex-start; justify-content:space-between; flex-wrap:wrap; gap:8px 12px; }
++.annotationSource { flex:1 1 13rem; min-inline-size:0; overflow-wrap:anywhere; }
++.annotationSource h2 { margin:0 0 6px; font-size:1.25rem; line-height:1.4; font-weight:650; }
++.annotationSource p { font-size:.8125rem; line-height:1.55; }
++.annotationActions { display:flex; align-items:center; flex-wrap:wrap; gap:4px; }
++.annotationActions button { min-block-size:32px; }
++.annotationActions button:first-child { color:var(--ui-accent-text); }
++.annotationActions svg,.annotationBack svg,.annotationRow svg { inline-size:15px; block-size:15px; }
++.annotationItem .annotationThought,.annotationItem blockquote {
+  margin:0;
+- max-inline-size:76ch;
+  white-space:pre-wrap;
+  overflow-wrap:anywhere;
+- font-size:.9375rem;
+- line-height:1.75;
++ font-size:1rem;
++ line-height:1.85;
+ }
+-.annotationItem .annotationQuoteContext {
++.annotationItem blockquote {
+  border-inline-start:2px solid var(--ui-border-subtle);
+- padding-inline-start:10px;
+- color:var(--ui-secondary);
+- font-size:.8125rem;
++ padding-inline-start:16px;
+ }
+-.annotationItem .annotationThought { font-weight:550; }
+-.annotationFoot { display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; }
+-.annotationFoot button { color:var(--ui-accent-text); font-size:.8125rem; }
+-.annotationMore { justify-self:start; margin-block-start:10px; }
++.annotationItem .annotationQuoteContext { color:var(--ui-secondary); font-size:.9375rem; }
++.annotationBack { display:none; }
++.annotationMore { margin-block-start:8px; }
++@container (max-width: 679px) {
++ .annotationList { grid-template-columns:minmax(0,1fr); }
++ .annotationIndex { padding-inline:2px; }
++ .annotationRow[aria-current="true"] { background:transparent; }
++ .annotationRow:hover { background:var(--ui-subtle); }
++ .annotationRow svg { opacity:1; }
++ .annotationItem,.annotationList[data-detail-open="true"] .annotationIndex { display:none; }
++ .annotationList[data-detail-open="true"] .annotationItem { display:block; border:0; }
++ .annotationDetail { padding:4px 2px 20px; gap:14px; }
++ .annotationBack { display:block; }
++ .annotationBack button,.annotationActions button { min-block-size:44px; }
++}
+ .card { border-color:var(--ui-border-subtle); }
+ @media (max-width:700px) {
+  .heading .search { flex-basis:100%; min-inline-size:0; max-inline-size:none; margin-inline-start:0; }
+  .annotationToolbar .filterControl { flex:1 1 135px; min-inline-size:0; }
+- .annotationToolbar .filterControl button, .annotationActions button, .annotationFoot button { min-block-size:44px; }
++ .annotationToolbar .filterControl button { min-block-size:44px; }
+ }

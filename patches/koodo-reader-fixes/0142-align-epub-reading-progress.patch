@@ -1,0 +1,85 @@
+diff --git a/src/pages/reader/component.tsx b/src/pages/reader/component.tsx
+--- a/src/pages/reader/component.tsx
++++ b/src/pages/reader/component.tsx
+@@ -924,7 +924,7 @@
+       ),
+     };
+     return (
+-      <div className={`viewer ${readerSurface.surface}`} data-reader-ui-theme={readerChromeTheme} data-reader-split={canDock ? paneLayout || "ready" : undefined} data-reader-document-flow={this.props.currentBook.format === "EPUB" && this.props.readerMode === "scroll" ? "" : undefined} data-reader-book-page={this.props.currentBook.key} data-reader-book-ready={this.props.htmlBook?.key === this.props.currentBook.key} style={readerShellStyle}>
++      <div className={`viewer ${readerSurface.surface}`} data-reader-ui-theme={readerChromeTheme} data-reader-split={canDock ? paneLayout || "ready" : undefined} data-reader-document-flow={this.props.currentBook.format === "EPUB" && this.props.readerMode === "scroll" ? "" : undefined} data-reader-document-spread={this.props.currentBook.format === "EPUB" && this.props.readerMode === "double" ? "" : undefined} data-reader-book-page={this.props.currentBook.key} data-reader-book-ready={this.props.htmlBook?.key === this.props.currentBook.key} style={readerShellStyle}>
+         <Tooltip id="my-tooltip" style={{ zIndex: 25 }} />
+ 
+         <ReaderPaperThemeSync bookKey={this.props.currentBook.key} onBackground={this.props.handleBackgroundColor} onRender={this.props.renderBookFunc}/>
+diff --git a/src/reader-ui/reader/ReaderChrome.module.css b/src/reader-ui/reader/ReaderChrome.module.css
+--- a/src/reader-ui/reader/ReaderChrome.module.css
++++ b/src/reader-ui/reader/ReaderChrome.module.css
+@@ -166,3 +166,34 @@
+ :global([data-reader-document-flow][data-reader-split]) .edgeNavigation .previousPage:hover,
+ :global([data-reader-document-flow][data-reader-split]) .edgeNavigation .nextPage:hover,
+ :global([data-reader-document-flow][data-reader-split]) .edgeNavigation button:focus-visible { opacity:1; }
++
++:global(:is([data-reader-document-flow], [data-reader-document-spread])) .readingFooter {
++ left:var(--reader-book-left);
++ right:var(--reader-book-right);
++ width:var(--reader-book-width);
++ bottom:4px;
++ box-sizing:border-box;
++ margin-inline:auto;
++ display:grid;
++ grid-template-columns:auto minmax(0, 1fr) auto;
++ align-items:center;
++ gap:clamp(4px, 1.5vw, 16px);
++}
++:global(:is([data-reader-document-flow], [data-reader-document-spread])) .readingFooter[hidden] { display:none; }
++:global(:is([data-reader-document-flow], [data-reader-document-spread])) .footerMeta { display:contents; }
++:global(:is([data-reader-document-flow], [data-reader-document-spread])) .footerMeta > button {
++ grid-area:1 / 1;
++ white-space:nowrap;
++}
++:global(:is([data-reader-document-flow], [data-reader-document-spread])) .chapterRemaining {
++ position:static;
++ grid-area:1 / 3;
++ max-width:none;
++ padding-inline-end:8px;
++}
++:global(:is([data-reader-document-flow], [data-reader-document-spread])) .footerScrubber {
++ grid-area:1 / 2;
++ width:100%;
++ max-width:none;
++ margin:0;
++}
+diff --git a/src/reader-ui/reader/ReaderSurface.module.css b/src/reader-ui/reader/ReaderSurface.module.css
+--- a/src/reader-ui/reader/ReaderSurface.module.css
++++ b/src/reader-ui/reader/ReaderSurface.module.css
+@@ -112,9 +112,29 @@
+  width:auto !important;
+  border-radius:0 !important;
+ }
+-.surface[data-reader-split][data-reader-document-flow] :global(#page-area.html-viewer-page) {
+- width:min(750px, calc(100% - var(--reader-stage-left) - var(--reader-stage-right))) !important;
++.surface:is([data-reader-document-flow], [data-reader-document-spread]) {
++ --reader-book-left:var(--reader-stage-left, calc(var(--reader-center-shell-margin) + var(--reader-center-page-inline-inset)));
++ --reader-book-right:var(--reader-stage-right, calc(var(--reader-center-shell-margin) + var(--reader-center-page-inline-inset)));
++ --reader-book-width:min(var(--reader-book-max), calc(100% - var(--reader-book-left) - var(--reader-book-right)));
++}
++.surface[data-reader-document-flow] { --reader-book-max:704px; }
++.surface[data-reader-document-spread] { --reader-book-max:1180px; }
++.surface:is([data-reader-document-flow], [data-reader-document-spread]) :global(#page-area.html-viewer-page),
++.surface[data-reader-split]:is([data-reader-document-flow], [data-reader-document-spread]) :global(#page-area.html-viewer-page) {
++ left:var(--reader-book-left) !important;
++ right:var(--reader-book-right) !important;
++ width:var(--reader-book-width) !important;
+  margin-inline:auto !important;
++}
++.surface[data-reader-document-flow] :global(.scrolling-html-viewer-page:hover),
++.surface[data-reader-document-flow] :global(.scrolling-html-viewer-page:focus-within) {
++ scrollbar-color:color-mix(in srgb, var(--ui-secondary) 55%, transparent) transparent;
++}
++.surface[data-reader-document-flow] :global(.scrolling-html-viewer-page:hover::-webkit-scrollbar-thumb) {
++ background:color-mix(in srgb, var(--ui-secondary) 55%, transparent);
++}
++@media (forced-colors:active) {
++ .surface[data-reader-document-flow] :global(.scrolling-html-viewer-page) { scrollbar-color:auto; }
+ }
+ .leftDock, .rightDock {
+  inset-block-start:54px;

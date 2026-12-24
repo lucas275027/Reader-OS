@@ -1,0 +1,86 @@
+From 4f3946d93d0c55744a98942ee5cc55ec47b59baa Mon Sep 17 00:00:00 2001
+From: lucas275027 <lucas.yelei@icloud.com>
+Date: Sun, 18 Oct 2026 11:16:57 +0800
+Subject: [PATCH] Refine reader font panel and retire stacked page frame
+
+---
+ src/reader-ui/reader/AppearancePanel.module.css     | 2 +-
+ src/reader-ui/reader/AppearancePanel.tsx            | 2 +-
+ src/reader-ui/reader/NavigationWorkspace.module.css | 5 +++++
+ src/reader-ui/reader/NavigationWorkspace.tsx        | 3 ++-
+ src/reader-ui/reader/ReaderSurface.module.css       | 4 ++++
+ 5 files changed, 13 insertions(+), 3 deletions(-)
+
+diff --git a/src/reader-ui/reader/AppearancePanel.module.css b/src/reader-ui/reader/AppearancePanel.module.css
+index 6de6be2..dbec186 100644
+--- a/src/reader-ui/reader/AppearancePanel.module.css
++++ b/src/reader-ui/reader/AppearancePanel.module.css
+@@ -6,5 +6,5 @@
+ .numericHeading output { color:var(--ui-secondary); font-variant-numeric:tabular-nums; }
+ .exact { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:10px; align-items:end; }
+ .fields { display:grid; gap:18px; min-width:0; }
+-.fontGrid.fontGrid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
++.fontGrid.fontGrid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; max-block-size:360px; overflow-y:auto; overscroll-behavior:contain; }
+ .fontGrid > * { min-height:54px; overflow-wrap:anywhere; white-space:normal; }
+diff --git a/src/reader-ui/reader/AppearancePanel.tsx b/src/reader-ui/reader/AppearancePanel.tsx
+index 2f514f2..738c260 100644
+--- a/src/reader-ui/reader/AppearancePanel.tsx
++++ b/src/reader-ui/reader/AppearancePanel.tsx
+@@ -24,7 +24,7 @@ export function AppearancePanel({
+       active.current = false;
+     };
+   }, []);
+-  return <div className={css.appearance}><Tabs.Root defaultValue="reading"><Tabs.List aria-label="外观设置"><Tabs.Trigger value="reading">阅读与排版</Tabs.Trigger><Tabs.Trigger value="advanced">高级</Tabs.Trigger></Tabs.List><Tabs.Content value="reading" keepMounted inset="none"><div className={css.fields}><section className={css.group}><h3>主题</h3><AppAppearanceControl /></section><section className={css.group}><h3>阅读方式</h3>{reading}</section><section className={css.group}><h3>字体与排版</h3>{typography}</section></div></Tabs.Content><Tabs.Content value="advanced" keepMounted inset="none"><div className={css.fields}>{advanced}<Button disabled={busy} onClick={async () => {
++  return <div className={css.appearance}><Tabs.Root defaultValue="reading"><Tabs.List aria-label="外观设置"><Tabs.Trigger value="reading">字体</Tabs.Trigger><Tabs.Trigger value="advanced">排版与设置</Tabs.Trigger></Tabs.List><Tabs.Content value="reading" keepMounted inset="none"><div className={css.fields}>{typography}</div></Tabs.Content><Tabs.Content value="advanced" keepMounted inset="none"><div className={css.fields}><section className={css.group}><h3>主题</h3><AppAppearanceControl /></section><section className={css.group}><h3>阅读方式</h3>{reading}</section>{advanced}<Button disabled={busy} onClick={async () => {
+             if (busy) return;
+             setBusy(true);
+             setError('');
+diff --git a/src/reader-ui/reader/NavigationWorkspace.module.css b/src/reader-ui/reader/NavigationWorkspace.module.css
+index bf66d2d..557c895 100644
+--- a/src/reader-ui/reader/NavigationWorkspace.module.css
++++ b/src/reader-ui/reader/NavigationWorkspace.module.css
+@@ -7,3 +7,8 @@
+ .quote { line-height:1.7; }
+ .meta { color:var(--ui-secondary); font-size:13px; overflow-wrap:anywhere; }
+ .actions { display:flex; flex-wrap:wrap; gap:8px; }
++
++.bookSummary{display:grid;grid-template-columns:60px minmax(0,1fr);gap:16px;align-items:start;padding-bottom:20px;border-bottom:1px solid var(--ui-border-subtle);}
++.cover{height:88px;position:relative;}
++.bookSummary h3{font-size:16px;line-height:1.5;margin:0;overflow-wrap:anywhere;}
++.bookSummary p{font-size:13px;color:var(--ui-secondary);margin:8px 0 0;}
+diff --git a/src/reader-ui/reader/NavigationWorkspace.tsx b/src/reader-ui/reader/NavigationWorkspace.tsx
+index 0936c55..0bb6094 100644
+--- a/src/reader-ui/reader/NavigationWorkspace.tsx
++++ b/src/reader-ui/reader/NavigationWorkspace.tsx
+@@ -5,6 +5,7 @@ import ContentList from '../../containers/lists/contentList';
+ import BookNavList from '../../containers/lists/navList';
+ import {ConfigService,HighlightUtil} from '../../assets/lib/kookit-extra-browser.min';
+ import {createNavigationCommands} from '../adapters/navigationCommands';
++import {BookCover,BookProgress} from '../library/BookInspector';
+ import {NavigationSearch} from './NavigationSearch';
+ import {Message,Button} from '../primitives/Controls';
+ import css from './NavigationWorkspace.module.css';
+@@ -26,7 +27,7 @@ export function NavigationWorkspace(props:NavigationPanelProps) {
+   searchStyle:()=>new HighlightUtil(ConfigService).buildSearchHighlightStyle(props.currentBook.format==='PDF'&&!ConfigService.getAllListConfig('convertPDFBooks').includes(props.currentBook.key),ConfigService.getReaderConfig('textOrientation')==='vertical')
+  }),[props.currentBook.key,props.currentBook.format,rendition]);
+  const tabs=[['contents','目录'],['bookmarks','书签'],['notes','笔记'],['highlights','划线'],['search','搜索']];
+- return <div className={css.workspace}><Tabs.Root value={tab} onValueChange={value=>{setTab(value);props.onTabChange?.(value);}}><Tabs.List className={css.tabs} aria-label="阅读导航">{tabs.map(([value,label])=><Tabs.Trigger key={value} value={value}>{label}</Tabs.Trigger>)}</Tabs.List><Tabs.Content value="contents" inset="none"><ContentList/></Tabs.Content>{['bookmarks','notes','highlights'].map(value=><Tabs.Content key={value} value={value} inset="none"><BookNavList currentTab={value}/></Tabs.Content>)}<Tabs.Content value="search" inset="none"><NavigationSearch key={props.currentBook.key} commands={commands} request={props.searchRequest}/></Tabs.Content></Tabs.Root>{error&&<Message error>{error}</Message>}<Button size="sm" onClick={()=>{
++ return <div className={css.workspace}><div className={css.bookSummary}><div className={css.cover}><BookCover book={props.currentBook}/></div><div><h3>{props.currentBook.name}</h3><p>{props.currentBook.author || '未知作者'}</p><BookProgress value={ConfigService.getAllMapConfig('recordLocation')?.[props.currentBook.key]?.percentage} label="当前图书阅读进度"/></div></div><Tabs.Root value={tab} onValueChange={value=>{setTab(value);props.onTabChange?.(value);}}><Tabs.List className={css.tabs} aria-label="阅读导航">{tabs.map(([value,label])=><Tabs.Trigger key={value} value={value}>{label}</Tabs.Trigger>)}</Tabs.List><Tabs.Content value="contents" inset="none"><ContentList/></Tabs.Content>{['bookmarks','notes','highlights'].map(value=><Tabs.Content key={value} value={value} inset="none"><BookNavList currentTab={value}/></Tabs.Content>)}<Tabs.Content value="search" inset="none"><NavigationSearch key={props.currentBook.key} commands={commands} request={props.searchRequest}/></Tabs.Content></Tabs.Root>{error&&<Message error>{error}</Message>}<Button size="sm" onClick={()=>{
+   try {ConfigService.setReaderConfig('isNavLocked',props.isNavLocked?'no':'yes');props.handleNavLock(!props.isNavLocked);props.renderBookFunc();setError('');}
+   catch(reason){setError(reason instanceof Error?reason.message:'更新导航固定状态失败');}
+  }}>{props.isNavLocked?'取消固定导航布局':'固定导航布局'}</Button></div>;
+diff --git a/src/reader-ui/reader/ReaderSurface.module.css b/src/reader-ui/reader/ReaderSurface.module.css
+index 37dfce0..6bdb468 100644
+--- a/src/reader-ui/reader/ReaderSurface.module.css
++++ b/src/reader-ui/reader/ReaderSurface.module.css
+@@ -13,3 +13,7 @@
+  --ui-accent-soft:#29364c; --ui-accent-soft-hover:#344563; --reader-control-bg:#1e1e20;
+ }
+ .surface :global(.previous-chapter-single-container),.surface :global(.reader-center-next-page-control){display:none;}
++
++/* Retire the old stacked-sheet decoration; these are app chrome, not rendition content. */
++.surface :global(.background-box2),.surface :global(.background-box3){display:none;}
++.surface :global(.background),.surface :global(.background-box1){border:0;box-shadow:none;border-radius:18px;}
+-- 
+2.50.1 (Apple Git-155)
+

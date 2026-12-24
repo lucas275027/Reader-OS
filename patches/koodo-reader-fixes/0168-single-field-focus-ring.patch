@@ -1,0 +1,30 @@
+diff --git a/src/reader-ui/theme/tokens.module.css b/src/reader-ui/theme/tokens.module.css
+--- a/src/reader-ui/theme/tokens.module.css
++++ b/src/reader-ui/theme/tokens.module.css
+@@ -199,7 +199,13 @@
+   --reader-sidebar: #23262b;
+   --reader-floating: rgb(42 46 52 / 96%);
+ }
+-.scope :is(button, a, input, select, textarea, summary):focus-visible {
++/* Brick fields own their rounded focus ring (including forced-colors support).
++   An extra outline on the inner native control creates square edges inside it. */
++.scope :is(button, a, input, select, textarea, summary):not(
++  [data-slot="input-control"],
++  [data-slot="textarea-control"],
++  [data-slot="select-trigger"]
++):focus-visible {
+   outline: 2px solid var(--ui-accent-text);
+   outline-offset: 2px;
+ }
+diff --git a/src/reader-ui/library/BookMetadataPanel.test.tsx b/src/reader-ui/library/BookMetadataPanel.test.tsx
+--- a/src/reader-ui/library/BookMetadataPanel.test.tsx
++++ b/src/reader-ui/library/BookMetadataPanel.test.tsx
+@@ -105,7 +105,7 @@
+ it('passes the selected source and explicitly rewrites a weak description only in the draft',async()=>{
+  const save=jest.fn(),ai=jest.fn(async()=>({description:'改进后的完整简介',_notice:'根据 Google Books 整理',_source:{label:'Google Books',url:'https://books.google.com/books?id=a'}}));
+  act(()=>root.render(<BookMetadataPanel book={book} initialCover="" onSave={save} onClose={()=>{}} onLookup={async()=>[]} onAiFill={ai}/>));
+- const select=host.querySelector('select[aria-label="数据来源"]')!;act(()=>{select.value='google';Simulate.change(select);});await click('优化已有简介');
++ const select=host.querySelector<HTMLSelectElement>('select[aria-label="数据来源"]')!;act(()=>{select.value='google';Simulate.change(select);});await click('优化已有简介');
+  expect(ai.mock.calls[0][2]).toMatchObject({source:'google',rewriteDescription:true});expect(host.querySelector('textarea')!.value).toBe('改进后的完整简介');expect(book.description).toBe('Description');expect(save).not.toHaveBeenCalled();expect(host.querySelector('a')?.href).toContain('books.google.com');
+ });
+ it('edits classifications in the metadata form without altering the source book',async()=>{

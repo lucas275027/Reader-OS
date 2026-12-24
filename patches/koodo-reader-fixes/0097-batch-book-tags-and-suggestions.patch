@@ -1,0 +1,459 @@
+From 36902edb4e689f90ead387cab83040671a42ccbe Mon Sep 17 00:00:00 2001
+From: lucas275027 <lucas.yelei@icloud.com>
+Date: Sun, 25 Oct 2026 10:01:54 +0800
+Subject: [PATCH] Add batch classification tags and shared existing-tag picker
+
+---
+ .../dialogs/editDialog/component.tsx          |  9 ++--
+ src/reader-ui/adapters/batchBookTags.test.ts  | 33 ++++++++++++++
+ src/reader-ui/adapters/batchBookTags.ts       | 44 +++++++++++++++++++
+ src/reader-ui/adapters/bookTags.test.ts       |  4 +-
+ src/reader-ui/adapters/bookTags.ts            |  6 +++
+ src/reader-ui/library/BatchActions.test.tsx   | 31 +++++++++++++
+ src/reader-ui/library/BatchActions.tsx        | 43 +++++++++++++-----
+ src/reader-ui/library/BookMetadataPanel.tsx   |  5 ++-
+ .../library/BookTagPicker.module.css          | 15 +++++++
+ src/reader-ui/library/BookTagPicker.test.tsx  | 19 ++++++++
+ src/reader-ui/library/BookTagPicker.tsx       | 24 ++++++++++
+ src/reader-ui/library/LibraryTasks.module.css |  2 +
+ src/reader-ui/library/LibraryWorkspace.tsx    |  2 +-
+ 13 files changed, 220 insertions(+), 17 deletions(-)
+ create mode 100644 src/reader-ui/adapters/batchBookTags.test.ts
+ create mode 100644 src/reader-ui/adapters/batchBookTags.ts
+ create mode 100644 src/reader-ui/library/BatchActions.test.tsx
+ create mode 100644 src/reader-ui/library/BookTagPicker.module.css
+ create mode 100644 src/reader-ui/library/BookTagPicker.test.tsx
+ create mode 100644 src/reader-ui/library/BookTagPicker.tsx
+
+diff --git a/src/components/dialogs/editDialog/component.tsx b/src/components/dialogs/editDialog/component.tsx
+index c9d8f95..34542b7 100644
+--- a/src/components/dialogs/editDialog/component.tsx
++++ b/src/components/dialogs/editDialog/component.tsx
+@@ -1,3 +1,5 @@
++import {bookTagSuggestions} from '../../../reader-ui/adapters/bookTags';
++import type {BookTagSuggestion} from '../../../reader-ui/library/BookTagPicker';
+ import React from 'react';
+ import {withMetadataLock} from '../../../utils/reader/bookMetadataSync';
+ import {publishBookMetadata} from '../../../utils/reader/bookMetadataVaultBridge';
+@@ -16,6 +18,7 @@ export default function EditDialog(p: EditDialogProps) {
+   const [loaded, setLoaded] = React.useState<{
+       book: any;
+       cover: string;
++      suggestions:BookTagSuggestion[];
+     } | null>(null),
+     [error, setError] = React.useState('');
+   React.useEffect(() => {
+@@ -26,11 +29,11 @@ export default function EditDialog(p: EditDialogProps) {
+     (async () => {
+       const book = await DatabaseService.getRecord(p.currentBook.key, 'books');
+       if (!book) throw new Error('图书已不存在');
+-      const cover = await CoverUtil.getCover(book);
++      const [cover,allBooks]=await Promise.all([CoverUtil.getCover(book),DatabaseService.getAllRecords('books').catch(()=>[book])]);
+       if (cover?.startsWith('blob:') && cover !== book.cover) owned = cover;
+       if (active) setLoaded({
+         book,
+-        cover: cover || ''
++        cover: cover || '',suggestions:bookTagSuggestions(allBooks)
+       });else if (owned) URL.revokeObjectURL(owned);
+     })().catch(reason => {
+       if (active) setError(reason instanceof Error ? reason.message : '图书信息读取失败');
+@@ -42,7 +45,7 @@ export default function EditDialog(p: EditDialogProps) {
+   }, [p.currentBook.key]);
+   const close = () => p.handleEditDialog(false);
+   if (!loaded) return <Dialog open label="编辑图书信息" onClose={close}><Message error={!!error}>{error || '正在读取图书信息…'}</Message></Dialog>;
+-  return <BookMetadataPanel book={loaded.book} initialCover={loaded.cover} onClose={close} onSave={async draft => {
++  return <BookMetadataPanel tagSuggestions={loaded.suggestions} book={loaded.book} initialCover={loaded.cover} onClose={close} onSave={async draft => {
+     await withMetadataLock(()=>saveBookMetadata(loaded.book, draft, {
+       publish: publishBookMetadata,
+       save: async book => {
+diff --git a/src/reader-ui/adapters/batchBookTags.test.ts b/src/reader-ui/adapters/batchBookTags.test.ts
+new file mode 100644
+index 0000000..e6c9b47
+--- /dev/null
++++ b/src/reader-ui/adapters/batchBookTags.test.ts
+@@ -0,0 +1,33 @@
++import {addBatchBookTags} from './batchBookTags';
++declare const it:any,expect:any,jest:any;
++it('reads current records inside the lock and appends tags idempotently without replacing existing values',async()=>{
++ const db:any={a:{key:'a',name:'A',tags:['原有']},b:{key:'b',name:'B',tags:['已有','系统思考']}};let locked=false;
++ const publish=jest.fn(async b=>({...b,readerMetadataHeads:['accepted']}));
++ const service:any={get:async(key:string)=>{expect(locked).toBe(true);return db[key]},publish,save:async(b:any)=>{db[b.key]=b},exclusive:async(job:any)=>{locked=true;try{return await job()}finally{locked=false}}};
++ const result=await addBatchBookTags(['a','a','b'],['系统思考'],service);
++ expect(result).toMatchObject({saved:1,skipped:1,failed:[],remaining:0});expect(db.a.tags).toEqual(['原有','系统思考']);expect(db.b.tags).toEqual(['已有','系统思考']);
++ await addBatchBookTags(['a','b'],['系统思考'],service);expect(publish).toHaveBeenCalledTimes(1);
++});
++it('reports individual failures while completing other books and stops between books when cancelled',async()=>{
++ const saved:string[]=[],controller=new AbortController();
++ const service:any={get:async(key:string)=>key==='missing'?null:{key,name:key,tags:[]},publish:async(b:any)=>{if(b.key==='bad')throw Error('disk denied');return b},save:async(b:any)=>{saved.push(b.key)},exclusive:async(job:any)=>job()};
++ const result=await addBatchBookTags(['missing','bad','good'],['分类'],service);
++ expect(result.saved).toBe(1);expect(result.failed.map(f=>f.key)).toEqual(['missing','bad']);
++ const stopped=await addBatchBookTags(['one','two'],['分类'],service,{signal:controller.signal,onProgress:()=>controller.abort()});
++ expect(stopped).toMatchObject({saved:1,remaining:1});expect(saved).not.toContain('two');
++});
++it('validates before writing and does not publish unresolved conflicting metadata',async()=>{
++ const service:any={get:async()=>({key:'a',name:'A',readerMetadataConflicts:[{},{}]}),publish:jest.fn(),save:jest.fn(),exclusive:async(job:any)=>job()};
++ await expect(addBatchBookTags(['a'],[],service)).rejects.toThrow();
++ const result=await addBatchBookTags(['a'],['分类'],service);expect(result.failed).toHaveLength(1);expect(service.publish).not.toHaveBeenCalled();
++});
++it('recovers an accepted Vault revision after local persistence fails without publishing stale heads again',async()=>{
++ let current:any={key:'a',name:'A',md5:'file',path:'old-path',tags:['原有'],readerMetadataHeads:['before']},failSave=true;
++ const publish=jest.fn(async(b:any)=>{if(publish.mock.calls.length>1)throw Error('stale heads');return {...b,readerMetadataHeads:['accepted']}});
++ const services:any={get:async()=>current,publish,save:async(b:any)=>{if(failSave)throw Error('local disk');current=b},exclusive:async(job:any)=>job()};
++ const first=await addBatchBookTags(['a'],['分类'],services);expect(first.failed).toHaveLength(1);
++ current={...current,path:'relinked-path'};failSave=false;
++ const retried=await addBatchBookTags(['a'],['分类'],services,{recoveries:first.failed});
++ expect(retried.saved).toBe(1);expect(retried.failed).toHaveLength(0);expect(publish).toHaveBeenCalledTimes(1);
++ expect(current).toMatchObject({tags:['原有','分类'],readerMetadataHeads:['accepted'],path:'relinked-path'});
++});
+diff --git a/src/reader-ui/adapters/batchBookTags.ts b/src/reader-ui/adapters/batchBookTags.ts
+new file mode 100644
+index 0000000..8537c4d
+--- /dev/null
++++ b/src/reader-ui/adapters/batchBookTags.ts
+@@ -0,0 +1,44 @@
++import type Book from '../../models/Book';
++import {parseBookTags,validBookTags} from './bookTags';
++import {metadataFields} from '../../utils/reader/bookMetadataSync';
++interface Services {
++ get:(key:string)=>Promise<Book|null>;
++ publish:(book:Book)=>Promise<Book>;
++ save:(book:Book)=>Promise<void>;
++ exclusive:<T>(job:()=>Promise<T>)=>Promise<T>;
++}
++export interface BatchTagResult {saved:number;skipped:number;failed:{key:string;name:string;error:string;before?:Book;accepted?:Book}[];remaining:number;pending:string[];}
++/** Read under the existing metadata lock; retries never replace unrelated edits or tags. */
++export async function addBatchBookTags(keys:string[],tags:string[],services:Services,options:{signal?:AbortSignal;recoveries?:BatchTagResult['failed'];onProgress?:(done:number,total:number)=>void}={}):Promise<BatchTagResult>{
++ if(!validBookTags(tags)||!tags.length)throw Error('请先选择或输入要添加的分类标签');
++ const unique=[...new Set(keys.filter(Boolean))];if(!unique.length)throw Error('请先选择图书');
++ const result:BatchTagResult={saved:0,skipped:0,failed:[],remaining:0,pending:[]};
++ for(let i=0;i<unique.length;i++){
++  if(options.signal?.aborted){result.pending=unique.slice(i);break;}
++  const key=unique[i];let name=key;
++  let receipt=options.recoveries?.find(f=>f.key===key&&f.accepted);
++  try{
++   const outcome=await services.exclusive(async()=>{
++    if(options.signal?.aborted)return 'pending';
++    let current=await services.get(key);if(!current)throw Error('图书已不存在');name=current.name||key;
++    if(options.signal?.aborted)return 'pending';
++    if((current as any).readerMetadataConflicts?.length)throw Error('资料存在同步冲突，请先打开图书信息处理');
++    let recovered=false;
++    if(receipt?.before&&receipt.accepted&&current.md5===receipt.before.md5&&JSON.stringify(metadataFields(current))===JSON.stringify(metadataFields(receipt.before))&&JSON.stringify((current as any).readerMetadataHeads)===JSON.stringify((receipt.before as any).readerMetadataHeads)){
++     // The Vault already accepted this revision; retry only the failed local write.
++     current={...current,...metadataFields(receipt.accepted),readerMetadataHeads:(receipt.accepted as any).readerMetadataHeads,readerMetadataConflicts:(receipt.accepted as any).readerMetadataConflicts,readerMetadataBackup:(receipt.accepted as any).readerMetadataBackup||(current as any).readerMetadataBackup} as Book;
++     await services.save(current);receipt=undefined;recovered=true;
++    }else receipt=undefined;
++    const merged=parseBookTags([...(current.tags||[]),...tags].join(','));
++    if(JSON.stringify(merged)===JSON.stringify(current.tags||[]))return recovered?'saved':'skipped';
++    const accepted=await services.publish({...current,tags:merged});
++    receipt={key,name,error:'',before:current,accepted};
++    await services.save(accepted);return 'saved';
++   });
++   if(outcome==='pending'){result.pending=unique.slice(i);break;}
++   result[outcome]++;
++  }catch(reason){result.failed.push({...receipt,key,name,error:reason instanceof Error?reason.message:'标签保存失败'});}
++  options.onProgress?.(i+1,unique.length);
++ }
++ result.remaining=result.pending.length;return result;
++}
+diff --git a/src/reader-ui/adapters/bookTags.test.ts b/src/reader-ui/adapters/bookTags.test.ts
+index d677660..b4a4954 100644
+--- a/src/reader-ui/adapters/bookTags.test.ts
++++ b/src/reader-ui/adapters/bookTags.test.ts
+@@ -1,4 +1,4 @@
+-import {parseBookTags,bookMatchesTag,bookTagOptions} from './bookTags';
++import {parseBookTags,bookMatchesTag,bookTagOptions,bookTagSuggestions} from './bookTags';
+ declare const it:any,expect:any;
+ it('normalizes classifications and rejects tags Obsidian cannot index',()=>{
+  expect(parseBookTags('#系统思考，经济/制度, 系统思考')).toEqual(['系统思考','经济/制度']);
+@@ -14,3 +14,5 @@ it('does not confuse valid underscore tags with navigation choices or depend on
+  expect(bookMatchesTag({tags:['__untagged']},':untagged')).toBe(false);
+  expect(parseBookTags('I,ı')).toEqual(['I','ı']);
+ });
++
++it('offers only authored existing tags with exact per-book use counts',()=>{expect(bookTagSuggestions([{tags:['经济']},{tags:['经济/制度']},{tags:['经济/制度']}])).toEqual([{tag:'经济/制度',count:2},{tag:'经济',count:1}]);});
+diff --git a/src/reader-ui/adapters/bookTags.ts b/src/reader-ui/adapters/bookTags.ts
+index 78d4327..1050be9 100644
+--- a/src/reader-ui/adapters/bookTags.ts
++++ b/src/reader-ui/adapters/bookTags.ts
+@@ -12,3 +12,9 @@ export function bookTagOptions(books:{tags?:string[]}[]):{tag:string;count:numbe
+  for(const book of books){const seen=new Set<string>();for(const tag of book.tags||[]){const parts=tag.split('/');for(let i=1;i<=parts.length;i++){const label=parts.slice(0,i).join('/'),key=label.toLowerCase();if(seen.has(key))continue;seen.add(key);const old=counts.get(key);counts.set(key,{tag:old?.tag||label,count:(old?.count||0)+1});}}}
+  return [...counts.values()].sort((a,b)=>a.tag<b.tag?-1:a.tag>b.tag?1:0);
+ }
++
++export function bookTagSuggestions(books:{tags?:string[]}[]):{tag:string;count:number}[]{
++ const counts=new Map<string,{tag:string;count:number}>();
++ for(const book of books){const seen=new Set<string>();for(const tag of book.tags||[]){const key=tag.toLowerCase();if(seen.has(key))continue;seen.add(key);const old=counts.get(key);counts.set(key,{tag:old?.tag||tag,count:(old?.count||0)+1});}}
++ return [...counts.values()].sort((a,b)=>b.count-a.count||a.tag.localeCompare(b.tag));
++}
+diff --git a/src/reader-ui/library/BatchActions.test.tsx b/src/reader-ui/library/BatchActions.test.tsx
+new file mode 100644
+index 0000000..27d680d
+--- /dev/null
++++ b/src/reader-ui/library/BatchActions.test.tsx
+@@ -0,0 +1,31 @@
++import React,{act} from 'react';
++import {createRoot} from 'react-dom/client';
++import {Simulate} from 'react-dom/test-utils';
++import {BatchActions} from './BatchActions';
++declare const it:any,expect:any,jest:any;
++const mockRecords:any={a:{key:'a',name:'Book A',tags:['原有']},b:{key:'b',name:'Book B',tags:[]}},mockPublish=jest.fn();
++jest.mock('../../assets/lib/kookit-extra-browser.min',()=>({ConfigService:{}}));
++jest.mock('../../utils/storage/databaseService',()=>({__esModule:true,default:{getRecord:async(k:string)=>mockRecords[k],updateRecord:async(b:any)=>{mockRecords[b.key]=b},getRecordsByKeys:async()=>Object.values(mockRecords)}}));
++jest.mock('../../utils/file/bookUtil',()=>({__esModule:true,default:{}}));
++jest.mock('../../utils/common',()=>({preCacheAllBooks:async()=>{}}));
++jest.mock('../../utils/file/export',()=>({}));
++jest.mock('../../utils/reader/bookMetadataVaultBridge',()=>({publishBookMetadata:(b:any)=>mockPublish(b)}));
++jest.mock('../../utils/reader/bookMetadataSync',()=>({withMetadataLock:async(job:any)=>job()}));
++jest.mock('./BookExportPanel',()=>({BookExportPanel:()=>null}));
++jest.mock('./BookTagPicker',()=>({BookTagPicker:({value,onChange,disabled}:any)=><input aria-label="分类标签" disabled={disabled} value={value} onChange={e=>onChange(e.currentTarget.value)}/>}));
++jest.mock('../overlays/Menu',()=>({Menu:({trigger}:any)=>trigger}));
++jest.mock('../overlays/Dialog',()=>({Dialog:({open,label,children,footer}:any)=>open?<section aria-label={label}>{children}{footer}</section>:null}));
++jest.mock('../primitives/Controls',()=>({Button:require('react').forwardRef(({variant,tone,size,...p}:any,r:any)=><button {...p} ref={r}/>),Message:({children,error}:any)=><p role={error?'alert':'status'}>{children}</p>}));
++it('adds tags to selected books, reports partial failure, and retries only unfinished books',async()=>{
++ (globalThis as any).IS_REACT_ACT_ENVIRONMENT=true;const host=document.body.appendChild(document.createElement('div')),root=createRoot(host);
++ mockRecords.a={key:'a',name:'Book A',tags:['原有']};mockRecords.b={key:'b',name:'Book B',tags:[]};let fail=true;
++ mockPublish.mockReset();mockPublish.mockImplementation(async(b:any)=>{if(b.key==='b'&&fail)throw Error('offline');return b});
++ const props:any={books:Object.values(mockRecords),visibleBooks:Object.values(mockRecords),selectedBooks:['a','b'],searchResults:[],isSearch:false,handleSelectBook:jest.fn(),handleSelectedBooks:jest.fn(),handleAddDialog:jest.fn(),handleDeleteDialog:jest.fn(),t:(v:string)=>v};
++ const click=(text:string)=>act(async()=>Simulate.click(Array.from(host.querySelectorAll('button')).find(b=>b.textContent===text)!));
++ try{
++  await act(async()=>root.render(<BatchActions {...props}/>));await click('添加标签');
++  const input=host.querySelector('input')!;act(()=>{input.value='系统思考';Simulate.change(input)});await click('添加到所选 2 本');
++  expect(mockRecords.a.tags).toEqual(['原有','系统思考']);expect(host.textContent).toContain('失败 1 本');expect(host.textContent).toContain('Book B');expect(host.textContent).toContain('offline');
++  fail=false;await click('重试未完成 · 1');expect(mockRecords.b.tags).toEqual(['系统思考']);expect(mockPublish.mock.calls.filter((v:any)=>v[0].key==='a')).toHaveLength(1);expect(host.textContent).toContain('失败 0 本');
++ }finally{act(()=>root.unmount());host.remove();}
++});
+diff --git a/src/reader-ui/library/BatchActions.tsx b/src/reader-ui/library/BatchActions.tsx
+index 7a41cbb..7b30c22 100644
+--- a/src/reader-ui/library/BatchActions.tsx
++++ b/src/reader-ui/library/BatchActions.tsx
+@@ -6,6 +6,11 @@ import BookUtil from '../../utils/file/bookUtil';
+ import { preCacheAllBooks } from '../../utils/common';
+ import { exportBooks, exportNotes, exportHighlights, exportDictionaryHistory } from '../../utils/file/export';
+ import { executeBatchExport } from '../adapters/batchCommands';
++import {addBatchBookTags,BatchTagResult} from '../adapters/batchBookTags';
++import {bookTagSuggestions,parseBookTags} from '../adapters/bookTags';
++import {publishBookMetadata} from '../../utils/reader/bookMetadataVaultBridge';
++import {withMetadataLock} from '../../utils/reader/bookMetadataSync';
++import {BookTagPicker} from './BookTagPicker';
+ import { BookExportPanel } from './BookExportPanel';
+ import { Menu } from '../overlays/Menu';
+ import { Dialog } from '../overlays/Dialog';
+@@ -24,10 +29,14 @@ export interface BatchActionsProps {
+   t: (text: string) => string;
+ }
+ export function BatchActions(p: BatchActionsProps) {
+-  const [panel, setPanel] = React.useState<'export' | 'tools' | null>(null),
++  const [panel, setPanel] = React.useState<'export' | 'tools' | 'tags' | null>(null),
+     [busy, setBusy] = React.useState(false),
+     [error, setError] = React.useState(''),
+     [status, setStatus] = React.useState('');
++  const [tagText,setTagText]=React.useState(''),[tagResult,setTagResult]=React.useState<BatchTagResult|null>(null),[progress,setProgress]=React.useState({done:0,total:0});
++  const tagTrigger=React.useRef<HTMLElement>(null),tagInput=React.useRef<HTMLInputElement>(null),tagAbort=React.useRef<AbortController|null>(null);
++  const tagRecoveries=React.useRef<BatchTagResult['failed']>([]);
++  const suggestions=React.useMemo(()=>bookTagSuggestions(p.books),[p.books]);
+   const trigger = React.useRef<HTMLElement>(null),
+     epoch = React.useRef(0),
+     running = React.useRef(false);
+@@ -39,8 +48,10 @@ export function BatchActions(p: BatchActionsProps) {
+     setError('');
+     setStatus('');
+     setPanel(null);
++    setTagText('');setTagResult(null);tagRecoveries.current=[];
+     return () => {
+       epoch.current++;
++      tagAbort.current?.abort();
+     };
+   }, [selection]);
+   const keys = Array.from(new Set((p.isSearch ? p.searchResults : p.visibleBooks).map(book => book.key))),
+@@ -49,7 +60,7 @@ export function BatchActions(p: BatchActionsProps) {
+     p.handleSelectedBooks([]);
+     p.handleSelectBook(false);
+   };
+-  const run = async (job: () => Promise<void>) => {
++  const run = async (job: () => Promise<void|string>) => {
+     if (running.current) return;
+     const token = epoch.current;
+     running.current = true;
+@@ -57,8 +68,8 @@ export function BatchActions(p: BatchActionsProps) {
+     setError('');
+     setStatus('');
+     try {
+-      await job();
+-      if (token === epoch.current) setStatus('操作已完成');
++      const message=await job();
++      if (token === epoch.current) setStatus(typeof message==='string'?message:'操作已完成');
+     } catch (reason) {
+       if (token === epoch.current) setError(reason instanceof Error ? reason.message : '操作失败，请重试');
+     } finally {
+@@ -69,10 +80,20 @@ export function BatchActions(p: BatchActionsProps) {
+     }
+   };
+   const records = () => DatabaseService.getRecordsByKeys(p.selectedBooks, 'books');
+-  return <><div className={css.row} role="toolbar" aria-label="批量图书操作"><strong>已选 {p.selectedBooks.length} 本</strong><Button disabled={busy} onClick={() => p.handleSelectedBooks(all ? [] : keys)}>{all ? '取消全选' : '选择当前全部'}</Button><Button disabled={busy || !p.selectedBooks.length} onClick={() => run(async () => {
+-        for (const key of p.selectedBooks) ConfigService.setListConfig(key, 'favoriteBooks');
+-        closeSelection();
+-      })}>加入收藏</Button><Button disabled={busy || !p.selectedBooks.length} onClick={() => p.handleAddDialog(true)}>加入书架</Button><Menu triggerRef={trigger} trigger={<Button disabled={busy || !p.selectedBooks.length}>更多批量操作</Button>} actions={[{
++  const retryKeys=tagResult?[...tagResult.failed.map(f=>f.key),...tagResult.pending]:p.selectedBooks;
++  const addTags=()=>run(async()=>{
++    const tags=parseBookTags(tagText),token=epoch.current,controller=new AbortController();tagAbort.current=controller;
++    setProgress({done:0,total:retryKeys.length});
++    try{
++      const result=await addBatchBookTags([...retryKeys],tags,{get:key=>DatabaseService.getRecord(key,'books'),publish:publishBookMetadata,save:book=>DatabaseService.updateRecord(book,'books'),exclusive:withMetadataLock},{signal:controller.signal,recoveries:tagRecoveries.current,onProgress:(done,total)=>{if(token===epoch.current)setProgress({done,total});}});
++      window.dispatchEvent(new Event('reader-center:inventory-updated'));
++      if(token===epoch.current){setTagResult(result);tagRecoveries.current=[...tagRecoveries.current.filter(f=>result.pending.includes(f.key)),...result.failed.filter(f=>f.accepted)];}
++      return `本次已添加 ${result.saved} 本，原已包含 ${result.skipped} 本，失败 ${result.failed.length} 本${result.remaining?`，尚未处理 ${result.remaining} 本`:''}。`;
++    }finally{if(tagAbort.current===controller)tagAbort.current=null;}
++  });
++  return <><div className={css.row} role="toolbar" aria-label="批量图书操作"><strong>已选 {p.selectedBooks.length} 本</strong><Button disabled={busy} onClick={() => p.handleSelectedBooks(all ? [] : keys)}>{all ? '取消全选' : '选择当前全部'}</Button><Button disabled={busy || !p.selectedBooks.length} onClick={() => p.handleAddDialog(true)}>加入书架</Button><Button variant="solid" tone="accent" ref={tagTrigger} disabled={busy||!p.selectedBooks.length} onClick={()=>{setTagText('');setTagResult(null);setError('');setStatus('');setPanel('tags');}}>添加标签</Button><Menu triggerRef={trigger} trigger={<Button aria-label="更多批量操作" disabled={busy || !p.selectedBooks.length}>更多</Button>} actions={[{
++        id: 'favorite',label:'加入收藏',group:'organize',onSelect:()=>{void run(async()=>{for(const key of p.selectedBooks)ConfigService.setListConfig(key,'favoriteBooks');closeSelection();});}
++      },{
+         id: 'export',
+         label: '导出所选图书内容…',
+         onSelect: () => setPanel('export')
+@@ -86,9 +107,9 @@ export function BatchActions(p: BatchActionsProps) {
+         group: 'danger',
+         danger: true,
+         onSelect: () => p.handleDeleteDialog(true)
+-      }]} /><Button disabled={busy} onClick={closeSelection}>结束多选</Button></div>{error && !panel && <Message error>{error}</Message>}<Dialog open={!!panel} label={panel === 'export' ? '批量导出图书内容' : '批量离线工具'} description={`已选择 ${p.selectedBooks.length} 本图书`} triggerRef={trigger} onClose={() => {
+-      if (!busy) setPanel(null);
+-    }}>{panel === 'export' ? <BookExportPanel busy={busy} kinds={['original', 'notes', 'highlights', 'dictionary']} onExport={payload => run(() => executeBatchExport(p.selectedBooks, payload, {
++      }]} /><Button disabled={busy} onClick={closeSelection}>结束多选</Button></div>{error && !panel && <Message error>{error}</Message>}{status&&!panel&&<Message>{status}</Message>}<Dialog open={!!panel} label={panel==='tags'?'批量添加标签':panel === 'export' ? '批量导出图书内容' : '批量离线工具'} description={`已选择 ${p.selectedBooks.length} 本图书`} triggerRef={panel==='tags'?tagTrigger:trigger} initialFocus={panel==='tags'?tagInput:undefined} footer={panel==='tags'?<><Button disabled={busy} onClick={()=>setPanel(null)}>{tagResult?'关闭':'取消'}</Button>{busy?<Button onClick={()=>{tagAbort.current?.abort();setStatus('正在停止，当前图书保存后不再处理后续图书。');}}>停止后续处理</Button>:<Button variant="solid" tone="accent" disabled={!tagText.trim()} onClick={()=>{if(tagResult&&!retryKeys.length)setPanel(null);else void addTags();}}>{tagResult?retryKeys.length?`重试未完成 · ${retryKeys.length}`:'完成':`添加到所选 ${p.selectedBooks.length} 本`}</Button>}</>:undefined} onClose={() => {
++      if (busy&&panel==='tags'){tagAbort.current?.abort();setStatus('正在停止，当前图书保存后不再处理后续图书。');}else if (!busy) setPanel(null);
++    }}>{panel==='tags'?<div className={css.form}><p>为所选图书新增分类标签，保留每本书原有的标签，重复标签会自动跳过。</p><BookTagPicker value={tagText} onChange={value=>{setTagText(value);setTagResult(null);setStatus('');setError('');}} suggestions={suggestions} disabled={busy} inputRef={tagInput}/>{busy&&<Message>已处理 {progress.done} / {progress.total} 本图书…</Message>}{!!tagResult?.failed.length&&<ul className={css.failures} aria-label="未完成的图书">{tagResult.failed.map(f=><li key={f.key}><strong>{f.name}</strong><span>{f.error}</span></li>)}</ul>}</div>:panel === 'export' ? <BookExportPanel busy={busy} kinds={['original', 'notes', 'highlights', 'dictionary']} onExport={payload => run(() => executeBatchExport(p.selectedBooks, payload, {
+         books: keys => DatabaseService.getRecordsByKeys(keys, 'books'),
+         notes: keys => DatabaseService.getRecordsByBookKeys(keys, 'notes'),
+         words: keys => DatabaseService.getRecordsByBookKeys(keys, 'words'),
+diff --git a/src/reader-ui/library/BookMetadataPanel.tsx b/src/reader-ui/library/BookMetadataPanel.tsx
+index eb5d2c8..1dd1110 100644
+--- a/src/reader-ui/library/BookMetadataPanel.tsx
++++ b/src/reader-ui/library/BookMetadataPanel.tsx
+@@ -1,3 +1,4 @@
++import {BookTagPicker,BookTagSuggestion} from './BookTagPicker';
+ import {parseBookTags} from '../adapters/bookTags';
+ import React from 'react';
+ import { FileUpload } from '@flowstack-ui/brick';
+@@ -16,6 +17,7 @@ export interface MetadataResult {
+ }
+ interface Props {
+   book: Book;
++  tagSuggestions?: BookTagSuggestion[];
+   initialCover: string;
+   onSave: (draft: BookMetadataDraft) => Promise<void>;
+   onClose: () => void;
+@@ -28,6 +30,7 @@ interface Props {
+ }
+ export function BookMetadataPanel({
+   book,
++  tagSuggestions=[],
+   initialCover,
+   onSave,
+   onClose,
+@@ -126,7 +129,7 @@ export function BookMetadataPanel({
+   const applyVersion=(fields:any)=>{if(fields.tags)setTagText(fields.tags.join(', '));setDraft(old=>({...old,...fields}));setPreview(fields.cover||initialCover);};
+   return <><Dialog open label="编辑图书信息" description={book.name} initialFocus={title} onClose={close} footer={<><Button disabled={busy || aiBusy} onClick={close}>取消</Button><Button disabled={busy || aiBusy} variant="solid" tone="accent" onClick={save}>{busy ? '保存中…' : '保存信息'}</Button></>}><div className={css.form}>{revisions.length>1&&<section><Message>检测到多台设备同时修改。请选择一个版本，或手动整理后保存；保存会合并这些版本，历史文件仍保留。</Message>{revisions.map((r:any)=><Button key={r.revision} disabled={busy||aiBusy} onClick={()=>applyVersion(r.fields)}>{new Date(r.updatedAt).toLocaleString()} · {r.fields.name} · {r.fields.description.slice(0,24)}</Button>)}</section>}{backup&&<Button disabled={busy||aiBusy} onClick={()=>applyVersion(backup)}>将同步前的本机资料恢复到草稿</Button>}<div className={css.coverRow}>{preview && <img className={css.cover} src={preview} alt="当前封面" />}<div className={css.form}><Field label="更换封面"><FileUpload.Root accept="image/*" maxFiles={1} disabled={busy || aiBusy} onFilesChange={files => selectCover(files[0])} onRejectedFilesChange={files => {
+                 if (files.length) setError('请选择有效的图片文件');
+-              }}><FileUpload.HiddenInput /><FileUpload.Trigger>选择封面图片</FileUpload.Trigger></FileUpload.Root></Field><Button disabled={busy || aiBusy} onClick={() => setLookup(true)}>查找图书元数据</Button>{onAiFill&&<><Select label="简介数据源" value={source} onChange={value=>{if(!aiBusy&&!busy)setSource(value as BookMetadataSource);}} options={[{value:'auto',label:'智能匹配：书目来源优先'},{value:'ai',label:'AI 智能生成'},{value:'google',label:'从 Google Books 获取'},{value:'openlibrary',label:'从 Open Library 获取'}]}/><Input aria-label="ISBN（可选，用于匹配）" placeholder="ISBN（可选）" value={isbn} disabled={busy||aiBusy} onChange={e=>setIsbn(e.currentTarget.value)}/><Button disabled={busy} onClick={()=>{if(aiBusy){aiAbort.current?.abort();aiAbort.current=null;setAiBusy(false);}else void fillWithAi();}}>{aiBusy?'停止补齐':'AI 补齐空缺信息'}</Button>{draft.description.trim()&&<Button disabled={busy||aiBusy} onClick={()=>void fillWithAi(true)}>优化已有简介</Button>}<small>联网查询仅发送书名、作者或 ISBN。豆瓣需授权数据服务，暂未接入。</small></>}</div></div><Field label="书名"><Input ref={title} disabled={busy || aiBusy} value={draft.name} onChange={e => update('name', e.currentTarget.value)} /></Field><Field label="作者"><Input disabled={busy || aiBusy} value={draft.author} onChange={e => update('author', e.currentTarget.value)} /></Field><Field label="出版社"><Input disabled={busy || aiBusy} value={draft.publisher} onChange={e => update('publisher', e.currentTarget.value)} /></Field><Field label="分类标签"><Input aria-label="分类标签" disabled={busy||aiBusy} placeholder="例如：系统思考，经济/制度" value={tagText} onChange={e=>setTagText(e.currentTarget.value)}/><small>用逗号分隔多个标签，层级用 /。保存后可在书架筛选，也会显示在 Obsidian 标签中。</small></Field><Field label="简介"><Textarea rows={5} disabled={busy || aiBusy} value={draft.description} onChange={e => update('description', e.currentTarget.value)} /></Field>{relink && <section className={css.form}><h3>图书文件</h3><p className={css.path}>{draft.path || '尚未关联文件'}</p><div className={css.row}>{locate && <Button disabled={busy || aiBusy} onClick={async () => {
++              }}><FileUpload.HiddenInput /><FileUpload.Trigger>选择封面图片</FileUpload.Trigger></FileUpload.Root></Field><Button disabled={busy || aiBusy} onClick={() => setLookup(true)}>查找图书元数据</Button>{onAiFill&&<><Select label="简介数据源" value={source} onChange={value=>{if(!aiBusy&&!busy)setSource(value as BookMetadataSource);}} options={[{value:'auto',label:'智能匹配：书目来源优先'},{value:'ai',label:'AI 智能生成'},{value:'google',label:'从 Google Books 获取'},{value:'openlibrary',label:'从 Open Library 获取'}]}/><Input aria-label="ISBN（可选，用于匹配）" placeholder="ISBN（可选）" value={isbn} disabled={busy||aiBusy} onChange={e=>setIsbn(e.currentTarget.value)}/><Button disabled={busy} onClick={()=>{if(aiBusy){aiAbort.current?.abort();aiAbort.current=null;setAiBusy(false);}else void fillWithAi();}}>{aiBusy?'停止补齐':'AI 补齐空缺信息'}</Button>{draft.description.trim()&&<Button disabled={busy||aiBusy} onClick={()=>void fillWithAi(true)}>优化已有简介</Button>}<small>联网查询仅发送书名、作者或 ISBN。豆瓣需授权数据服务，暂未接入。</small></>}</div></div><Field label="书名"><Input ref={title} disabled={busy || aiBusy} value={draft.name} onChange={e => update('name', e.currentTarget.value)} /></Field><Field label="作者"><Input disabled={busy || aiBusy} value={draft.author} onChange={e => update('author', e.currentTarget.value)} /></Field><Field label="出版社"><Input disabled={busy || aiBusy} value={draft.publisher} onChange={e => update('publisher', e.currentTarget.value)} /></Field><BookTagPicker value={tagText} onChange={setTagText} suggestions={tagSuggestions} disabled={busy||aiBusy}/><Field label="简介"><Textarea rows={5} disabled={busy || aiBusy} value={draft.description} onChange={e => update('description', e.currentTarget.value)} /></Field>{relink && <section className={css.form}><h3>图书文件</h3><p className={css.path}>{draft.path || '尚未关联文件'}</p><div className={css.row}>{locate && <Button disabled={busy || aiBusy} onClick={async () => {
+               try {
+                 await locate();
+               } catch (reason) {
+diff --git a/src/reader-ui/library/BookTagPicker.module.css b/src/reader-ui/library/BookTagPicker.module.css
+new file mode 100644
+index 0000000..d2a3dee
+--- /dev/null
++++ b/src/reader-ui/library/BookTagPicker.module.css
+@@ -0,0 +1,15 @@
++.picker{display:grid;gap:10px;min-width:0;}
++.hint{font-size:12px;line-height:1.65;color:var(--ui-secondary);}
++.suggestions{display:grid;gap:10px;min-width:0;padding:14px;border:1px solid var(--ui-border-subtle);border-radius:12px;background:var(--ui-subtle);}
++.heading{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;}
++.heading label{font-size:12px;color:var(--ui-secondary);font-weight:500;}
++.heading label span{margin-left:6px;font-variant-numeric:tabular-nums;}
++.heading input{width:min(180px,100%);height:32px;min-height:32px;font-size:12px;}
++.choices{display:flex;flex-wrap:wrap;gap:6px;min-width:0;}
++.choices :global(.brick-toggle-group-item){flex:0 1 auto;max-width:100%;min-height:36px;padding-inline:10px;gap:8px;font-size:12px;background:var(--ui-base);}
++.choices :global(.brick-toggle-group-item[data-state=on]){background:var(--ui-accent-soft);color:var(--ui-accent-text);}
++.choices span{overflow-wrap:anywhere;min-width:0;}
++.choices small{font-size:11px;opacity:.75;font-variant-numeric:tabular-nums;}
++.empty{font-size:12px;color:var(--ui-secondary);line-height:1.6;margin:0;}
++.suggestions>button{justify-self:start;}
++@media(max-width:759px){.choices :global(.brick-toggle-group-item){min-height:44px;}.heading input{min-height:44px;}}
+diff --git a/src/reader-ui/library/BookTagPicker.test.tsx b/src/reader-ui/library/BookTagPicker.test.tsx
+new file mode 100644
+index 0000000..972cc5d
+--- /dev/null
++++ b/src/reader-ui/library/BookTagPicker.test.tsx
+@@ -0,0 +1,19 @@
++import React,{act} from 'react';
++import {createRoot} from 'react-dom/client';
++import {Simulate} from 'react-dom/test-utils';
++import {BookTagPicker} from './BookTagPicker';
++declare const it:any,expect:any,jest:any;
++jest.mock('../primitives/Controls',()=>({Field:({label,children,error}:any)=><div>{label}{children}{error&&<p role="alert">{error}</p>}</div>,Input:require('react').forwardRef((p:any,r:any)=><input {...p} ref={r}/>),Button:({variant,tone,size,children,...p}:any)=><button {...p}>{children}</button>}));
++jest.mock('@flowstack-ui/brick',()=>{const React=require('react'),C=React.createContext({value:[],change:()=>{}});return {ToggleGroup:{Root:({value,onValueChange,children}:any)=><C.Provider value={{value,change:onValueChange}}>{children}</C.Provider>,Item:({value,children,...p}:any)=>{const c=React.useContext(C);return <button {...p} aria-pressed={c.value.includes(value)} onClick={()=>c.change(c.value.includes(value)?c.value.filter((v:string)=>v!==value):[...c.value,value])}>{children}</button>}}};});
++it('offers searchable existing tags, preserves typed tags and prevents duplicate choices',()=>{
++ (globalThis as any).IS_REACT_ACT_ENVIRONMENT=true;const host=document.body.appendChild(document.createElement('div')),root=createRoot(host);
++ function Probe(){const [value,setValue]=React.useState('手动标签');return <BookTagPicker value={value} onChange={setValue} suggestions={[{tag:'系统思考',count:3},{tag:'经济/制度',count:2}]}/>}
++ try{
++  act(()=>root.render(<Probe/>));const choice=host.querySelector('[aria-label="选择已有标签：系统思考"]')!;
++  act(()=>Simulate.click(choice));expect((host.querySelector('[aria-label="分类标签"]') as HTMLInputElement).value).toBe('手动标签, 系统思考');
++  expect(choice.getAttribute('aria-pressed')).toBe('true');
++  act(()=>Simulate.click(choice));expect((host.querySelector('[aria-label="分类标签"]') as HTMLInputElement).value).toBe('手动标签');
++  const query=host.querySelector('[aria-label="搜索已有标签"]') as HTMLInputElement;
++  act(()=>{query.value='经济';Simulate.change(query)});expect(host.querySelector('[aria-label="选择已有标签：系统思考"]')).toBeNull();expect(host.querySelector('[aria-label="选择已有标签：经济/制度"]')).not.toBeNull();
++ }finally{act(()=>root.unmount());host.remove();}
++});
+diff --git a/src/reader-ui/library/BookTagPicker.tsx b/src/reader-ui/library/BookTagPicker.tsx
+new file mode 100644
+index 0000000..e397d42
+--- /dev/null
++++ b/src/reader-ui/library/BookTagPicker.tsx
+@@ -0,0 +1,24 @@
++import React from 'react';
++import {ToggleGroup} from '@flowstack-ui/brick';
++import {Button,Field,Input} from '../primitives/Controls';
++import {parseBookTags} from '../adapters/bookTags';
++import css from './BookTagPicker.module.css';
++export interface BookTagSuggestion {tag:string;count:number;}
++export function BookTagPicker({value,onChange,suggestions=[],disabled=false,inputRef}:{value:string;onChange:(text:string)=>void;suggestions?:BookTagSuggestion[];disabled?:boolean;inputRef?:React.RefObject<HTMLInputElement>}){
++ const [query,setQuery]=React.useState(''),[expanded,setExpanded]=React.useState(false),[error,setError]=React.useState('');
++ const queryId=React.useId(),hintId=React.useId();
++ let selected:string[]=[];try{selected=parseBookTags(value);}catch{/* Save owns validation for incomplete typed tags. */}
++ const matches=suggestions.filter(o=>o.tag.toLowerCase().includes(query.trim().toLowerCase())),visible=expanded||query?matches:matches.slice(0,8);
++ const change=(next:string[])=>{
++  try{const current=parseBookTags(value),shown=new Set(visible.map(o=>o.tag.toLowerCase()));
++   const kept=current.filter(t=>!shown.has(t.toLowerCase()));
++   onChange(parseBookTags([...kept,...next.map(t=>current.find(v=>v.toLowerCase()===t.toLowerCase())||t)].join(',')).join(', '));setError('');
++  }catch(reason){setError(reason instanceof Error?reason.message:'请先修正标签格式');}
++ };
++ return <div className={css.picker}><Field label="分类标签" error={error}><Input ref={inputRef} aria-label="分类标签" aria-describedby={hintId} disabled={disabled} placeholder="例如：系统思考，经济/制度" value={value} onChange={e=>{setError('');onChange(e.currentTarget.value);}}/></Field><small id={hintId} className={css.hint}>用逗号分隔多个标签，层级用 /。{suggestions.length?'也可以从下方已有标签中点选。':'保存后可在书架筛选，并显示在 Obsidian 标签中。'}</small>
++ {!!suggestions.length&&<section className={css.suggestions} aria-label="已有标签备选"><div className={css.heading}><label htmlFor={queryId}>已有标签 <span>{suggestions.length}</span></label><Input id={queryId} size="sm" type="search" aria-label="搜索已有标签" placeholder="搜索已有标签" disabled={disabled} value={query} onChange={e=>setQuery(e.currentTarget.value)}/></div>
++  <ToggleGroup.Root type="multiple" aria-label="已有分类标签" variant="ghost" tone="accent" size="sm" shape="pill" className={css.choices} disabled={disabled} value={visible.filter(o=>selected.some(t=>t.toLowerCase()===o.tag.toLowerCase())).map(o=>o.tag)} onValueChange={v=>change(Array.isArray(v)?v:[])}>{visible.map(o=><ToggleGroup.Item key={o.tag} value={o.tag} aria-label={`选择已有标签：${o.tag}`} title={o.tag}><span>{o.tag}</span><small>{o.count}</small></ToggleGroup.Item>)}</ToggleGroup.Root>
++  {!matches.length&&<p className={css.empty}>没有匹配的已有标签，可在上方输入新标签。</p>}
++  {!query&&matches.length>8&&<Button variant="ghost" tone="neutral" size="sm" disabled={disabled} onClick={()=>setExpanded(!expanded)}>{expanded?'收起标签':`展开全部 ${matches.length} 个标签`}</Button>}
++ </section>}</div>;
++}
+diff --git a/src/reader-ui/library/LibraryTasks.module.css b/src/reader-ui/library/LibraryTasks.module.css
+index 9cd49cc..87f11d2 100644
+--- a/src/reader-ui/library/LibraryTasks.module.css
++++ b/src/reader-ui/library/LibraryTasks.module.css
+@@ -1 +1,3 @@
+ .form{display:grid;gap:16px;min-inline-size:0}.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.row>p{flex:1;min-inline-size:0}.form h3{font-size:15px;font-weight:650;margin:0}.form p{margin:0;line-height:1.7;color:var(--ui-secondary)}.coverRow{display:flex;align-items:center;gap:20px;flex-wrap:wrap}.cover{display:block;inline-size:90px;block-size:126px;object-fit:contain;background:var(--ui-subtle);border-radius:6px}.path{overflow-wrap:anywhere;font-size:13px}.shelfRow{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:12px;border:1px solid var(--ui-border-subtle);border-radius:10px}.shelfRow>strong{flex:1;min-inline-size:120px;overflow-wrap:anywhere}.shelfActions{display:flex;gap:6px;flex-wrap:wrap}
++.failures{display:grid;gap:10px;margin:0;padding:14px 14px 14px 30px;border-radius:10px;background:var(--ui-subtle);font-size:13px;}
++.failures li{overflow-wrap:anywhere;}.failures strong{display:block;font-weight:500;color:var(--ui-text);}.failures span{display:block;color:var(--ui-danger);margin-top:3px;line-height:1.6;}
+diff --git a/src/reader-ui/library/LibraryWorkspace.tsx b/src/reader-ui/library/LibraryWorkspace.tsx
+index 0ce097e..dba5758 100644
+--- a/src/reader-ui/library/LibraryWorkspace.tsx
++++ b/src/reader-ui/library/LibraryWorkspace.tsx
+@@ -137,7 +137,7 @@ export function LibraryWorkspace(p: LibraryWorkspaceProps) {
+           onSelect: p.onManage
+         }]} /></header><div className={css.toolbar}>{p.isSelectBook ? <BatchActions books={records} visibleBooks={items} selectedBooks={p.selectedBooks} searchResults={items} isSearch={!!query} handleSelectBook={p.handleSelectBook} handleSelectedBooks={p.handleSelectedBooks} handleAddDialog={p.handleAddDialog} handleDeleteDialog={p.handleDeleteDialog} t={text => text} /> : <><ToggleGroup.Root type="single" value={filter} onValueChange={v => {
+             if (v) setFilter((v as ReadingFilter));
+-          }} aria-label="阅读状态" attached variant="solid" shape="pill"><ToggleGroup.Item value="all">全部</ToggleGroup.Item><ToggleGroup.Item value="reading">在读</ToggleGroup.Item><ToggleGroup.Item value="finished">已读</ToggleGroup.Item></ToggleGroup.Root><div className={css.viewActions}><Button onClick={p.onSort} disabled={p.section === 'recent'}>排序</Button><ToggleGroup.Root type="single" value={view} onValueChange={v => {
++          }} aria-label="阅读状态" attached variant="solid" shape="pill"><ToggleGroup.Item value="all">全部</ToggleGroup.Item><ToggleGroup.Item value="reading">在读</ToggleGroup.Item><ToggleGroup.Item value="finished">已读</ToggleGroup.Item></ToggleGroup.Root><div className={css.viewActions}><Button onClick={()=>{p.handleSelectedBooks([]);p.handleSelectBook(true);}}>多选</Button><Button onClick={p.onSort} disabled={p.section === 'recent'}>排序</Button><ToggleGroup.Root type="single" value={view} onValueChange={v => {
+             if (v) setView(v);
+           }} aria-label="书库视图" className={css.viewSwitch} size="sm" variant="ghost" tone="neutral"><ToggleGroup.Item iconOnly value="grid" aria-label="网格视图"><ReaderIcon name="grid" /></ToggleGroup.Item><ToggleGroup.Item iconOnly value="list" aria-label="列表视图"><ReaderIcon name="list" /></ToggleGroup.Item></ToggleGroup.Root></div></>}</div>{!p.isSelectBook&&<BookCategoryFilter books={baseItems} value={category} onChange={setCategory}/>}<div className={css.libraryScroll} data-reader-library-scroll="">{loading ? <p className={css.empty} role="status">正在读取书库…</p> : error ? <div className={css.empty}><Message error>{error}</Message><Button onClick={() => reload(old => old + 1)}>重试读取</Button></div> : <><div className={view === 'grid' ? css.books : css.bookList}>{items.map(book => {
+               const active = p.isSelectBook ? p.selectedBooks.includes(book.key) : selected?.key === book.key;
+-- 
+2.50.1 (Apple Git-155)
+

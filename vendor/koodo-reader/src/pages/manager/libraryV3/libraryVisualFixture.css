@@ -1,0 +1,361 @@
+.reader-v3-visual-fixture {
+  position: fixed;
+  inset: 0;
+  z-index: 260;
+  width: 100vw;
+  height: 100vh;
+  overflow: hidden;
+  background:
+    radial-gradient(circle at 84% 8%, rgba(199, 43, 35, 0.055), transparent 30%),
+    linear-gradient(135deg, rgba(255, 255, 255, 0.42), transparent 42%),
+    var(--ros-v3-bg-app);
+  color: var(--ros-v3-text-primary);
+  font-family: "Noto Sans SC", "PingFang SC", -apple-system, BlinkMacSystemFont,
+    "Segoe UI", sans-serif;
+}
+
+.reader-v3-visual-fixture .reader-os-sidebar {
+  width: var(--ros-sidebar-width);
+  padding: 28px 16px 18px;
+  border-right: 1px solid var(--ros-v3-line-soft);
+  background: color-mix(in srgb, var(--ros-v3-bg-sidebar) 94%, transparent);
+  box-shadow: 10px 0 36px rgba(68, 53, 38, 0.035);
+  -webkit-backdrop-filter: blur(28px) saturate(1.06);
+  backdrop-filter: blur(28px) saturate(1.06);
+}
+
+.reader-v3-visual-fixture .reader-os-sidebar-mark {
+  background: var(--ros-v3-brand);
+  box-shadow: 0 7px 20px rgba(199, 43, 35, 0.18);
+}
+
+.reader-v3-visual-fixture .reader-os-sidebar-nav button {
+  color: var(--ros-v3-text-secondary);
+}
+
+.reader-v3-visual-fixture .reader-os-sidebar-nav button.is-active {
+  background: var(--ros-v3-brand-soft);
+  color: var(--ros-v3-brand);
+}
+
+.reader-v3-visual-fixture .reader-library-v3-composition {
+  position: absolute;
+  inset: 0 0 0 var(--ros-sidebar-width);
+}
+
+.reader-v3-visual-fixture .reader-library-v3-heading {
+  position: absolute;
+  top: 40px;
+  left: 40px;
+  right: 40px;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 40px;
+  pointer-events: auto;
+}
+
+.reader-v3-visual-fixture .reader-library-v3-heading h1 {
+  margin: 0;
+  font-size: 30px;
+  line-height: 36px;
+  font-weight: 720;
+  letter-spacing: -0.035em;
+}
+
+.reader-v3-visual-fixture .reader-library-v3-heading p {
+  margin: 7px 0 0;
+  color: var(--ros-v3-text-secondary);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.reader-v3-fixture-header-controls {
+  display: flex;
+  gap: 12px;
+}
+
+.reader-v3-fixture-search {
+  width: 310px;
+  height: 42px;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 0 11px;
+  box-sizing: border-box;
+  border: 1px solid var(--ros-v3-line-soft);
+  border-radius: 13px;
+  background: var(--ros-v3-surface-frosted);
+  color: var(--ros-v3-text-tertiary);
+  box-shadow: var(--ros-v3-shadow-card);
+  -webkit-backdrop-filter: blur(22px) saturate(1.08);
+  backdrop-filter: blur(22px) saturate(1.08);
+}
+
+.reader-v3-fixture-search input {
+  min-width: 0;
+  flex: 1;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--ros-v3-text-primary);
+  font: inherit;
+  font-size: 13px;
+}
+
+.reader-v3-fixture-search kbd {
+  padding: 2px 6px;
+  border: 1px solid var(--ros-v3-line-soft);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--ros-v3-surface) 82%, transparent);
+  color: var(--ros-v3-text-tertiary);
+  font: 10px inherit;
+}
+
+.reader-v3-fixture-import {
+  height: 42px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 13px;
+  background: var(--ros-v3-brand);
+  color: #fffdf9;
+  box-shadow: 0 7px 20px rgba(199, 43, 35, 0.17);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.reader-v3-visual-fixture .reader-library-v3-toolbar-boundary {
+  position: absolute;
+  top: 118px;
+  left: calc(var(--ros-sidebar-width) + 40px);
+  right: 40px;
+  height: 48px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px;
+  box-sizing: border-box;
+  border: 1px solid var(--ros-v3-line-soft);
+  border-radius: 16px;
+  background: var(--ros-v3-surface-frosted);
+  box-shadow: var(--ros-v3-shadow-card);
+  -webkit-backdrop-filter: blur(24px) saturate(1.08);
+  backdrop-filter: blur(24px) saturate(1.08);
+}
+
+.reader-v3-fixture-toolbar-left,
+.reader-v3-fixture-toolbar-right {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.reader-v3-fixture-toolbar-left button,
+.reader-v3-fixture-toolbar-right button {
+  height: 34px;
+  padding: 0 11px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--ros-v3-text-secondary);
+  font: inherit;
+  font-size: 12px;
+}
+
+.reader-v3-fixture-toolbar-left button.is-active {
+  background: var(--ros-v3-surface);
+  color: var(--ros-v3-text-primary);
+  box-shadow: 0 1px 2px rgba(68,53,38,.05), 0 6px 16px rgba(68,53,38,.07);
+}
+
+.reader-v3-visual-fixture .reader-library-v3-grid-boundary {
+  position: absolute;
+  top: 196px;
+  left: calc(var(--ros-sidebar-width) + 40px);
+  right: 40px;
+  bottom: 26px;
+  display: grid;
+  grid-template-columns: repeat(7, 160px);
+  justify-content: space-between;
+  align-content: start;
+  row-gap: 34px;
+  overflow: hidden;
+}
+
+.reader-v3-fixture-card {
+  position: relative;
+  width: 160px;
+  padding: 0;
+  background: transparent;
+}
+
+.reader-v3-fixture-cover {
+  position: relative;
+  width: 160px;
+  height: 224px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 18px 16px 15px;
+  box-sizing: border-box;
+  overflow: hidden;
+  border: 1px solid rgba(255,255,255,.46);
+  border-radius: 10px;
+  color: #241e19;
+  box-shadow: var(--ros-v3-shadow-card);
+  transition: transform 180ms ease, box-shadow 180ms ease;
+}
+
+.reader-v3-fixture-cover::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    linear-gradient(150deg, rgba(255,255,255,.38), transparent 35%),
+    linear-gradient(0deg, rgba(24,20,17,.05), transparent 35%);
+}
+
+.tone-sand .reader-v3-fixture-cover { background: linear-gradient(145deg,#e8e1d7,#c9b8a2); }
+.tone-stone .reader-v3-fixture-cover { background: linear-gradient(145deg,#f0eee9,#b8b4ad); }
+.tone-sage .reader-v3-fixture-cover { background: linear-gradient(145deg,#d6dbd9,#78928b); }
+.tone-mist .reader-v3-fixture-cover { background: linear-gradient(145deg,#e9e6df,#a2a9a5); }
+.tone-clay .reader-v3-fixture-cover { background: linear-gradient(145deg,#efe4dc,#bd725f); }
+.tone-gold .reader-v3-fixture-cover { background: linear-gradient(145deg,#ece8dc,#b4a074); }
+.tone-blue .reader-v3-fixture-cover { background: linear-gradient(145deg,#e2e6e8,#8195a2); }
+.tone-orange .reader-v3-fixture-cover { background: linear-gradient(145deg,#f1e7dd,#c58c65); }
+.tone-umber .reader-v3-fixture-cover { background: linear-gradient(145deg,#dfd8cf,#8f7b68); }
+.tone-gray .reader-v3-fixture-cover { background: linear-gradient(145deg,#e3e3df,#8f918b); }
+.tone-rose .reader-v3-fixture-cover { background: linear-gradient(145deg,#efe9e2,#b6846c); }
+.tone-green .reader-v3-fixture-cover { background: linear-gradient(145deg,#dfe5e2,#789083); }
+.tone-wheat .reader-v3-fixture-cover { background: linear-gradient(145deg,#ebe6de,#a99378); }
+.tone-slate .reader-v3-fixture-cover { background: linear-gradient(145deg,#e6e8e7,#8e9a97); }
+
+.reader-v3-fixture-cover-kicker,
+.reader-v3-fixture-cover strong,
+.reader-v3-fixture-cover-mark {
+  position: relative;
+  z-index: 1;
+}
+
+.reader-v3-fixture-cover-kicker {
+  font-size: 9px;
+  font-weight: 760;
+  letter-spacing: .16em;
+  opacity: .68;
+}
+
+.reader-v3-fixture-cover strong {
+  max-width: 120px;
+  font-size: 17px;
+  line-height: 1.35;
+  font-weight: 720;
+  letter-spacing: -.02em;
+}
+
+.reader-v3-fixture-cover-mark {
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  align-self: flex-end;
+  border-radius: 8px;
+  background: rgba(255,253,249,.64);
+  font-size: 10px;
+  font-weight: 760;
+  box-shadow: inset 0 0 0 1px rgba(255,255,255,.5);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+}
+
+.reader-v3-fixture-card.is-visual-hover .reader-v3-fixture-cover,
+.reader-v3-fixture-card:hover .reader-v3-fixture-cover {
+  transform: translateY(-2px);
+  box-shadow: var(--ros-v3-shadow-hover);
+}
+
+.reader-v3-fixture-card.is-reading .reader-v3-fixture-cover::before {
+  content: "阅读中";
+  position: absolute;
+  right: 10px;
+  top: 10px;
+  z-index: 2;
+  padding: 4px 7px;
+  border-radius: 999px;
+  background: rgba(255,253,249,.72);
+  color: var(--ros-v3-brand);
+  font-size: 9px;
+  font-weight: 700;
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+}
+
+.reader-v3-fixture-card .reader-book-title-v3 {
+  margin-top: 12px !important;
+}
+
+.reader-v3-fixture-card .reader-book-progress-v3 {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--ros-v3-text-tertiary) !important;
+  font-size: 10px;
+}
+
+.reader-v3-fixture-progress-track {
+  width: 98px;
+  height: 3px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ros-v3-text-tertiary) 15%, transparent);
+}
+
+.reader-v3-fixture-progress-track i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--ros-v3-brand);
+}
+
+.reader-v3-fixture-float {
+  position: absolute;
+  top: 169px;
+  right: 63px;
+  width: 166px;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 6px 10px;
+  padding: 14px;
+  box-sizing: border-box;
+  border-radius: 15px;
+}
+
+.reader-v3-fixture-float span {
+  color: var(--ros-v3-text-tertiary);
+  font-size: 10px;
+}
+
+.reader-v3-fixture-float strong {
+  font-size: 11px;
+}
+
+.reader-v3-fixture-float i {
+  grid-column: 1 / -1;
+  height: 3px;
+  border-radius: 999px;
+  background: linear-gradient(90deg,var(--ros-v3-brand) 58%,rgba(116,109,101,.13) 58%);
+}
+
+@media (max-width: 1180px) {
+  .reader-v3-visual-fixture .reader-library-v3-grid-boundary {
+    grid-template-columns: repeat(5, 160px);
+  }
+  .reader-v3-fixture-float { display: none; }
+}
+@media (max-width: 1080px) {.reader-v3-visual-fixture .reader-os-sidebar{padding:28px 10px 18px}.reader-v3-visual-fixture .reader-library-v3-heading{left:28px;right:28px;gap:20px}.reader-v3-visual-fixture .reader-library-v3-toolbar-boundary,.reader-v3-visual-fixture .reader-library-v3-grid-boundary{left:calc(var(--ros-sidebar-width) + 28px);right:28px}.reader-v3-visual-fixture .reader-library-v3-grid-boundary{grid-template-columns:repeat(4,160px)}}
+@media (max-width: 880px) {.reader-v3-visual-fixture .reader-library-v3-heading{gap:16px}.reader-v3-fixture-search{width:220px}.reader-v3-visual-fixture .reader-library-v3-grid-boundary{grid-template-columns:repeat(3,160px)}}
+
+@media (prefers-reduced-motion: reduce) {
+  .reader-v3-fixture-cover { transition: none; }
+}

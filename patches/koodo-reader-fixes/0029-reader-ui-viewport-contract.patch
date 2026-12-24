@@ -1,0 +1,27 @@
+From 0d9bb27a133ce7f86720a8e3bea546645bf3e543 Mon Sep 17 00:00:00 2001
+From: lucas275027 <lucas.yelei@icloud.com>
+Date: Fri, 16 Oct 2026 10:22:36 +0800
+Subject: [PATCH] fix: preserve a definite viewport for the unchanged reading
+ rendition
+
+---
+ src/reader-ui/entry.css | 9 +++++++--
+ 1 file changed, 7 insertions(+), 2 deletions(-)
+
+diff --git a/src/reader-ui/entry.css b/src/reader-ui/entry.css
+index 82bb453..d3e8685 100644
+--- a/src/reader-ui/entry.css
++++ b/src/reader-ui/entry.css
+@@ -1,2 +1,7 @@
+-/* App-owned UI entry. Component CSS Modules are imported by their owner. */
+-[data-reader-ui-root] { min-height:100%; }
++/* App-owned UI entry. Definite viewport size keeps rendition percentage sizing stable. */
++[data-reader-ui-root] {
++  width: 100%;
++  height: 100vh;
++  height: 100dvh;
++  min-height: 0;
++}
+-- 
+2.50.1 (Apple Git-155)
+

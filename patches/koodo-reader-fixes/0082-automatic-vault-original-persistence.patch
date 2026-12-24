@@ -1,0 +1,173 @@
+From cdfc3bb82926294e78fcb2daacf5edfbd8882d3b Mon Sep 17 00:00:00 2001
+From: lucas275027 <lucas.yelei@icloud.com>
+Date: Tue, 20 Oct 2026 23:35:42 +0800
+Subject: [PATCH] Persist imported originals with Vault acknowledgement and
+ recover legacy metadata saves
+
+---
+ src/reader-ui/adapters/importCommands.test.ts   |  9 +++++++++
+ src/reader-ui/adapters/importCommands.ts        |  3 +++
+ .../reader/bookMetadataVaultBridge.test.ts      |  9 +++++++++
+ src/utils/reader/bookMetadataVaultBridge.ts     | 17 ++++++++++++++---
+ src/utils/reader/vaultOriginalBridge.test.ts    | 14 ++++++++++++++
+ src/utils/reader/vaultOriginalBridge.ts         | 17 +++++++++++++++++
+ 6 files changed, 66 insertions(+), 3 deletions(-)
+ create mode 100644 src/utils/reader/vaultOriginalBridge.test.ts
+ create mode 100644 src/utils/reader/vaultOriginalBridge.ts
+
+diff --git a/src/reader-ui/adapters/importCommands.test.ts b/src/reader-ui/adapters/importCommands.test.ts
+index 0725c94..0e94962 100644
+--- a/src/reader-ui/adapters/importCommands.test.ts
++++ b/src/reader-ui/adapters/importCommands.test.ts
+@@ -1,4 +1,6 @@
+ import { importFileBatch, ImportBatchError, importUiFile } from './importCommands';
++jest.mock('../../utils/reader/vaultOriginalBridge',()=>({persistVaultOriginal:jest.fn(async()=>{})}));
++import {persistVaultOriginal} from '../../utils/reader/vaultOriginalBridge';
+ declare const it: any, expect: any, jest: any;
+ it('retains the failed and unprocessed files after a partial import failure', async () => {
+   const files = [new File(['a'], 'a.epub'), new File(['b'], 'b.epub'), new File(['c'], 'c.epub')],
+@@ -52,3 +54,10 @@ it('retains an existing duplicate identity and validates formats before touching
+   await expect(importUiFile(new File(['x'], 'unsupported.exe'), services)).rejects.toThrow('不支持');
+   expect(services.run).not.toHaveBeenCalled();
+ });
++
++it('does not create a local shelf entry if the Vault original write fails',async()=>{
++ (persistVaultOriginal as any).mockRejectedValueOnce(new Error('磁盘已满'));
++ const services={formats:['.epub'],run:jest.fn(),hash:jest.fn(),find:jest.fn()};
++ await expect(importUiFile(new File(['abc'],'book.epub'),services)).rejects.toThrow('磁盘已满');
++ expect(services.run).not.toHaveBeenCalled();
++});
+diff --git a/src/reader-ui/adapters/importCommands.ts b/src/reader-ui/adapters/importCommands.ts
+index 84d23f1..99bd079 100644
+--- a/src/reader-ui/adapters/importCommands.ts
++++ b/src/reader-ui/adapters/importCommands.ts
+@@ -1,3 +1,4 @@
++import {persistVaultOriginal} from '../../utils/reader/vaultOriginalBridge';
+ import type {ImportProgress} from './importStage';
+ export class ImportBatchError extends Error {
+   constructor(message: string, public completed: File[]) {
+@@ -30,6 +31,8 @@ export async function importUiFile(file: File, services: {
+     configurable: true
+   });
+   Object.defineProperty(file, 'readerCenterImportProgress', {value: services.onProgress, configurable: true});
++  services.onProgress?.('正在保存原书…');
++  await persistVaultOriginal(file);
+   await services.run(file);
+   const hash = await services.hash(file);
+   if (!(await services.find(hash))) throw new Error('图书尚未成功入库，请重试：' + file.name);
+diff --git a/src/utils/reader/bookMetadataVaultBridge.test.ts b/src/utils/reader/bookMetadataVaultBridge.test.ts
+index a8888dd..03b16ea 100644
+--- a/src/utils/reader/bookMetadataVaultBridge.test.ts
++++ b/src/utils/reader/bookMetadataVaultBridge.test.ts
+@@ -3,6 +3,8 @@ import DatabaseService from '../storage/databaseService';
+ declare const it:any,expect:any,afterEach:any;
+ jest.mock('../storage/databaseService',()=>({__esModule:true,default:{getRecord:jest.fn(),getAllRecords:jest.fn(),updateRecord:jest.fn()}}));
+ jest.mock('../file/coverUtil',()=>({__esModule:true,default:{getCover:jest.fn(async b=>b.cover),blobToBase64:jest.fn()}}));
++jest.mock('../file/bookUtil',()=>({__esModule:true,default:{fetchBook:jest.fn()}}));
++jest.mock('./vaultOriginalBridge',()=>({persistVaultOriginal:jest.fn(async()=>{})}));
+ const original=window.parent;
+ afterEach(()=>{Object.defineProperty(window,'parent',{value:original,configurable:true});jest.clearAllMocks();});
+ const book:any={key:'mac',md5:'a'.repeat(32),name:'Book',author:'Author',publisher:'Pub',description:'Description',cover:'data:image/png;base64,YQ==',path:'/Mac/book.epub'};
+@@ -21,3 +23,10 @@ it('publishes only legacy local records and reports failures without claiming sa
+  (DatabaseService.getRecord as any).mockResolvedValue(book);
+  const message=await publishLocalBookMetadata(()=>{});expect(message).toContain('已发布 0 本');expect(message).toContain('跳过 2 本');expect(message).toContain('磁盘写入失败');expect(DatabaseService.updateRecord).not.toHaveBeenCalled();
+ });
++it('automatically saves a legacy original then retries metadata without refreshing the shelf',async()=>{
++ const BookUtil=require('../file/bookUtil').default,{persistVaultOriginal}=require('./vaultOriginalBridge');BookUtil.fetchBook.mockResolvedValue(new ArrayBuffer(3));
++ let calls=0;const parent={postMessage:jest.fn(request=>{
++  calls++;window.dispatchEvent(new MessageEvent('message',{source:parent as any,data:{type:'reader-center:book-metadata-result',requestId:request.requestId,...(calls===1?{error:'原书尚未保存到图书文件夹'}:{record:{schema:1,md5:book.md5,revision:'b'.repeat(64),parents:[],updatedAt:1,fields:request.fields}})}}));
++ })};Object.defineProperty(window,'parent',{value:parent,configurable:true});
++ expect((await publishBookMetadata(book)).readerMetadataHeads).toEqual(['b'.repeat(64)]);expect(persistVaultOriginal).toHaveBeenCalledTimes(1);expect(calls).toBe(2);
++});
+diff --git a/src/utils/reader/bookMetadataVaultBridge.ts b/src/utils/reader/bookMetadataVaultBridge.ts
+index f016161..6b78aef 100644
+--- a/src/utils/reader/bookMetadataVaultBridge.ts
++++ b/src/utils/reader/bookMetadataVaultBridge.ts
+@@ -1,3 +1,5 @@
++import BookUtil from '../file/bookUtil';
++import {persistVaultOriginal} from './vaultOriginalBridge';
+ import DatabaseService from '../storage/databaseService';
+ import CoverUtil from '../file/coverUtil';
+ import { MetadataRevision, metadataFields, stampMetadata, withMetadataLock, validMetadataMd5, validMetadataRecord } from './bookMetadataSync';
+@@ -31,8 +33,8 @@ export async function publishBookMetadata(book: any): Promise<any> {
+         return book;
+     if (!validMetadataMd5(book.md5))
+         throw Error('这本书缺少文件指纹，请从 Vault Books 重新导入后同步资料');
+-    const fields = await portableMetadataFields(book), requestId = `metadata-${Date.now()}-${++sequence}`;
+-    const record = await new Promise<MetadataRevision>((resolve, reject) => {
++    const fields = await portableMetadataFields(book);
++    const save=()=>{const requestId=`metadata-${Date.now()}-${++sequence}`;return new Promise<MetadataRevision>((resolve, reject) => {
+         const parent = window.parent;
+         const cleanup = () => { clearTimeout(timer); window.removeEventListener('message', listener); };
+         const listener = (e: MessageEvent) => {
+@@ -46,7 +48,7 @@ export async function publishBookMetadata(book: any): Promise<any> {
+             else
+                 reject(Error('同步确认无效，资料未保存'));
+         };
+-        const timer = setTimeout(() => { cleanup(); reject(Error('Vault 写入超时，请刷新书架核对后重试')); }, 30000);
++        const timer = setTimeout(() => { cleanup(); reject(Error('资料保存超时，请检查网盘或磁盘状态后重试')); }, 30000);
+         window.addEventListener('message', listener);
+         try {
+             parent.postMessage({ type: 'reader-center:book-metadata-save', requestId, md5: book.md5, expectedHeads: book.readerMetadataHeads || [], fields }, '*');
+@@ -56,6 +58,15 @@ export async function publishBookMetadata(book: any): Promise<any> {
+             reject(e);
+         }
+     });
++    };
++    let record:MetadataRevision;
++    try{record=await save();}catch(reason){
++        if(!(reason instanceof Error)||reason.message!=='原书尚未保存到图书文件夹')throw reason;
++        const original=await BookUtil.fetchBook(book.key,book.format,true,book.path||'');
++        if(!(original instanceof ArrayBuffer))throw Error('找不到本机原书，请重新选择该图书文件导入；现有笔记已保留');
++        await persistVaultOriginal(new File([original],`${String(book.name).slice(0,160)}.${String(book.format).toLowerCase()}`));
++        record=await save();
++    }
+     return { ...stampMetadata(book, record), ...fields };
+ }
+ export async function publishLocalBookMetadata(onProgress: (text: string) => void) {
+diff --git a/src/utils/reader/vaultOriginalBridge.test.ts b/src/utils/reader/vaultOriginalBridge.test.ts
+new file mode 100644
+index 0000000..45c67af
+--- /dev/null
++++ b/src/utils/reader/vaultOriginalBridge.test.ts
+@@ -0,0 +1,14 @@
++import {persistVaultOriginal} from './vaultOriginalBridge';
++declare const it:any,expect:any,jest:any;
++it('waits for the trusted Vault acknowledgement and propagates write failures',async()=>{
++ const original=window.parent,parent={postMessage:jest.fn()};Object.defineProperty(window,'parent',{value:parent,configurable:true});
++ const read=jest.spyOn(FileReader.prototype,'readAsArrayBuffer').mockImplementation(function(this:FileReader){Object.defineProperty(this,'result',{value:new ArrayBuffer(3)});this.onload?.call(this,new ProgressEvent('load') as any);});
++ try{
++  let done=false;const pending=persistVaultOriginal(new File(['abc'],'new.epub')).then(()=>{done=true;});await Promise.resolve();await Promise.resolve();
++  const request=parent.postMessage.mock.calls[0][0];expect(done).toBe(false);expect(request.files[0].name).toBe('new.epub');
++  window.dispatchEvent(new MessageEvent('message',{source:window,data:{type:'reader-center:persist-books-result',requestId:request.requestId,saved:true}}));expect(done).toBe(false);
++  window.dispatchEvent(new MessageEvent('message',{source:parent as any,data:{type:'reader-center:persist-books-result',requestId:request.requestId,saved:true}}));await pending;expect(done).toBe(true);
++  const failure=persistVaultOriginal(new File(['x'],'fail.epub'));await Promise.resolve();await Promise.resolve();const next=parent.postMessage.mock.calls[1][0];
++  window.dispatchEvent(new MessageEvent('message',{source:parent as any,data:{type:'reader-center:persist-books-result',requestId:next.requestId,error:'磁盘写入失败'}}));await expect(failure).rejects.toThrow('磁盘写入失败');
++ }finally{read.mockRestore();Object.defineProperty(window,'parent',{value:original,configurable:true});}
++});
+diff --git a/src/utils/reader/vaultOriginalBridge.ts b/src/utils/reader/vaultOriginalBridge.ts
+new file mode 100644
+index 0000000..dd77220
+--- /dev/null
++++ b/src/utils/reader/vaultOriginalBridge.ts
+@@ -0,0 +1,17 @@
++let sequence=0;
++/** Import completion requires a successful Vault write, not a fire-and-forget message. */
++export async function persistVaultOriginal(file:File):Promise<void> {
++ if(window.parent===window)return;
++ const data=await new Promise<ArrayBuffer>((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result as ArrayBuffer);reader.onerror=()=>reject(reader.error||Error('原书读取失败'));reader.readAsArrayBuffer(file);});
++ const parent=window.parent,requestId=`original-${Date.now()}-${++sequence}`;
++ await new Promise<void>((resolve,reject)=>{
++  const cleanup=()=>{clearTimeout(timer);window.removeEventListener('message',listener);};
++  const listener=(event:MessageEvent)=>{
++   if(event.source!==parent||event.data?.type!=='reader-center:persist-books-result'||event.data.requestId!==requestId)return;
++   cleanup();if(event.data.saved===true)resolve();else reject(Error(event.data.error||'原书保存失败'));
++  };
++  const timer=setTimeout(()=>{cleanup();reject(Error('原书保存超时，请检查网盘或磁盘状态后重试'));},60000);
++  window.addEventListener('message',listener);
++  try{parent.postMessage({type:'reader-center:persist-books',requestId,files:[{name:file.name,data}]},'*',[data]);}catch(reason){cleanup();reject(reason);}
++ });
++}
+-- 
+2.50.1 (Apple Git-155)
+

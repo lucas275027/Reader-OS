@@ -1,0 +1,73 @@
+/* Reader OS 0114 · Real-host Reader overlay convergence.
+ * Appearance stays an overlay, but its geometry is bounded by Reader shell
+ * metrics rather than viewport-wide constants. Rendition geometry is untouched.
+ */
+
+.viewer .reader-center-context-panel--appearance {
+  top: calc(var(--reader-center-shell-top) + 12px) !important;
+  right: calc(var(--reader-center-shell-margin) + 24px) !important;
+  bottom: auto !important;
+  width: min(
+    360px,
+    calc(
+      100% -
+      var(--reader-center-shell-margin) -
+      var(--reader-center-shell-margin) -
+      48px
+    )
+  ) !important;
+  max-width: 360px !important;
+  height: min(
+    548px,
+    calc(
+      100% -
+      var(--reader-center-shell-top) -
+      var(--reader-center-shell-bottom) -
+      24px
+    )
+  ) !important;
+  max-height: calc(
+    100% -
+    var(--reader-center-shell-top) -
+    var(--reader-center-shell-bottom) -
+    24px
+  ) !important;
+  min-height: 0 !important;
+  overflow: hidden !important;
+}
+
+.viewer
+  .reader-center-context-panel--appearance
+  .reader-center-context-panel-body {
+  min-height: 0 !important;
+  overflow-x: hidden !important;
+  overflow-y: auto !important;
+  overscroll-behavior: contain;
+}
+
+/* Practical narrow panes still stay inside the Reader stage and clear Quick Rail. */
+@media (max-width: 880px) {
+  .viewer .reader-center-context-panel--appearance {
+    top: calc(var(--reader-center-shell-top) + 8px) !important;
+    right: calc(var(--reader-center-shell-margin) + 12px) !important;
+    width: min(
+      360px,
+      calc(100% - var(--reader-center-shell-margin) - 32px)
+    ) !important;
+    height: min(
+      520px,
+      calc(
+        100% -
+        var(--reader-center-shell-top) -
+        var(--reader-center-shell-bottom) -
+        16px
+      )
+    ) !important;
+    max-height: calc(
+      100% -
+      var(--reader-center-shell-top) -
+      var(--reader-center-shell-bottom) -
+      16px
+    ) !important;
+  }
+}

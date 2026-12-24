@@ -1,0 +1,43 @@
+/* Reader OS 0125 · Compact Knowledge Center toolbar containment. */
+@media (max-width: 760px) {
+  .reader-os-app.is-knowledge-center .reader-center-knowledge-actions {
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    align-items: center;
+    gap: 8px;
+    overflow: visible;
+    box-sizing: border-box;
+  }
+
+  .reader-os-app.is-knowledge-center .reader-center-knowledge-search {
+    width: 100%;
+    min-width: 0;
+    max-width: none;
+    box-sizing: border-box;
+  }
+
+  .reader-os-app.is-knowledge-center .reader-center-knowledge-search input {
+    min-width: 0;
+    width: 100%;
+  }
+
+  .reader-os-app.is-knowledge-center .reader-center-knowledge-filter,
+  .reader-os-app.is-knowledge-center .reader-center-knowledge-layout-toggle {
+    min-width: max-content;
+    max-width: none;
+    flex: none;
+  }
+}
+
+@media (max-width: 520px) {
+  .reader-os-app.is-knowledge-center .reader-center-knowledge-actions {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .reader-os-app.is-knowledge-center .reader-center-knowledge-search {
+    grid-column: 1 / -1;
+  }
+}

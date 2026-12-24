@@ -1,0 +1,469 @@
+From 0a1ef465c6eb06ad7b42aa277dbda5d6702db830 Mon Sep 17 00:00:00 2001
+From: lucas275027 <lucas.yelei@icloud.com>
+Date: Sun, 18 Oct 2026 19:04:49 +0800
+Subject: [PATCH] feat(reader-ui): add AI metadata drafts and improve AI
+ reading surfaces
+
+---
+ .../dialogs/editDialog/component.tsx          |   4 +-
+ .../panels/settingPanel/component.tsx         |   3 +-
+ src/reader-ui/adapters/aiBookMetadata.test.ts |  10 ++
+ src/reader-ui/adapters/aiBookMetadata.ts      |  12 ++
+ .../library/BookMetadataPanel.test.tsx        |  13 +++
+ src/reader-ui/library/BookMetadataPanel.tsx   |  30 ++++-
+ src/reader-ui/reader/AiPanel.module.css       |  14 +++
+ src/reader-ui/reader/AiPanel.tsx              |   2 +-
+ src/reader-ui/reader/AiSharePanel.tsx         |   5 +-
+ .../reader/AppearancePanel.module.css         |   6 +
+ src/reader-ui/reader/AppearancePanel.tsx      |   3 +-
+ src/reader-ui/reader/NumericPreference.tsx    |   4 +-
+ src/utils/reader/readerCenterAiPoster.test.ts |  11 ++
+ src/utils/reader/readerCenterAiPoster.ts      | 105 +++++-------------
+ 14 files changed, 129 insertions(+), 93 deletions(-)
+ create mode 100644 src/reader-ui/adapters/aiBookMetadata.test.ts
+ create mode 100644 src/reader-ui/adapters/aiBookMetadata.ts
+
+diff --git a/src/components/dialogs/editDialog/component.tsx b/src/components/dialogs/editDialog/component.tsx
+index f7cee07..1e8b808 100644
+--- a/src/components/dialogs/editDialog/component.tsx
++++ b/src/components/dialogs/editDialog/component.tsx
+@@ -7,6 +7,8 @@ import { Message } from '../../../reader-ui/primitives/Controls';
+ import DatabaseService from '../../../utils/storage/databaseService';
+ import CoverUtil from '../../../utils/file/coverUtil';
+ import { getBookMetadata } from '../../../utils/request/reader';
++import {requestReaderCenterAi,requestReaderCenterAiStatus} from '../../../utils/reader/readerCenterHostBridge';
++import {parseAiBookMetadata} from '../../../reader-ui/adapters/aiBookMetadata';
+ import { isElectron } from 'react-device-detect';
+ export default function EditDialog(p: EditDialogProps) {
+   const [loaded, setLoaded] = React.useState<{
+@@ -53,7 +55,7 @@ export default function EditDialog(p: EditDialogProps) {
+     p.handleRefreshBookCover(loaded.book.key);
+     p.handleFetchBooks();
+     p.handleActionDialog(false);
+-  }} onLookup={async (name, author) => {
++  }} onAiFill={async (draft,signal)=>{if(window.parent===window)throw new Error("请在 Obsidian Reader OS 中配置 AI 后使用补齐功能。");const status=await requestReaderCenterAiStatus({signal});if(!status.configured)throw new Error("请先在 Reader OS 设置中配置 AI 服务。");return parseAiBookMetadata(await requestReaderCenterAi({bookKey:loaded.book.key,bookTitle:draft.name.slice(0,300),chapter:"图书信息补齐",selectedText:"",history:[],context:JSON.stringify({name:draft.name,author:draft.author,publisher:draft.publisher,description:draft.description}).slice(0,8000),question:'请根据提供的书名、作者等信息补齐缺失的书目信息。只返回JSON对象，字段仅name、author、publisher、description，值为字符串；不能确认的字段留空。简介使用简洁中性文字，不编造出版信息、版次或ISBN。不修改已有信息，不返回封面地址。'},{signal,timeoutMs:45000}));}} onLookup={async (name, author) => {
+     if (!p.isAuthed) throw new Error('当前账号无法使用元数据服务，可以手动编辑图书信息。');
+     const result = await getBookMetadata(name, author);
+     if (result?.code !== 200) throw new Error('元数据查询失败，请重试');
+diff --git a/src/containers/panels/settingPanel/component.tsx b/src/containers/panels/settingPanel/component.tsx
+index 2f44857..493a2f3 100644
+--- a/src/containers/panels/settingPanel/component.tsx
++++ b/src/containers/panels/settingPanel/component.tsx
+@@ -1,3 +1,4 @@
++import css from "../../../reader-ui/reader/AppearancePanel.module.css";
+ import React from "react";
+ import { AppearancePanel } from "../../../reader-ui/reader/AppearancePanel";
+ import SliderList from "../../../components/readerSettings/sliderList";
+@@ -42,7 +43,7 @@ class SettingPanel extends React.Component<SettingPanelProps, SettingPanelState>
+     const isFixedPDF = this.props.currentBook.format === "PDF" && !ConfigService.getAllListConfig("convertPDFBooks").includes(this.props.currentBook.key);
+     const sliders = sliderConfigs.filter(item => !isFixedPDF || item.isPDF);
+     const revision = this.state.themeRevision;
+-    return <AppearancePanel reading={<><ModeControl key={`mode-${revision}`} compact /></>} typography={<>{sliders.filter(item => ["fontSize", "scale"].includes(item.mode)).map(item => <SliderList key={`${revision}-${item.mode}`} item={item} compact />)}<DropdownList key={`basic-${revision}`} group="basic" />{isFixedPDF && <p>{this.props.t("PDF uses its original typography")}</p>}</>} advanced={<>{sliders.filter(item => !["fontSize", "scale"].includes(item.mode)).map(item => <SliderList key={`${revision}-${item.mode}`} item={item} />)}<DropdownList key={`advanced-${revision}`} group="advanced" /><SettingSwitch key={`switches-${revision}`} />{this.props.advancedControls}</>} onReset={this.handleClearAllStyle} />;
++    return <AppearancePanel reading={<><ModeControl key={`mode-${revision}`} compact /></>} typography={<>{sliders.filter(item => ["fontSize", "scale"].includes(item.mode)).map(item => <SliderList key={`${revision}-${item.mode}`} item={item} compact />)}<DropdownList key={`basic-${revision}`} group="basic" />{isFixedPDF && <p>{this.props.t("PDF uses its original typography")}</p>}</>} advanced={<>{sliders.filter(item => !["fontSize", "scale"].includes(item.mode)).map(item => <SliderList key={`${revision}-${item.mode}`} item={item} />)}<details className={css.advancedOptions}><summary>高级设置</summary><div><DropdownList key={`advanced-${revision}`} group="advanced" /><SettingSwitch key={`switches-${revision}`} />{this.props.advancedControls}</div></details></>} onReset={this.handleClearAllStyle} />;
+   }
+ }
+ export default SettingPanel;
+diff --git a/src/reader-ui/adapters/aiBookMetadata.test.ts b/src/reader-ui/adapters/aiBookMetadata.test.ts
+new file mode 100644
+index 0000000..0adbf72
+--- /dev/null
++++ b/src/reader-ui/adapters/aiBookMetadata.test.ts
+@@ -0,0 +1,10 @@
++import {parseAiBookMetadata,fillMissingBookMetadata} from './aiBookMetadata';
++declare const it:any,expect:any;
++it('only accepts bounded metadata strings and fills empty fields without overwriting user edits',()=>{
++ const result=parseAiBookMetadata('```json\n{"name":"另一本书","author":"作者","publisher":"出版社","description":"简介","cover":"https://invalid.test/","path":"/bad"}\n```');
++ expect((result as any).cover).toBeUndefined();expect((result as any).path).toBeUndefined();
++ const draft:any={name:'原书名',author:'已编辑作者',publisher:'',description:'',cover:'原封面',path:'原路径'};
++ expect(fillMissingBookMetadata(draft,result)).toEqual({...draft,publisher:'出版社',description:'简介'});
++ expect(()=>parseAiBookMetadata('这是一段没有JSON的回答')).toThrow();
++ expect(parseAiBookMetadata('{"author":null,"publisher":123}')).toEqual({});
++});
+diff --git a/src/reader-ui/adapters/aiBookMetadata.ts b/src/reader-ui/adapters/aiBookMetadata.ts
+new file mode 100644
+index 0000000..926a002
+--- /dev/null
++++ b/src/reader-ui/adapters/aiBookMetadata.ts
+@@ -0,0 +1,12 @@
++import type {BookMetadataDraft} from './bookMetadata';
++export type AiBookMetadata=Partial<Pick<BookMetadataDraft,'name'|'author'|'publisher'|'description'>>;
++export function parseAiBookMetadata(answer:string):AiBookMetadata {
++ const clean=answer.trim().replace(/^```(?:json)?\s*/i,'').replace(/\s*```$/,'');
++ let value:any;try{value=JSON.parse(clean);}catch{throw new Error('AI 未返回有效的图书信息，请重试或手动填写。');}
++ if(!value||typeof value!=='object'||Array.isArray(value))throw new Error('AI 返回的图书信息格式不正确。');
++ const result:AiBookMetadata={};for(const key of ['name','author','publisher','description'] as const){if(typeof value[key]==='string'&&value[key].trim())result[key]=value[key].trim().slice(0,key==='description'?6000:300);}
++ return result;
++}
++export function fillMissingBookMetadata(draft:BookMetadataDraft,proposal:AiBookMetadata):BookMetadataDraft {
++ const result={...draft};for(const key of ['name','author','publisher','description'] as const){if(!draft[key].trim()&&proposal[key])result[key]=proposal[key]!;}return result;
++}
+diff --git a/src/reader-ui/library/BookMetadataPanel.test.tsx b/src/reader-ui/library/BookMetadataPanel.test.tsx
+index 70772f2..d978b9d 100644
+--- a/src/reader-ui/library/BookMetadataPanel.test.tsx
++++ b/src/reader-ui/library/BookMetadataPanel.test.tsx
+@@ -87,3 +87,16 @@ it('allows an unchanged draft to close without a save or deletion', async () =>
+   expect(close).toHaveBeenCalledTimes(1);
+   expect(save).not.toHaveBeenCalled();
+ });
++it('fills only empty metadata into the draft and waits for explicit save',async()=>{
++ const original={...book,description:''},save=jest.fn(async()=>{}),ai=jest.fn(async()=>({name:'Wrong title',description:'AI 简介'}));
++ act(()=>root.render(<BookMetadataPanel book={original} initialCover="" onSave={save} onClose={()=>{}} onLookup={async()=>[]} onAiFill={ai}/>));
++ await click('AI 补齐空缺信息');
++ expect(host.querySelector('textarea')!.value).toBe('AI 简介');expect(original.description).toBe('');expect(save).not.toHaveBeenCalled();expect(host.textContent).toContain('请核对后保存');
++ await click('保存信息');expect(save.mock.calls[0][0]).toMatchObject({name:'Original',description:'AI 简介'});
++});
++it('ignores a late AI response after stopping the request',async()=>{
++ let finish:any,signal:AbortSignal;const ai=(_draft:any,next:AbortSignal)=>{signal=next;return new Promise<any>(resolve=>{finish=resolve;});};
++ const original={...book,description:''};act(()=>root.render(<BookMetadataPanel book={original} initialCover="" onSave={async()=>{}} onClose={()=>{}} onLookup={async()=>[]} onAiFill={ai}/>));
++ await click('AI 补齐空缺信息');await click('停止补齐');expect(signal!.aborted).toBe(true);
++ await act(async()=>finish({description:'Late'}));expect(host.querySelector('textarea')!.value).toBe('');
++});
+diff --git a/src/reader-ui/library/BookMetadataPanel.tsx b/src/reader-ui/library/BookMetadataPanel.tsx
+index 57bdcd5..1a19f3a 100644
+--- a/src/reader-ui/library/BookMetadataPanel.tsx
++++ b/src/reader-ui/library/BookMetadataPanel.tsx
+@@ -5,6 +5,7 @@ import type { BookMetadataDraft } from '../adapters/bookMetadata';
+ import { Dialog } from '../overlays/Dialog';
+ import { Button, Field, Input, Textarea, Message } from '../primitives/Controls';
+ import css from './LibraryTasks.module.css';
++import {fillMissingBookMetadata,AiBookMetadata} from '../adapters/aiBookMetadata';
+ export interface MetadataResult {
+   name?: string;
+   author?: string;
+@@ -20,6 +21,7 @@ interface Props {
+   onLookup: (name: string, author: string) => Promise<(MetadataResult & {
+     key: string;
+   })[]>;
++  onAiFill?: (draft:BookMetadataDraft,signal:AbortSignal)=>Promise<AiBookMetadata>;
+   locate?: () => Promise<void>;
+   relink?: () => Promise<string | undefined>;
+ }
+@@ -29,6 +31,7 @@ export function BookMetadataPanel({
+   onSave,
+   onClose,
+   onLookup,
++  onAiFill,
+   locate,
+   relink
+ }: Props) {
+@@ -45,18 +48,21 @@ export function BookMetadataPanel({
+     [busy, setBusy] = React.useState(false),
+     [lookup, setLookup] = React.useState(false),
+     [discard, setDiscard] = React.useState(false);
++  const [aiBusy,setAiBusy]=React.useState(false),[aiStatus,setAiStatus]=React.useState('');
++  const aiAbort=React.useRef<AbortController|null>(null);
+   const title = React.useRef<HTMLInputElement>(null),
+     version = React.useRef(0),
+     running = React.useRef(false);
+   React.useEffect(() => {
+     version.current++;
++    aiAbort.current?.abort();setAiBusy(false);setAiStatus('');
+     setDraft(initial);
+     setPreview(initialCover);
+     setError('');
+     setBusy(false);
+     running.current = false;
+     return () => {
+-      version.current++;
++      version.current++;aiAbort.current?.abort();
+     };
+   }, [initial, initialCover]);
+   const update = (key: keyof BookMetadataDraft, value: string) => setDraft(old => ({
+@@ -65,10 +71,11 @@ export function BookMetadataPanel({
+   }));
+   const close = () => {
+     if (busy) return;
++    aiAbort.current?.abort();
+     if (JSON.stringify(draft) !== JSON.stringify(initial)) setDiscard(true);else onClose();
+   };
+   const save = async () => {
+-    if (running.current) return;
++    if (running.current || aiBusy) return;
+     running.current = true;
+     setBusy(true);
+     setError('');
+@@ -85,6 +92,17 @@ export function BookMetadataPanel({
+       }
+     }
+   };
++  const fillWithAi=async()=>{
++    if(!onAiFill||busy||aiAbort.current)return;
++    const controller=new AbortController();aiAbort.current=controller;const token=version.current;
++    setAiBusy(true);setError('');setAiStatus('');
++    try{const proposal=await onAiFill(draft,controller.signal);
++      if(token!==version.current||controller.signal.aborted)return;
++      const next=fillMissingBookMetadata(draft,proposal);setDraft(next);
++      setAiStatus(JSON.stringify(next)===JSON.stringify(draft)?'没有可补齐的空缺字段，可继续手动编辑。':'已补齐空缺字段。AI 信息可能有误，请核对后保存。');
++    }catch(reason){if(token===version.current&&!controller.signal.aborted)setError(reason instanceof Error?reason.message:'AI 补齐失败，请重试。');}
++    finally{if(aiAbort.current===controller){aiAbort.current=null;if(token===version.current)setAiBusy(false);}}
++  };
+   const selectCover = (file?: File) => {
+     if (!file) return;
+     const token = version.current;
+@@ -100,15 +118,15 @@ export function BookMetadataPanel({
+     };
+     reader.readAsDataURL(file);
+   };
+-  return <><Dialog open label="编辑图书信息" description={book.name} initialFocus={title} onClose={close} footer={<><Button disabled={busy} onClick={close}>取消</Button><Button disabled={busy} variant="solid" tone="accent" onClick={save}>{busy ? '保存中…' : '保存信息'}</Button></>}><div className={css.form}><div className={css.coverRow}>{preview && <img className={css.cover} src={preview} alt="当前封面" />}<div className={css.form}><Field label="更换封面"><FileUpload.Root accept="image/*" maxFiles={1} disabled={busy} onFilesChange={files => selectCover(files[0])} onRejectedFilesChange={files => {
++  return <><Dialog open label="编辑图书信息" description={book.name} initialFocus={title} onClose={close} footer={<><Button disabled={busy || aiBusy} onClick={close}>取消</Button><Button disabled={busy || aiBusy} variant="solid" tone="accent" onClick={save}>{busy ? '保存中…' : '保存信息'}</Button></>}><div className={css.form}><div className={css.coverRow}>{preview && <img className={css.cover} src={preview} alt="当前封面" />}<div className={css.form}><Field label="更换封面"><FileUpload.Root accept="image/*" maxFiles={1} disabled={busy || aiBusy} onFilesChange={files => selectCover(files[0])} onRejectedFilesChange={files => {
+                 if (files.length) setError('请选择有效的图片文件');
+-              }}><FileUpload.HiddenInput /><FileUpload.Trigger>选择封面图片</FileUpload.Trigger></FileUpload.Root></Field><Button disabled={busy} onClick={() => setLookup(true)}>查找图书元数据</Button></div></div><Field label="书名"><Input ref={title} disabled={busy} value={draft.name} onChange={e => update('name', e.currentTarget.value)} /></Field><Field label="作者"><Input disabled={busy} value={draft.author} onChange={e => update('author', e.currentTarget.value)} /></Field><Field label="出版社"><Input disabled={busy} value={draft.publisher} onChange={e => update('publisher', e.currentTarget.value)} /></Field><Field label="简介"><Textarea rows={5} disabled={busy} value={draft.description} onChange={e => update('description', e.currentTarget.value)} /></Field>{relink && <section className={css.form}><h3>图书文件</h3><p className={css.path}>{draft.path || '尚未关联文件'}</p><div className={css.row}>{locate && <Button disabled={busy} onClick={async () => {
++              }}><FileUpload.HiddenInput /><FileUpload.Trigger>选择封面图片</FileUpload.Trigger></FileUpload.Root></Field><Button disabled={busy || aiBusy} onClick={() => setLookup(true)}>查找图书元数据</Button>{onAiFill&&<Button disabled={busy} onClick={()=>{if(aiBusy){aiAbort.current?.abort();aiAbort.current=null;setAiBusy(false);}else void fillWithAi();}}>{aiBusy?'停止补齐':'AI 补齐空缺信息'}</Button>}</div></div><Field label="书名"><Input ref={title} disabled={busy || aiBusy} value={draft.name} onChange={e => update('name', e.currentTarget.value)} /></Field><Field label="作者"><Input disabled={busy || aiBusy} value={draft.author} onChange={e => update('author', e.currentTarget.value)} /></Field><Field label="出版社"><Input disabled={busy || aiBusy} value={draft.publisher} onChange={e => update('publisher', e.currentTarget.value)} /></Field><Field label="简介"><Textarea rows={5} disabled={busy || aiBusy} value={draft.description} onChange={e => update('description', e.currentTarget.value)} /></Field>{relink && <section className={css.form}><h3>图书文件</h3><p className={css.path}>{draft.path || '尚未关联文件'}</p><div className={css.row}>{locate && <Button disabled={busy || aiBusy} onClick={async () => {
+               try {
+                 await locate();
+               } catch (reason) {
+                 setError(reason instanceof Error ? reason.message : '无法定位图书');
+               }
+-            }}>在文件夹中显示</Button>}<Button disabled={busy} onClick={async () => {
++            }}>在文件夹中显示</Button>}<Button disabled={busy || aiBusy} onClick={async () => {
+               const token = version.current;
+               try {
+                 const path = await relink();
+@@ -116,7 +134,7 @@ export function BookMetadataPanel({
+               } catch (reason) {
+                 if (token === version.current) setError(reason instanceof Error ? reason.message : '无法关联文件');
+               }
+-            }}>重新关联文件</Button></div></section>}{error && <Message error>{error}</Message>}</div></Dialog>{lookup && <MetadataSearchPanel initialName={draft.name} initialAuthor={draft.author} onLookup={onLookup} onClose={() => setLookup(false)} onApply={value => {
++            }}>重新关联文件</Button></div></section>}{aiStatus&&<Message>{aiStatus}</Message>}{error && <Message error>{error}</Message>}</div></Dialog>{lookup && <MetadataSearchPanel initialName={draft.name} initialAuthor={draft.author} onLookup={onLookup} onClose={() => setLookup(false)} onApply={value => {
+       setDraft(old => ({
+         ...old,
+         ...value
+diff --git a/src/reader-ui/reader/AiPanel.module.css b/src/reader-ui/reader/AiPanel.module.css
+index 578c673..e612174 100644
+--- a/src/reader-ui/reader/AiPanel.module.css
++++ b/src/reader-ui/reader/AiPanel.module.css
+@@ -19,3 +19,17 @@
+ .label { font-size:14px;font-weight:600; }.empty { color:var(--ui-secondary);line-height:1.7; }.empty h3 { margin:0; }
+ 
+ .selection,.feedback,.empty { flex-shrink:0; }
++
++.selectionHeader{display:flex;align-items:center;justify-content:space-between;gap:8px;}
++.selection{padding:10px 14px;gap:6px;font-size:13px;}
++.selection blockquote{max-height:64px;color:var(--ui-secondary);}
++.conversation{align-content:start;gap:22px;min-height:140px;padding:16px;border:1px solid var(--ui-border-subtle);border-radius:12px;background:var(--ui-base);}
++.assistant{border:0;border-radius:0;padding:0;background:transparent;}
++.user{margin-inline-start:24px;padding:12px 14px;}
++.role{font-size:12px;letter-spacing:.03em;margin-bottom:10px;}
++.markdown{font-size:14px;line-height:1.85;}
++.markdown p{margin:0 0 12px;}
++.answerActions{padding-block:2px 8px;gap:4px;border-bottom:1px solid var(--ui-border-subtle);}
++.composer{padding:12px;border:1px solid var(--ui-border-subtle);border-radius:12px;background:var(--ui-subtle);gap:10px;}
++.quickPrompts summary{font-size:12px;color:var(--ui-secondary);cursor:pointer;padding-block:4px;}
++.quickPrompts[open] .actions{margin-top:8px;}
+diff --git a/src/reader-ui/reader/AiPanel.tsx b/src/reader-ui/reader/AiPanel.tsx
+index 8462f90..c7247ee 100644
+--- a/src/reader-ui/reader/AiPanel.tsx
++++ b/src/reader-ui/reader/AiPanel.tsx
+@@ -19,5 +19,5 @@ export function AiPanel(p:Props) {
+  const action=async(command:()=>void|Promise<void>,success:string)=>{
+   setActionError('');setStatus('');try{await command();if(mounted.current)setStatus(success);}catch(reason){if(mounted.current)setActionError(reason instanceof Error?reason.message:'操作失败，请重试');}
+  };
+- return <section className={css.panel} aria-label="AI 问书"><header className={css.context}><div><strong>{p.bookTitle || '当前图书'}</strong>{p.chapter&&<span>{p.chapter}</span>}</div>{p.busy&&<Button size="sm" onClick={p.onStop}>停止等待</Button>}</header>{p.selectedText&&<section className={css.selection} aria-label="所选原文"><strong>选中文字</strong><blockquote>{p.selectedText}</blockquote><Button size="sm" disabled={p.busy} onClick={p.onRemoveSelection}>移除选中文字</Button></section>}{p.configured===null?<Message>正在读取 AI 问书配置…</Message>:!p.configured?<section className={css.empty}><h3>{p.configurationError?'暂时无法连接 AI 问书':'尚未配置 AI 问书'}</h3><p>{p.configurationError || (p.embedded?'请在 Obsidian 的 Reader OS 设置中配置接口地址、模型和 API Key。':'选择已配置的阅读助手服务，或前往设置添加服务。')}</p><div className={css.actions}>{p.canConfigure&&<Button onClick={p.onConfigure}>前往 AI 问书设置</Button>}<Button onClick={p.onRefresh}>重新检查配置</Button></div></section>:null}{!p.embedded&&<Select label="阅读助手服务" value={p.service} options={[{value:'',label:'请选择服务'},...p.services]} onChange={p.onService}/>}{p.configured&&<><div ref={p.conversationRef} className={css.conversation} aria-label="问书对话">{!p.messages.length&&!p.busy&&<p className={css.empty}>可以从章节摘要、概念解释或你自己的问题开始。</p>}{p.messages.map((message,index)=><article key={`${index}:${message.role}`} className={message.role==='user'?css.user:css.assistant}><span className={css.role}>{message.role==='user'?'你':'AI 问书'}</span><div className={css.markdown} dangerouslySetInnerHTML={{__html:DOMPurify.sanitize(String(marked.parse(message.content,{async:false})))}}/></article>)}{p.answer&&<article className={css.assistant}><span className={css.role}>AI 问书</span><div className={css.markdown} dangerouslySetInnerHTML={{__html:DOMPurify.sanitize(String(marked.parse(p.answer,{async:false})))}}/></article>}{p.busy&&<Message>正在结合阅读内容思考…</Message>}</div>{p.error&&<div className={css.feedback}><Message error>{p.error}</Message>{p.failedQuestion&&<Button onClick={p.onRetry}>重试上次问题</Button>}</div>}{p.hasAnswer&&!p.busy&&<div className={css.actions} aria-label="回答操作"><Button onClick={()=>void action(p.onCopy,'回答已复制')}>复制回答</Button><Button onClick={()=>p.inputRef.current?.focus()}>继续追问</Button><Button onClick={p.onPoster}>生成海报</Button></div>}<form className={css.composer} onSubmit={event=>{event.preventDefault();p.onSend(p.question);}}><div className={css.actions}>{['总结当前章节','解释核心概念','提炼关键观点'].map(question=><Button key={question} size="sm" disabled={p.busy} onClick={()=>p.onSend(question)}>{question}</Button>)}</div><Field label="你的问题"><Textarea ref={p.inputRef} aria-label="你的问题" placeholder="问问这本书…" value={p.question} onChange={event=>p.onQuestion(event.target.value)} onKeyDown={event=>{if(event.key==='Enter'&&!event.shiftKey&&!event.nativeEvent.isComposing){event.preventDefault();p.onSend(p.question);}}}/></Field><div className={css.actions}>{!p.busy&&<Button variant="solid" tone="accent" type="submit" disabled={!p.question.trim()}>发送问题</Button>}<Button disabled={!p.messages.length||p.busy} onClick={()=>void action(p.onExport,'对话文件已生成')}>导出对话</Button></div></form></>}{actionError&&<Message error>{actionError}</Message>}{status&&<Message>{status}</Message>}</section>;
++ return <section className={css.panel} aria-label="AI 问书"><header className={css.context}><div><strong>{p.bookTitle || '当前图书'}</strong>{p.chapter&&<span>{p.chapter}</span>}</div>{p.busy&&<Button size="sm" onClick={p.onStop}>停止等待</Button>}</header>{p.selectedText&&<section className={css.selection} aria-label="所选原文"><div className={css.selectionHeader}><strong>选中文字</strong><Button size="xs" variant="ghost" tone="neutral" disabled={p.busy} onClick={p.onRemoveSelection}>移除选中文字</Button></div><blockquote>{p.selectedText}</blockquote></section>}{p.configured===null?<Message>正在读取 AI 问书配置…</Message>:!p.configured?<section className={css.empty}><h3>{p.configurationError?'暂时无法连接 AI 问书':'尚未配置 AI 问书'}</h3><p>{p.configurationError || (p.embedded?'请在 Obsidian 的 Reader OS 设置中配置接口地址、模型和 API Key。':'选择已配置的阅读助手服务，或前往设置添加服务。')}</p><div className={css.actions}>{p.canConfigure&&<Button onClick={p.onConfigure}>前往 AI 问书设置</Button>}<Button onClick={p.onRefresh}>重新检查配置</Button></div></section>:null}{!p.embedded&&<Select label="阅读助手服务" value={p.service} options={[{value:'',label:'请选择服务'},...p.services]} onChange={p.onService}/>}{p.configured&&<><div ref={p.conversationRef} className={css.conversation} aria-label="问书对话">{!p.messages.length&&!p.busy&&<p className={css.empty}>可以从章节摘要、概念解释或你自己的问题开始。</p>}{p.messages.map((message,index)=><article key={`${index}:${message.role}`} className={message.role==='user'?css.user:css.assistant}><span className={css.role}>{message.role==='user'?'你':'AI 问书'}</span><div className={css.markdown} dangerouslySetInnerHTML={{__html:DOMPurify.sanitize(String(marked.parse(message.content,{async:false})))}}/></article>)}{p.answer&&<article className={css.assistant}><span className={css.role}>AI 问书</span><div className={css.markdown} dangerouslySetInnerHTML={{__html:DOMPurify.sanitize(String(marked.parse(p.answer,{async:false})))}}/></article>}{p.busy&&<Message>正在结合阅读内容思考…</Message>}</div>{p.error&&<div className={css.feedback}><Message error>{p.error}</Message>{p.failedQuestion&&<Button onClick={p.onRetry}>重试上次问题</Button>}</div>}{p.hasAnswer&&!p.busy&&<div className={`${css.actions} ${css.answerActions}`} aria-label="回答操作"><Button size="sm" variant="ghost" tone="neutral" onClick={()=>void action(p.onCopy,'回答已复制')}>复制回答</Button><Button size="sm" variant="ghost" tone="neutral" onClick={()=>p.inputRef.current?.focus()}>继续追问</Button><Button size="sm" variant="ghost" tone="neutral" onClick={p.onPoster}>生成海报</Button></div>}<form className={css.composer} onSubmit={event=>{event.preventDefault();p.onSend(p.question);}}><details className={css.quickPrompts}><summary>快捷提问</summary><div className={css.actions}>{['总结当前章节','解释核心概念','提炼关键观点'].map(question=><Button key={question} size="sm" variant="ghost" tone="neutral" disabled={p.busy} onClick={()=>p.onSend(question)}>{question}</Button>)}</div></details><Field label="你的问题"><Textarea ref={p.inputRef} aria-label="你的问题" placeholder="问问这本书…" value={p.question} onChange={event=>p.onQuestion(event.target.value)} onKeyDown={event=>{if(event.key==='Enter'&&!event.shiftKey&&!event.nativeEvent.isComposing){event.preventDefault();p.onSend(p.question);}}}/></Field><div className={css.actions}>{!p.busy&&<Button variant="solid" tone="accent" type="submit" disabled={!p.question.trim()}>发送问题</Button>}<Button size="sm" variant="ghost" tone="neutral" disabled={!p.messages.length||p.busy} onClick={()=>void action(p.onExport,'对话文件已生成')}>导出对话</Button></div></form></>}{actionError&&<Message error>{actionError}</Message>}{status&&<Message>{status}</Message>}</section>;
+ }
+diff --git a/src/reader-ui/reader/AiSharePanel.tsx b/src/reader-ui/reader/AiSharePanel.tsx
+index daadd1d..c0474de 100644
+--- a/src/reader-ui/reader/AiSharePanel.tsx
++++ b/src/reader-ui/reader/AiSharePanel.tsx
+@@ -6,12 +6,13 @@ import {ReaderCenterAiPosterContent,renderReaderCenterAiPosterCanvas} from '../.
+ import css from '../knowledge/KnowledgeSharePanel.module.css';
+ export function AiSharePanel({poster,onClose}:{poster:ReaderCenterAiPosterContent;onClose:()=>void}) {
+  const [preview,setPreview]=React.useState(''),[error,setError]=React.useState(''),[status,setStatus]=React.useState(''),[busy,setBusy]=React.useState(false);
++ const cached=React.useRef<HTMLCanvasElement|null>(null);
+  const generation=React.useRef(0),pending=React.useRef(false);
+- React.useEffect(()=>{generation.current++;pending.current=false;setBusy(false);setStatus('');try{setPreview(renderReaderCenterAiPosterCanvas(poster).toDataURL('image/png'));setError('');}catch(reason){setError(reason instanceof Error?reason.message:'海报生成失败');}return()=>{generation.current++;};},[poster]);
++ React.useEffect(()=>{generation.current++;pending.current=false;setBusy(false);setStatus('');try{cached.current=renderReaderCenterAiPosterCanvas(poster);setPreview(cached.current.toDataURL('image/png'));setError('');}catch(reason){setError(reason instanceof Error?reason.message:'海报生成失败');}return()=>{generation.current++;};},[poster]);
+  const run=async(copy:boolean)=>{
+   if(pending.current)return;pending.current=true;setBusy(true);setError('');setStatus('');const token=generation.current;
+   try {
+-   const canvas=renderReaderCenterAiPosterCanvas(poster),blob=await new Promise<Blob>((resolve,reject)=>canvas.toBlob(blob=>blob?resolve(blob):reject(new Error('海报生成失败，请重试')),'image/png'));
++   const canvas=cached.current;if(!canvas)throw new Error('请重新打开海报预览');const blob=await new Promise<Blob>((resolve,reject)=>canvas.toBlob(blob=>blob?resolve(blob):reject(new Error('海报生成失败，请重试')),'image/png'));
+    if(token!==generation.current)return;
+    if(copy){if(!navigator.clipboard?.write||typeof ClipboardItem==='undefined')throw new Error('当前环境不支持复制图片，请导出 PNG');await navigator.clipboard.write([new ClipboardItem({'image/png':blob})]);}
+    else saveAs(blob,`${(poster.bookTitle||'Reader-OS').replace(/[\\/:*?"<>|]/g,'-')}-AI阅读洞察.png`);
+diff --git a/src/reader-ui/reader/AppearancePanel.module.css b/src/reader-ui/reader/AppearancePanel.module.css
+index f0dfbcd..105d86a 100644
+--- a/src/reader-ui/reader/AppearancePanel.module.css
++++ b/src/reader-ui/reader/AppearancePanel.module.css
+@@ -13,3 +13,9 @@
+ .fontChoice{display:flex;position:relative;min-inline-size:0;}
+ .fontName.fontName{inline-size:100%;min-block-size:54px;white-space:normal;overflow-wrap:anywhere;padding-inline-end:36px;}
+ .fontFavorite.fontFavorite{position:absolute;inset-inline-end:2px;inset-block-start:50%;transform:translateY(-50%);min-block-size:32px;}
++
++.precision summary{font-size:12px;color:var(--ui-secondary);cursor:pointer;}
++.precision[open] .exact{margin-top:10px;}
++.advancedOptions{padding:14px;border:1px solid var(--ui-border-subtle);border-radius:12px;background:var(--ui-subtle);}
++.advancedOptions>summary{cursor:pointer;font-size:14px;font-weight:600;}
++.advancedOptions[open]>div{margin-top:18px;display:grid;gap:18px;}
+diff --git a/src/reader-ui/reader/AppearancePanel.tsx b/src/reader-ui/reader/AppearancePanel.tsx
+index 738c260..64b05e9 100644
+--- a/src/reader-ui/reader/AppearancePanel.tsx
++++ b/src/reader-ui/reader/AppearancePanel.tsx
+@@ -1,7 +1,6 @@
+ import React from 'react';
+ import { Tabs } from '@flowstack-ui/brick';
+ import { Button, Message } from '../primitives/Controls';
+-import { AppAppearanceControl } from '../settings/AppAppearanceControl';
+ import css from './AppearancePanel.module.css';
+ export function AppearancePanel({
+   reading,
+@@ -24,7 +23,7 @@ export function AppearancePanel({
+       active.current = false;
+     };
+   }, []);
+-  return <div className={css.appearance}><Tabs.Root defaultValue="reading"><Tabs.List aria-label="外观设置"><Tabs.Trigger value="reading">字体</Tabs.Trigger><Tabs.Trigger value="advanced">排版与设置</Tabs.Trigger></Tabs.List><Tabs.Content value="reading" keepMounted inset="none"><div className={css.fields}>{typography}</div></Tabs.Content><Tabs.Content value="advanced" keepMounted inset="none"><div className={css.fields}><section className={css.group}><h3>主题</h3><AppAppearanceControl /></section><section className={css.group}><h3>阅读方式</h3>{reading}</section>{advanced}<Button disabled={busy} onClick={async () => {
++  return <div className={css.appearance}><Tabs.Root defaultValue="reading"><Tabs.List aria-label="外观设置"><Tabs.Trigger value="reading">字体</Tabs.Trigger><Tabs.Trigger value="advanced">排版与设置</Tabs.Trigger></Tabs.List><Tabs.Content value="reading" keepMounted inset="none"><div className={css.fields}>{typography}</div></Tabs.Content><Tabs.Content value="advanced" keepMounted inset="none"><div className={css.fields}><section className={css.group}>{reading}</section>{advanced}<Button size="sm" variant="ghost" tone="neutral" disabled={busy} onClick={async () => {
+             if (busy) return;
+             setBusy(true);
+             setError('');
+diff --git a/src/reader-ui/reader/NumericPreference.tsx b/src/reader-ui/reader/NumericPreference.tsx
+index a70421b..09115de 100644
+--- a/src/reader-ui/reader/NumericPreference.tsx
++++ b/src/reader-ui/reader/NumericPreference.tsx
+@@ -59,8 +59,8 @@ export function NumericPreference({
+   };
+   return <div className={css.numeric}><div className={css.numericHeading}><span>{label}</span><output>{draft ?? '—'}</output></div><Slider.Root aria-label={label} value={[draft ?? value]} min={min} max={max} step={step} readOnly={busy} onValueChange={values => setDraft(values[0])} onValueCommit={values => {
+       void commit(values[0]);
+-    }}><Slider.Track><Slider.Range /></Slider.Track><Slider.Thumb index={0} /></Slider.Root>{!compact && <form className={css.exact} onSubmit={event => {
++    }}><Slider.Track><Slider.Range /></Slider.Track><Slider.Thumb index={0} /></Slider.Root>{!compact && <details className={css.precision}><summary>精确调整</summary><form className={css.exact} onSubmit={event => {
+       event.preventDefault();
+       void commit(draft);
+-    }}><Field label={`${label}精确值`}><NumberInput.Root value={draft} min={min} max={max} step={step} clampOnBlur readOnly={busy} onValueChange={setDraft}><NumberInput.Input /><NumberInput.Decrement aria-label={`减少${label}`} /><NumberInput.Increment aria-label={`增加${label}`} /></NumberInput.Root></Field><Button type="submit" aria-disabled={busy}>{busy ? '应用中…' : '应用'}</Button></form>}{error && <Message error>{error}</Message>}</div>;
++    }}><Field label={`${label}精确值`}><NumberInput.Root value={draft} min={min} max={max} step={step} clampOnBlur readOnly={busy} onValueChange={setDraft}><NumberInput.Input /><NumberInput.Decrement aria-label={`减少${label}`} /><NumberInput.Increment aria-label={`增加${label}`} /></NumberInput.Root></Field><Button type="submit" aria-disabled={busy}>{busy ? '应用中…' : '应用'}</Button></form></details>}{error && <Message error>{error}</Message>}</div>;
+ }
+diff --git a/src/utils/reader/readerCenterAiPoster.test.ts b/src/utils/reader/readerCenterAiPoster.test.ts
+index 04f3de6..752bc62 100644
+--- a/src/utils/reader/readerCenterAiPoster.test.ts
++++ b/src/utils/reader/readerCenterAiPoster.test.ts
+@@ -52,3 +52,14 @@ describe("Reader Center AI answer poster", () => {
+     expect(poster.points.every((point) => !/[：:]\s*$/.test(point))).toBe(true);
+   });
+ });
++
++it('wraps long metadata and grows the canvas to keep all poster text above the footer',()=>{
++ const draw:any[]=[];const ctx:any={font:'',fillStyle:'',measureText:(text:string)=>({width:Array.from(text).length*(Number((ctx.font.match(/(\d+)px/)||[])[1])||30)}),fillText:(text:string,x:number,y:number)=>draw.push({text,x,y,width:ctx.measureText(text).width}),fillRect:()=>{},beginPath:()=>{},roundRect:()=>{},fill:()=>{},moveTo:()=>{},lineTo:()=>{},stroke:()=>{}};
++ const original=HTMLCanvasElement.prototype.getContext;HTMLCanvasElement.prototype.getContext=(()=>ctx) as any;
++ try{const canvas=require('./readerCenterAiPoster').renderReaderCenterAiPosterCanvas({title:'标题'.repeat(30),bookTitle:'很长的书名'.repeat(30),chapter:'很长的章节'.repeat(30),quote:'引用'.repeat(80),points:Array(4).fill('完整论点'.repeat(90)),summary:'总结'.repeat(90)});
++ const content=draw.filter(item=>!item.text.startsWith('Lucas Reader OS'));
++ expect(content.every(item=>item.x+item.width<=950)).toBe(true);
++ expect(Math.max(...content.map(item=>item.y))).toBeLessThan(canvas.height-130);
++ expect(canvas.height).toBeGreaterThan(1440);
++ }finally{HTMLCanvasElement.prototype.getContext=original;}
++});
+diff --git a/src/utils/reader/readerCenterAiPoster.ts b/src/utils/reader/readerCenterAiPoster.ts
+index 70f3f1b..171122f 100644
+--- a/src/utils/reader/readerCenterAiPoster.ts
++++ b/src/utils/reader/readerCenterAiPoster.ts
+@@ -146,82 +146,31 @@ const wrapCanvasText = (
+   return lines;
+ };
+ 
+-export const renderReaderCenterAiPosterCanvas = (
+-  poster: ReaderCenterAiPosterContent
+-): HTMLCanvasElement => {
+-  const canvas = document.createElement("canvas");
+-  canvas.width = 1080;
+-  canvas.height = 1440;
+-  const ctx = canvas.getContext("2d");
+-  if (!ctx) return canvas;
+-
+-  ctx.fillStyle = "#eef8ff";
+-  ctx.fillRect(0, 0, canvas.width, canvas.height);
+-  ctx.fillStyle = "#ffffff";
+-  ctx.beginPath();
+-  const x = 76, y = 80, w = 928, h = 1240, r = 34;
+-  ctx.roundRect(x, y, w, h, r);
+-  ctx.fill();
+-
+-  const left = 132;
+-  const maxWidth = 816;
+-  let cursorY = 176;
+-  ctx.fillStyle = "#111827";
+-  ctx.font = '700 58px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+-  for (const line of wrapCanvasText(ctx, poster.title, maxWidth).slice(0, 3)) {
+-    ctx.fillText(line, left, cursorY);
+-    cursorY += 78;
+-  }
+-
+-  ctx.fillStyle = "#9aa4b2";
+-  ctx.font = '400 27px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+-  const meta = [poster.bookTitle, poster.chapter].filter(Boolean).join(" · ");
+-  ctx.fillText(meta || "Lucas Reader OS · AI 阅读洞察", left, cursorY + 10);
+-  cursorY += 82;
+-
+-  if (poster.quote) {
+-    const quoteLines = wrapCanvasText(ctx, poster.quote, maxWidth - 56).slice(0, 3);
+-    const quoteHeight = Math.max(92, quoteLines.length * 42 + 48);
+-    ctx.fillStyle = "#f4f7fa";
+-    ctx.beginPath();
+-    ctx.roundRect(left, cursorY - 20, maxWidth, quoteHeight, 20);
+-    ctx.fill();
+-    ctx.fillStyle = "#64748b";
+-    ctx.font = '400 27px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+-    quoteLines.forEach((line, index) => {
+-      ctx.fillText(line, left + 28, cursorY + 22 + index * 42);
+-    });
+-    cursorY += quoteHeight + 34;
+-  }
+-
+-  poster.points.slice(0, 4).forEach((point, index) => {
+-    ctx.fillStyle = "#3f79b7";
+-    ctx.font = '650 32px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+-    ctx.fillText(`${String(index + 1).padStart(2, "0")}`, left, cursorY);
+-    ctx.fillStyle = "#111827";
+-    ctx.font = '500 31px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+-    const lines = wrapCanvasText(ctx, point, maxWidth - 58).slice(0, 4);
+-    lines.forEach((line, lineIndex) => ctx.fillText(line, left + 56, cursorY + lineIndex * 48));
+-    cursorY += Math.max(86, lines.length * 48 + 34);
+-  });
+-
+-  if (poster.summary && cursorY < 1160) {
+-    ctx.strokeStyle = "#e3e8ef";
+-    ctx.beginPath();
+-    ctx.moveTo(left, cursorY);
+-    ctx.lineTo(left + maxWidth, cursorY);
+-    ctx.stroke();
+-    cursorY += 54;
+-    ctx.fillStyle = "#374151";
+-    ctx.font = '400 29px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+-    for (const line of wrapCanvasText(ctx, poster.summary, maxWidth).slice(0, 5)) {
+-      ctx.fillText(line, left, cursorY);
+-      cursorY += 44;
+-    }
+-  }
+-
+-  ctx.fillStyle = "#8a96a6";
+-  ctx.font = '500 25px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+-  ctx.fillText("Lucas Reader OS · AI 阅读洞察", left, 1260);
+-  return canvas;
++export const renderReaderCenterAiPosterCanvas = (poster:ReaderCenterAiPosterContent):HTMLCanvasElement => {
++ const canvas=document.createElement("canvas");canvas.width=1080;canvas.height=1440;
++ const ctx=canvas.getContext("2d");if(!ctx)throw new Error("当前环境无法生成海报");
++ const left=132,maxWidth=816;
++ const fonts={title:'700 58px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',meta:'400 27px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',body:'500 31px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif'};
++ const lines=(text:string,font:string,width:number)=>{ctx.font=font;return wrapCanvasText(ctx,text,width);};
++ const title=lines(poster.title,fonts.title,maxWidth),meta=lines([poster.bookTitle,poster.chapter].filter(Boolean).join(" · ")||"Lucas Reader OS · AI 阅读洞察",fonts.meta,maxWidth);
++ const quote=poster.quote?lines(poster.quote,fonts.meta,maxWidth-56):[];
++ const points=poster.points.slice(0,4).map(point=>lines(point,fonts.body,maxWidth-58));
++ const summary=poster.summary?lines(poster.summary,fonts.body,maxWidth):[];
++ let cursor=176;
++ const draws:{text:string;x:number;y:number;font:string;color:string}[]=[];
++ const add=(values:string[],x:number,font:string,color:string,lineHeight:number)=>{values.forEach(text=>{draws.push({text,x,y:cursor,font,color});cursor+=lineHeight;});};
++ add(title,left,fonts.title,"#111827",78);cursor+=12;
++ add(meta,left,fonts.meta,"#788596",40);cursor+=38;
++ let quoteBox:{y:number;height:number}|null=null;
++ if(quote.length){quoteBox={y:cursor-28,height:quote.length*42+48};add(quote,left+28,fonts.meta,"#64748b",42);cursor+=60;}
++ points.forEach((point,index)=>{draws.push({text:String(index+1).padStart(2,"0"),x:left,y:cursor,font:fonts.body,color:"#3f79b7"});add(point,left+58,fonts.body,"#111827",48);cursor+=34;});
++ if(summary.length){cursor+=20;add(summary,left,fonts.body,"#374151",48);}
++ if(cursor+180>30000)throw new Error("海报内容过长，请先精简回答后重试。");
++ canvas.height=Math.max(1440,Math.ceil(cursor+180));
++ ctx.fillStyle="#eef8ff";ctx.fillRect(0,0,canvas.width,canvas.height);
++ ctx.fillStyle="#ffffff";ctx.beginPath();ctx.roundRect(76,80,928,canvas.height-160,34);ctx.fill();
++ if(quoteBox){ctx.fillStyle="#f4f7fa";ctx.beginPath();ctx.roundRect(left,quoteBox.y,maxWidth,quoteBox.height,20);ctx.fill();}
++ draws.forEach(item=>{ctx.font=item.font;ctx.fillStyle=item.color;ctx.fillText(item.text,item.x,item.y);});
++ ctx.font=fonts.meta;ctx.fillStyle="#8a96a6";ctx.fillText("Lucas Reader OS · AI 阅读洞察",left,canvas.height-110);
++ return canvas;
+ };
+-- 
+2.50.1 (Apple Git-155)
+

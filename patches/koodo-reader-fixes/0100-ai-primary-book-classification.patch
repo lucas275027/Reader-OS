@@ -1,0 +1,578 @@
+From 655f0723207fa9a782d44bce30a22dc968f858f5 Mon Sep 17 00:00:00 2001
+From: lucas275027 <lucas.yelei@icloud.com>
+Date: Sun, 25 Oct 2026 20:23:31 +0800
+Subject: [PATCH] Add AI primary classifications with review and independent
+ cross-domain tags
+
+---
+ src/models/Book.ts                            |  3 ++
+ src/models/bookCategories.ts                  |  4 ++
+ .../adapters/bookClassification.test.ts       | 26 +++++++++++
+ src/reader-ui/adapters/bookClassification.ts  | 34 ++++++++++++++
+ src/reader-ui/adapters/bookMetadata.test.ts   |  3 ++
+ src/reader-ui/adapters/bookMetadata.ts        |  6 ++-
+ src/reader-ui/library/BatchActions.tsx        |  2 +-
+ src/reader-ui/library/BookCategoryFilter.tsx  | 19 ++++----
+ .../BookClassificationDialog.module.css       | 19 ++++++++
+ .../library/BookClassificationDialog.test.tsx | 17 +++++++
+ .../library/BookClassificationDialog.tsx      | 46 +++++++++++++++++++
+ src/reader-ui/library/BookInspector.tsx       |  2 +-
+ .../library/BookMetadataPanel.test.tsx        |  2 +-
+ src/reader-ui/library/BookMetadataPanel.tsx   |  5 +-
+ src/reader-ui/library/BookTagPicker.test.tsx  |  4 +-
+ src/reader-ui/library/BookTagPicker.tsx       |  2 +-
+ .../library/LibraryWorkspace.module.css       |  2 +
+ .../library/LibraryWorkspace.test.tsx         |  5 +-
+ src/reader-ui/library/LibraryWorkspace.tsx    | 14 +++---
+ src/reader-ui/planning/ReadingPlanDialog.tsx  |  3 +-
+ src/reader-ui/planning/readingPlan.ts         |  2 +-
+ src/utils/reader/bookMetadataSync.ts          |  8 +++-
+ src/utils/reader/readerCenterHostBridge.ts    |  2 +-
+ 23 files changed, 197 insertions(+), 33 deletions(-)
+ create mode 100644 src/models/bookCategories.ts
+ create mode 100644 src/reader-ui/adapters/bookClassification.test.ts
+ create mode 100644 src/reader-ui/adapters/bookClassification.ts
+ create mode 100644 src/reader-ui/library/BookClassificationDialog.module.css
+ create mode 100644 src/reader-ui/library/BookClassificationDialog.test.tsx
+ create mode 100644 src/reader-ui/library/BookClassificationDialog.tsx
+
+diff --git a/src/models/Book.ts b/src/models/Book.ts
+index 6a11814..bcb8d04 100644
+--- a/src/models/Book.ts
++++ b/src/models/Book.ts
+@@ -1,3 +1,4 @@
++import type {PrimaryCategory} from './bookCategories';
+ class Book {
+   key: string;
+   name: string;
+@@ -12,6 +13,8 @@ class Book {
+   path: string;
+   charset: string;
+   tags?: string[];
++  primaryCategory?: PrimaryCategory;
++  categorySource?: "manual" | "ai";
+   constructor(
+     key: string,
+     name: string,
+diff --git a/src/models/bookCategories.ts b/src/models/bookCategories.ts
+new file mode 100644
+index 0000000..b226bd6
+--- /dev/null
++++ b/src/models/bookCategories.ts
+@@ -0,0 +1,4 @@
++export const PRIMARY_CATEGORIES=['思维与战略','政治与制度','经济与商业'] as const;
++export type PrimaryCategory=typeof PRIMARY_CATEGORIES[number]|'未分类';
++export const validPrimaryCategory=(v:unknown):v is PrimaryCategory=>typeof v==='string'&&[...PRIMARY_CATEGORIES,'未分类'].includes(v);
++export const validCategoryFields=(v:any)=> (v.primaryCategory===undefined||validPrimaryCategory(v.primaryCategory))&&(v.categorySource===undefined||(v.primaryCategory!==undefined&&['manual','ai'].includes(v.categorySource)));
+diff --git a/src/reader-ui/adapters/bookClassification.test.ts b/src/reader-ui/adapters/bookClassification.test.ts
+new file mode 100644
+index 0000000..369d830
+--- /dev/null
++++ b/src/reader-ui/adapters/bookClassification.test.ts
+@@ -0,0 +1,26 @@
++import {classificationInput,parseClassifications,applyClassification,classificationCategoryMatches,classificationFingerprint,ClassificationSaveError} from './bookClassification';
++declare const it:any,expect:any,jest:any;
++const book:any={key:'a',md5:'file',name:'真需求',author:'梁宁',description:'产品与商业',tags:['原有'],path:'/private',cover:'secret'};
++const proposal:any={key:'a',category:'经济与商业',tags:['战略思维'],confidence:'high',reason:'聚焦商业问题',fingerprint:''};
++it('sends bounded book metadata and never sends cover, path or notes',()=>{const input=classificationInput({...book,description:'文'.repeat(8000)});expect(input.description).toHaveLength(1200);expect(JSON.stringify(input)).not.toContain('secret');expect(JSON.stringify(input)).not.toContain('/private');});
++it('allows only one fixed category and flat supplemental tags for requested unique books',()=>{
++ const p={...proposal};delete p.fingerprint;
++ expect(parseClassifications(JSON.stringify({books:[p]}),[book])[0]).toMatchObject({category:'经济与商业',fingerprint:classificationFingerprint(book)});
++ for(const patch of [{category:'新分类'},{category:['经济与商业','思维与战略']},{tags:['政治/制度']},{confidence:'sure'},{key:'other'}])expect(()=>parseClassifications(JSON.stringify({books:[{...p,...patch}]}),[book])).toThrow();
++ expect(()=>parseClassifications(JSON.stringify({books:[p,p]}),[book])).toThrow();expect(()=>parseClassifications('{"books":[]}',[book])).toThrow();
++});
++it('keeps tag membership independent from the one primary category',()=>{expect(classificationCategoryMatches({...book,primaryCategory:'经济与商业'},'思维与战略')).toBe(false);expect(classificationCategoryMatches(book,':unclassified')).toBe(true);expect(classificationCategoryMatches(book,':tag:原有')).toBe(true);});
++it('applies over a fresh record, preserves tags/path, and refuses manual or changed records',async()=>{
++ let current:any={...book,tags:['原有','后来新增'],path:'new-path'};const services:any={get:async()=>current,deleted:()=>false,publish:jest.fn(async(b:any)=>({...b,readerMetadataHeads:['accepted']})),save:async(b:any)=>{current=b},exclusive:async(job:any)=>job()};const p={...proposal,fingerprint:classificationFingerprint(book)};
++ await applyClassification(p,services);expect(current).toMatchObject({primaryCategory:'经济与商业',categorySource:'ai',tags:['原有','后来新增','战略思维'],path:'new-path'});
++ await expect(applyClassification(p,services)).rejects.toThrow();current={...book,primaryCategory:'未分类',categorySource:'manual'};await expect(applyClassification(p,services)).rejects.toThrow();current={...book,name:'changed'};await expect(applyClassification(p,services)).rejects.toThrow();
++});
++it('retries an accepted revision locally without republishing stale heads',async()=>{
++ let current:any={...book},fail=true;const publish=jest.fn(async(b:any)=>({...b,readerMetadataHeads:['accepted']}));const services:any={get:async()=>current,deleted:()=>false,publish,save:async(b:any)=>{if(fail)throw Error('disk');current=b},exclusive:async(job:any)=>job()};let recovery:any;
++ try{await applyClassification({...proposal,fingerprint:classificationFingerprint(book)},services);}catch(e){expect(e).toBeInstanceOf(ClassificationSaveError);recovery=(e as any).recovery;}
++ fail=false;current={...current,path:'relinked'};await applyClassification({...proposal,fingerprint:classificationFingerprint(book)},services,recovery);expect(publish).toHaveBeenCalledTimes(1);expect(current.path).toBe('relinked');expect(current.primaryCategory).toBe('经济与商业');
++});
++it('does not trust AI provenance extras or overwrite newer metadata during recovery',async()=>{
++ const raw={...proposal,manualOverride:true};delete raw.fingerprint;const parsed=parseClassifications(JSON.stringify({books:[raw]}),[book])[0];expect(parsed.manualOverride).toBeUndefined();
++ const publish=jest.fn(),save=jest.fn(),current={...book,name:'新版资料'};const services:any={get:async()=>current,deleted:()=>false,publish,save,exclusive:async(job:any)=>job()};await expect(applyClassification(proposal,services,{before:book,accepted:{...book,primaryCategory:'经济与商业'} as any})).rejects.toThrow('资料已变化');expect(save).not.toHaveBeenCalled();expect(publish).not.toHaveBeenCalled();
++});
+diff --git a/src/reader-ui/adapters/bookClassification.ts b/src/reader-ui/adapters/bookClassification.ts
+new file mode 100644
+index 0000000..d858467
+--- /dev/null
++++ b/src/reader-ui/adapters/bookClassification.ts
+@@ -0,0 +1,34 @@
++import type Book from '../../models/Book';
++import {PRIMARY_CATEGORIES,PrimaryCategory,validPrimaryCategory} from '../../models/bookCategories';
++import {bookMatchesTag,parseBookTags,validBookTags} from './bookTags';
++import {metadataFields} from '../../utils/reader/bookMetadataSync';
++export {PRIMARY_CATEGORIES};
++export interface ClassificationProposal {key:string;category:PrimaryCategory;tags:string[];confidence:'high'|'medium'|'low';reason:string;fingerprint:string;manualOverride?:boolean;}
++export function classificationInput(b:any){return {key:b.key,name:String(b.name||'').slice(0,300),author:String(b.author||'').slice(0,200),publisher:String(b.publisher||'').slice(0,200),description:String(b.description||'').replace(/<[^>]*>/g,'').slice(0,1200),tags:Array.isArray(b.tags)?b.tags.filter((t:any)=>typeof t==='string').slice(0,10).map((t:string)=>t.slice(0,100)):[]};}
++export function classificationFingerprint(b:any){return JSON.stringify([b.md5||'',b.name||'',b.author||'',b.publisher||'',b.description||'']);}
++export function classificationCategoryMatches(book:{primaryCategory?:string;tags?:string[]},value:string){return !value||value===':unclassified'?!value||!book.primaryCategory||book.primaryCategory==='未分类':value.startsWith(':tag:')?bookMatchesTag(book,value.slice(5)):book.primaryCategory===value;}
++export function parseClassifications(raw:string,books:Book[]):ClassificationProposal[]{
++ if(typeof raw!=='string'||raw.length>24000)throw Error('AI 分类结果过长或无效，请重试');let data:any;
++ try{data=JSON.parse(raw.trim().replace(/^```(?:json)?\s*/i,'').replace(/\s*```$/,''));}catch{throw Error('AI 未返回有效分类，请重试');}
++ const list=data?.books,seen=new Set<string>();
++ if(!Array.isArray(list)||list.length!==books.length||!list.length||list.length>8||list.some(p=>!p||typeof p.key!=='string'||!books.some(b=>b.key===p.key)||seen.has(p.key)||!seen.add(p.key)||!validPrimaryCategory(p.category)||!validBookTags(p.tags)||p.tags.length>6||p.tags.some((t:string)=>t.includes('/')||[...PRIMARY_CATEGORIES,'未分类'].includes(t))||!['high','medium','low'].includes(p.confidence)||typeof p.reason!=='string'||!p.reason.trim()||p.reason.length>500))throw Error('AI 分类结果不符合固定分类规则，请重试');
++ return list.map(p=>({key:p.key,category:p.category,tags:[...p.tags],confidence:p.confidence,reason:p.reason.trim(),fingerprint:classificationFingerprint(books.find(b=>b.key===p.key))}));
++}
++export interface ClassificationRecovery {before:Book;accepted:Book;}
++export class ClassificationSaveError extends Error {constructor(public recovery:ClassificationRecovery){super('Vault 已保存，但本机落盘失败；请在本窗口重试保存。');}}
++interface Services {get:(key:string)=>Promise<Book|null>;deleted:(key:string)=>boolean;publish:(book:Book)=>Promise<Book>;save:(book:Book)=>Promise<void>;exclusive:<T>(job:()=>Promise<T>)=>Promise<T>;}
++export function applyClassification(p:ClassificationProposal,services:Services,recovery?:ClassificationRecovery):Promise<Book>{return services.exclusive(async()=>{
++ let current=await services.get(p.key);if(!current||services.deleted(p.key))throw Error('图书已移除，未应用分类');
++ if((current as any).readerMetadataConflicts?.length)throw Error('资料存在同步冲突，请先处理');
++ if(!validPrimaryCategory(p.category)||!validBookTags(p.tags))throw Error('分类或标签无效');
++ if(recovery){
++  if(current.md5!==recovery.before.md5||JSON.stringify(metadataFields(current))!==JSON.stringify(metadataFields(recovery.before))||JSON.stringify((current as any).readerMetadataHeads)!==JSON.stringify((recovery.before as any).readerMetadataHeads))throw Error('资料已变化，请重新打开书架核对已保存分类');
++  const accepted={...current,...metadataFields(recovery.accepted),readerMetadataHeads:(recovery.accepted as any).readerMetadataHeads,readerMetadataConflicts:(recovery.accepted as any).readerMetadataConflicts} as Book;
++  try{await services.save(accepted);}catch{throw new ClassificationSaveError(recovery);}return accepted;
++ }
++ if(current.primaryCategory!==undefined)throw Error('这本书已确定主分类，已保留现有设置');
++ if(classificationFingerprint(current)!==p.fingerprint)throw Error('书籍资料已变化，请重新推荐');
++ const tags=parseBookTags([...(current.tags||[]),...p.tags].join(','));
++ const accepted=await services.publish({...current,primaryCategory:p.category,categorySource:p.manualOverride?'manual':'ai',tags});
++ try{await services.save(accepted);}catch{throw new ClassificationSaveError({before:current,accepted});}return accepted;
++ });}
+diff --git a/src/reader-ui/adapters/bookMetadata.test.ts b/src/reader-ui/adapters/bookMetadata.test.ts
+index c2b868a..1ee4204 100644
+--- a/src/reader-ui/adapters/bookMetadata.test.ts
++++ b/src/reader-ui/adapters/bookMetadata.test.ts
+@@ -88,3 +88,6 @@ it('saves independent book classifications and preserves the source',async()=>{
+  expect(result.tags).toEqual(['系统思考']);expect(book.tags).toBeUndefined();
+  await expect(saveBookMetadata(book,{...book,tags:['bad tag']},{save:async()=>{},saveCover:async()=>{},downloadCover:async()=>''})).rejects.toThrow('分类标签');
+ });
++it('saves one manual primary category independently from supplemental tags',async()=>{
++ const services:any={save:jest.fn(async()=>{}),saveCover:jest.fn(),downloadCover:jest.fn()};const result=await saveBookMetadata({...book,tags:['系统思考']},{...book,primaryCategory:'经济与商业',categorySource:'manual'} as any,services);expect(result).toMatchObject({primaryCategory:'经济与商业',categorySource:'manual',tags:['系统思考']});await expect(saveBookMetadata(book,{...book,primaryCategory:'二级/其他'} as any,services)).rejects.toThrow();
++});
+diff --git a/src/reader-ui/adapters/bookMetadata.ts b/src/reader-ui/adapters/bookMetadata.ts
+index 4fb205f..d8a6106 100644
+--- a/src/reader-ui/adapters/bookMetadata.ts
++++ b/src/reader-ui/adapters/bookMetadata.ts
+@@ -1,3 +1,4 @@
++import {validCategoryFields,PrimaryCategory} from '../../models/bookCategories';
+ import {validBookTags} from './bookTags';
+ import type Book from '../../models/Book';
+ export interface BookMetadataDraft {
+@@ -8,6 +9,8 @@ export interface BookMetadataDraft {
+   path: string;
+   cover?: string;
+   tags?: string[];
++  primaryCategory?:PrimaryCategory;
++  categorySource?:"manual"|"ai";
+ }
+ interface Services {
+   publish?: (book:Book)=>Promise<Book>;
+@@ -16,6 +19,7 @@ interface Services {
+   downloadCover: (url: string) => Promise<string>;
+ }
+ export async function saveBookMetadata(source: Book, draft: BookMetadataDraft, services: Services): Promise<Book> {
++  if(!validCategoryFields(draft))throw Error('主分类无效');
+   if(draft.tags!==undefined&&!validBookTags(draft.tags))throw Error('分类标签格式无效');
+   if (!draft.name.trim()) throw new Error('请填写书名');
+   let next = {
+@@ -25,7 +29,7 @@ export async function saveBookMetadata(source: Book, draft: BookMetadataDraft, s
+     publisher: draft.publisher,
+     description: draft.description,
+     path: draft.path,
+-    ...(draft.tags!==undefined?{tags:[...draft.tags]}:{})
++    ...(draft.tags!==undefined?{tags:[...draft.tags]}:{}),...(draft.primaryCategory!==undefined?{primaryCategory:draft.primaryCategory,categorySource:draft.categorySource||"manual" as const}:{})
+   };
+   if (draft.cover && draft.cover !== source.cover) {
+     next.cover = /^https?:\/\//.test(draft.cover) ? await services.downloadCover(draft.cover) : draft.cover;
+diff --git a/src/reader-ui/library/BatchActions.tsx b/src/reader-ui/library/BatchActions.tsx
+index 7b30c22..7d2f84a 100644
+--- a/src/reader-ui/library/BatchActions.tsx
++++ b/src/reader-ui/library/BatchActions.tsx
+@@ -109,7 +109,7 @@ export function BatchActions(p: BatchActionsProps) {
+         onSelect: () => p.handleDeleteDialog(true)
+       }]} /><Button disabled={busy} onClick={closeSelection}>结束多选</Button></div>{error && !panel && <Message error>{error}</Message>}{status&&!panel&&<Message>{status}</Message>}<Dialog open={!!panel} label={panel==='tags'?'批量添加标签':panel === 'export' ? '批量导出图书内容' : '批量离线工具'} description={`已选择 ${p.selectedBooks.length} 本图书`} triggerRef={panel==='tags'?tagTrigger:trigger} initialFocus={panel==='tags'?tagInput:undefined} footer={panel==='tags'?<><Button disabled={busy} onClick={()=>setPanel(null)}>{tagResult?'关闭':'取消'}</Button>{busy?<Button onClick={()=>{tagAbort.current?.abort();setStatus('正在停止，当前图书保存后不再处理后续图书。');}}>停止后续处理</Button>:<Button variant="solid" tone="accent" disabled={!tagText.trim()} onClick={()=>{if(tagResult&&!retryKeys.length)setPanel(null);else void addTags();}}>{tagResult?retryKeys.length?`重试未完成 · ${retryKeys.length}`:'完成':`添加到所选 ${p.selectedBooks.length} 本`}</Button>}</>:undefined} onClose={() => {
+       if (busy&&panel==='tags'){tagAbort.current?.abort();setStatus('正在停止，当前图书保存后不再处理后续图书。');}else if (!busy) setPanel(null);
+-    }}>{panel==='tags'?<div className={css.form}><p>为所选图书新增分类标签，保留每本书原有的标签，重复标签会自动跳过。</p><BookTagPicker value={tagText} onChange={value=>{setTagText(value);setTagResult(null);setStatus('');setError('');}} suggestions={suggestions} disabled={busy} inputRef={tagInput}/>{busy&&<Message>已处理 {progress.done} / {progress.total} 本图书…</Message>}{!!tagResult?.failed.length&&<ul className={css.failures} aria-label="未完成的图书">{tagResult.failed.map(f=><li key={f.key}><strong>{f.name}</strong><span>{f.error}</span></li>)}</ul>}</div>:panel === 'export' ? <BookExportPanel busy={busy} kinds={['original', 'notes', 'highlights', 'dictionary']} onExport={payload => run(() => executeBatchExport(p.selectedBooks, payload, {
++    }}>{panel==='tags'?<div className={css.form}><p>为所选图书新增跨领域标签，保留每本书原有的标签，重复标签会自动跳过。</p><BookTagPicker value={tagText} onChange={value=>{setTagText(value);setTagResult(null);setStatus('');setError('');}} suggestions={suggestions} disabled={busy} inputRef={tagInput}/>{busy&&<Message>已处理 {progress.done} / {progress.total} 本图书…</Message>}{!!tagResult?.failed.length&&<ul className={css.failures} aria-label="未完成的图书">{tagResult.failed.map(f=><li key={f.key}><strong>{f.name}</strong><span>{f.error}</span></li>)}</ul>}</div>:panel === 'export' ? <BookExportPanel busy={busy} kinds={['original', 'notes', 'highlights', 'dictionary']} onExport={payload => run(() => executeBatchExport(p.selectedBooks, payload, {
+         books: keys => DatabaseService.getRecordsByKeys(keys, 'books'),
+         notes: keys => DatabaseService.getRecordsByBookKeys(keys, 'notes'),
+         words: keys => DatabaseService.getRecordsByBookKeys(keys, 'words'),
+diff --git a/src/reader-ui/library/BookCategoryFilter.tsx b/src/reader-ui/library/BookCategoryFilter.tsx
+index 5c3005f..370652a 100644
+--- a/src/reader-ui/library/BookCategoryFilter.tsx
++++ b/src/reader-ui/library/BookCategoryFilter.tsx
+@@ -3,17 +3,14 @@ import {ToggleGroup} from '@flowstack-ui/brick';
+ import {Menu} from '../overlays/Menu';
+ import {Button} from '../primitives/Controls';
+ import {bookTagOptions} from '../adapters/bookTags';
++import {PRIMARY_CATEGORIES} from '../../models/bookCategories';
+ import type Book from '../../models/Book';
+ import css from './LibraryWorkspace.module.css';
+-export function BookCategoryFilter({books,value,onChange}:{books:Book[];value:string;onChange:(tag:string)=>void}) {
+- const options=React.useMemo(()=>bookTagOptions(books),[books]);
+- const visible=options.filter(o=>!o.tag.includes('/')).sort((a,b)=>b.count-a.count||a.tag.localeCompare(b.tag)).slice(0,3);
+- if(value&&value!==':untagged'&&!visible.some(o=>o.tag===value)){if(visible.length===3)visible.pop();visible.push(options.find(o=>o.tag===value)||{tag:value,count:0});}
+- const extra=options.filter(o=>!visible.some(v=>v.tag===o.tag));
+- const untagged=books.filter(b=>!b.tags?.length).length;
+- return <div className={css.categoryRow}><span className={css.categoryLabel}>分类</span><ToggleGroup.Root type="single" value={value||':all'} onValueChange={v=>{if(v)onChange(v===':all'?'':String(v));}} variant="ghost" tone="accent" size="sm" shape="pill" aria-label="图书分类" className={css.categoryChoices}>
+-  <ToggleGroup.Item value=":all" aria-label="按分类筛选：全部分类">全部分类<span className={css.categoryCount}>{books.length}</span></ToggleGroup.Item>
+-  {visible.map(({tag,count})=><ToggleGroup.Item key={tag} value={tag} aria-label={`按分类筛选：${tag}`} title={tag}><span className={css.categoryName}>{tag}</span><span className={css.categoryCount}>{count}</span></ToggleGroup.Item>)}
+-  <ToggleGroup.Item value=":untagged" aria-label="按分类筛选：未分类">未分类<span className={css.categoryCount}>{untagged}</span></ToggleGroup.Item>
+- </ToggleGroup.Root>{extra.length>0&&<Menu trigger={<Button size="sm" variant="ghost" tone="neutral">更多分类 · {extra.length}</Button>} actions={extra.map(o=>({id:o.tag,label:`${o.tag} · ${o.count}`,onSelect:()=>onChange(o.tag)}))}/>}</div>;
++export function BookCategoryFilter({books,value,onChange}:{books:Book[];value:string;onChange:(value:string)=>void}) {
++ const tags=React.useMemo(()=>bookTagOptions(books),[books]);
++ return <div className={css.categoryRow}><span className={css.categoryLabel}>主分类</span><ToggleGroup.Root type="single" value={value.startsWith(':tag:')?':all':value||':all'} onValueChange={v=>{if(v)onChange(v===':all'?'':String(v));}} variant="ghost" tone="accent" size="sm" shape="pill" aria-label="图书主分类" className={css.categoryChoices}>
++ <ToggleGroup.Item value=":all" aria-label="按分类筛选：全部分类">全部<span className={css.categoryCount}>{books.length}</span></ToggleGroup.Item>
++ {PRIMARY_CATEGORIES.map(category=><ToggleGroup.Item key={category} value={category} aria-label={`按分类筛选：${category}`}>{category}<span className={css.categoryCount}>{books.filter(b=>b.primaryCategory===category).length}</span></ToggleGroup.Item>)}
++ <ToggleGroup.Item value=":unclassified" aria-label="按分类筛选：未分类">未分类<span className={css.categoryCount}>{books.filter(b=>!b.primaryCategory||b.primaryCategory==='未分类').length}</span></ToggleGroup.Item>
++ </ToggleGroup.Root>{tags.length>0&&<Menu trigger={<Button size="sm" variant="ghost">{value.startsWith(':tag:')?`标签：${value.slice(5)}`:'跨领域标签'}</Button>} actions={[{id:':clear',label:'清除标签筛选',onSelect:()=>onChange('')},...tags.map(o=>({id:o.tag,label:`${o.tag} · ${o.count}`,onSelect:()=>onChange(':tag:'+o.tag)}))]}/>}</div>;
+ }
+diff --git a/src/reader-ui/library/BookClassificationDialog.module.css b/src/reader-ui/library/BookClassificationDialog.module.css
+new file mode 100644
+index 0000000..a04c588
+--- /dev/null
++++ b/src/reader-ui/library/BookClassificationDialog.module.css
+@@ -0,0 +1,19 @@
++.workspace{display:grid;gap:16px;min-width:0;color:var(--ui-text);}
++.summary{padding:18px;border-radius:12px;background:var(--ui-subtle);border:1px solid var(--ui-border-subtle);}
++.kicker{font-size:12px;color:var(--ui-secondary);}
++.taxonomy{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0;}
++.taxonomy span{font-size:13px;line-height:1.6;color:var(--ui-accent-text);background:var(--ui-accent-soft);padding:5px 10px;border-radius:6px;}
++.workspace p{font-size:14px;line-height:1.8;margin:5px 0;overflow-wrap:anywhere;}
++.actions,.selection{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;}
++.workspace .notice{font-size:12px;color:var(--ui-secondary);}
++.selection strong{margin-right:auto;font-size:14px;}
++.proposal{display:grid;gap:12px;padding:18px;border:1px solid var(--ui-border-subtle);border-radius:12px;background:var(--ui-base);}
++.proposal header{display:flex;align-items:center;gap:10px;flex-wrap:wrap;}
++.proposal h3{font-size:16px;margin:0;line-height:1.5;flex:1;min-width:120px;overflow-wrap:anywhere;}
++.confidence{font-size:12px;color:var(--ui-secondary);white-space:nowrap;}
++.confidence[data-confidence=high]{color:var(--ui-accent-text);}
++.tags{display:flex;gap:8px;flex-wrap:wrap;font-size:12px;color:var(--ui-secondary);line-height:1.7;}
++.tags span:not(:first-child){color:var(--ui-accent-text);}
++@media(max-width:600px){.proposal,.summary{padding:14px;}.actions>button{width:100%;}}
++
++.rules summary{cursor:pointer;font-size:13px;color:var(--ui-secondary);padding:6px 0;}.rules>div{margin-top:8px;}
+diff --git a/src/reader-ui/library/BookClassificationDialog.test.tsx b/src/reader-ui/library/BookClassificationDialog.test.tsx
+new file mode 100644
+index 0000000..70c580e
+--- /dev/null
++++ b/src/reader-ui/library/BookClassificationDialog.test.tsx
+@@ -0,0 +1,17 @@
++import React,{act} from 'react';import {createRoot} from 'react-dom/client';import {Simulate} from 'react-dom/test-utils';import {BookClassificationDialog} from './BookClassificationDialog';
++declare const it:any,expect:any,jest:any;
++const mockAsk=jest.fn(),mockRecords:any={};
++jest.mock('../../assets/lib/kookit-extra-browser.min',()=>({ConfigService:{getAllListConfig:()=>[]}}));
++jest.mock('../../utils/storage/databaseService',()=>({__esModule:true,default:{getAllRecords:async()=>Object.values(mockRecords),getRecord:async(k:string)=>mockRecords[k],updateRecord:async(b:any)=>{mockRecords[b.key]=b}}}));
++jest.mock('../../utils/reader/readerCenterHostBridge',()=>({requestReaderCenterAi:(...a:any[])=>mockAsk(...a),openReaderCenterAiSettings:()=>{}}));
++jest.mock('../../utils/reader/bookMetadataVaultBridge',()=>({publishBookMetadata:async(b:any)=>b}));
++jest.mock('../overlays/Dialog',()=>({Dialog:({children,footer}:any)=><section>{children}{footer}</section>}));
++jest.mock('../primitives/Controls',()=>({Button:({variant,tone,size,...p}:any)=><button {...p}/>,Message:({children}:any)=><p>{children}</p>,Select:({label,value,onChange,options}:any)=><label>{label}<select aria-label={label} value={value} onChange={e=>onChange(e.target.value)}>{options.map((o:any)=><option key={o.value} value={o.value}>{o.label}</option>)}</select></label>}));
++it('reviews recommendations before applying, keeps manual categories and existing tags',async()=>{
++ (globalThis as any).IS_REACT_ACT_ENVIRONMENT=true;Object.keys(mockRecords).forEach(k=>delete mockRecords[k]);mockRecords.a={key:'a',name:'真需求',description:'商业',tags:['原有']};mockRecords.b={key:'b',name:'系统之美',primaryCategory:'思维与战略',categorySource:'manual'};mockAsk.mockResolvedValue('{"books":[{"key":"a","category":"经济与商业","tags":["战略思维"],"confidence":"high","reason":"聚焦商业问题"}]}');const host=document.body.appendChild(document.createElement('div')),root=createRoot(host);const click=async(text:string)=>{await act(async()=>Simulate.click(Array.from(host.querySelectorAll('button')).find(b=>b.textContent===text)!));};
++ try{await act(async()=>root.render(<BookClassificationDialog onClose={()=>{}}/>));await click('生成分类推荐');expect(JSON.parse(mockAsk.mock.calls[0][0].context).books).toHaveLength(1);expect(mockRecords.a.primaryCategory).toBeUndefined();expect(host.textContent).toContain('聚焦商业问题');await click('应用所选 · 1');expect(mockRecords.a).toMatchObject({primaryCategory:'经济与商业',tags:['原有','战略思维']});expect(mockRecords.b.categorySource).toBe('manual');}finally{act(()=>root.unmount());host.remove();}
++});
++it('discards a recommendation arriving after stop without changing books',async()=>{
++ (globalThis as any).IS_REACT_ACT_ENVIRONMENT=true;Object.keys(mockRecords).forEach(k=>delete mockRecords[k]);mockRecords.a={key:'a',name:'A',tags:[]};let resolve:any;mockAsk.mockImplementation(()=>new Promise(r=>{resolve=r}));const host=document.body.appendChild(document.createElement('div')),root=createRoot(host);const button=(text:string)=>Array.from(host.querySelectorAll('button')).find(b=>b.textContent===text)!;
++ try{await act(async()=>root.render(<BookClassificationDialog onClose={()=>{}}/>));await act(async()=>Simulate.click(button('生成分类推荐')));await act(async()=>Simulate.click(button('停止后续处理')));await act(async()=>resolve('{"books":[{"key":"a","category":"经济与商业","tags":[],"confidence":"high","reason":"r"}]}'));expect(mockRecords.a.primaryCategory).toBeUndefined();expect(host.querySelectorAll('[aria-label^="分类建议："]')).toHaveLength(0);expect(button('应用所选 · 0').disabled).toBe(true);}finally{act(()=>root.unmount());host.remove();}
++});
+diff --git a/src/reader-ui/library/BookClassificationDialog.tsx b/src/reader-ui/library/BookClassificationDialog.tsx
+new file mode 100644
+index 0000000..1f20a68
+--- /dev/null
++++ b/src/reader-ui/library/BookClassificationDialog.tsx
+@@ -0,0 +1,46 @@
++import React from 'react';
++import type Book from '../../models/Book';
++import {PRIMARY_CATEGORIES,PrimaryCategory} from '../../models/bookCategories';
++import {ConfigService} from '../../assets/lib/kookit-extra-browser.min';
++import DatabaseService from '../../utils/storage/databaseService';
++import {requestReaderCenterAi,openReaderCenterAiSettings} from '../../utils/reader/readerCenterHostBridge';
++import {publishBookMetadata} from '../../utils/reader/bookMetadataVaultBridge';
++import {withMetadataLock} from '../../utils/reader/bookMetadataSync';
++import {classificationInput,parseClassifications,applyClassification,ClassificationProposal,ClassificationRecovery,ClassificationSaveError} from '../adapters/bookClassification';
++import {Dialog} from '../overlays/Dialog';
++import {Button,Select,Message} from '../primitives/Controls';
++import css from './BookClassificationDialog.module.css';
++export function BookClassificationDialog({onClose}:{onClose:()=>void}){
++ const [books,setBooks]=React.useState<Book[]>([]),[loaded,setLoaded]=React.useState(false),[proposals,setProposals]=React.useState<ClassificationProposal[]>([]),[selected,setSelected]=React.useState<string[]>([]),[busy,setBusy]=React.useState<'recommend'|'apply'|''>(''),[status,setStatus]=React.useState(''),[error,setError]=React.useState(''),[failures,setFailures]=React.useState<Record<string,string>>({});
++ const task=React.useRef<AbortController|null>(null),alive=React.useRef(true),receipts=React.useRef<Record<string,ClassificationRecovery>>({});
++ const deleted=(key:string)=>(ConfigService.getAllListConfig('deletedBooks')||[]).includes(key);
++ const load=()=>DatabaseService.getAllRecords('books').then(rows=>{if(alive.current){setBooks(rows||[]);setLoaded(true);}},()=>{if(alive.current)setError('无法读取书库，请关闭后重新打开。');});
++ React.useEffect(()=>{alive.current=true;void load();return()=>{alive.current=false;task.current?.abort();};},[]);
++ const eligible=books.filter(b=>!deleted(b.key)&&b.primaryCategory===undefined),pending=eligible.filter(b=>!proposals.some(p=>p.key===b.key));
++ const generate=async()=>{
++  if(task.current)return;const controller=new AbortController();task.current=controller;setBusy('recommend');setError('');setStatus('正在读取最新书库…');let done=0;
++  try{
++   const fresh:Book[]=await DatabaseService.getAllRecords('books');if(controller.signal.aborted)return;setBooks(fresh);
++   const candidates=fresh.filter(b=>!deleted(b.key)&&b.primaryCategory===undefined&&!proposals.some(p=>p.key===b.key));
++   if(!candidates.length){setStatus('没有需要推荐的图书，已有主分类保持不变。');return;}
++   for(let offset=0;offset<candidates.length;offset+=8){
++    if(controller.signal.aborted)break;const batch=candidates.slice(offset,offset+8);setStatus(`正在分析 ${offset+1}—${offset+batch.length} / ${candidates.length} 本…`);
++    const context=JSON.stringify({books:batch.map(classificationInput)});if(context.length>38000)throw Error('本批书目资料过长，请先缩短简介后重试');
++    const raw=await requestReaderCenterAi({purpose:'book-classification',bookKey:'classification',bookTitle:'书库主分类',chapter:'',question:'按固定的三个主分类和未分类，为每个key推荐一个主分类、跨领域标签、把握程度和理由。严格返回JSON。',selectedText:'',context,history:[]},{signal:controller.signal,timeoutMs:90000});
++    if(controller.signal.aborted||!alive.current)break;const next=parseClassifications(raw,batch);setProposals(old=>[...old,...next]);setSelected(old=>[...new Set([...old,...next.filter(p=>p.confidence==='high'&&p.category!=='未分类').map(p=>p.key)])]);done+=batch.length;
++   }
++   if(alive.current)setStatus(`已推荐 ${done} 本。${controller.signal.aborted?'已停止，保留本次已完成的建议。':'请核对后应用；需要核对或未分类的书不会默认选中。'}`);
++  }catch(e){if(alive.current&&!controller.signal.aborted)setError(e instanceof Error?e.message:'推荐失败，请重试；已完成建议保留。');}
++  finally{if(task.current===controller){task.current=null;if(alive.current)setBusy('');}}
++ };
++ const apply=async()=>{
++  if(task.current||!selected.length)return;const controller=new AbortController();task.current=controller;setBusy('apply');setError('');setFailures({});let saved=0,failed=0;
++  try{for(const proposal of proposals.filter(p=>selected.includes(p.key))){
++   if(controller.signal.aborted)break;if(alive.current)setStatus(`正在保存：${books.find(b=>b.key===proposal.key)?.name||proposal.key}`);
++   try{await applyClassification(proposal,{get:key=>DatabaseService.getRecord(key,'books'),deleted,publish:publishBookMetadata,save:b=>DatabaseService.updateRecord(b,'books'),exclusive:withMetadataLock},receipts.current[proposal.key]);delete receipts.current[proposal.key];saved++;if(alive.current){setProposals(old=>old.filter(p=>p.key!==proposal.key));setSelected(old=>old.filter(k=>k!==proposal.key));}}
++   catch(e){failed++;if(e instanceof ClassificationSaveError)receipts.current[proposal.key]=e.recovery;if(alive.current)setFailures(old=>({...old,[proposal.key]:e instanceof Error?e.message:'保存失败，请重试'}));}
++  }}finally{window.dispatchEvent(new Event('reader-center:inventory-updated'));if(alive.current){await load();setStatus(`已应用 ${saved} 本，失败 ${failed} 本。${controller.signal.aborted?'已停止后续处理。':'未选中或未成功的建议保留在列表中，可核对后继续。'}`);setBusy('');}task.current=null;}
++ };
++ const stop=()=>{task.current?.abort();setStatus(busy==='apply'?'当前图书保存完成后停止，保留已保存结果。':'已停止等待，已完成建议保留。');};
++ return <Dialog open label="AI 分类推荐" description="一个主分类，多个跨领域标签。" onClose={()=>{task.current?.abort();onClose();}} footer={<><Button onClick={()=>{task.current?.abort();onClose();}}>关闭</Button>{busy?<Button onClick={stop}>停止后续处理</Button>:<Button variant="solid" tone="accent" disabled={!selected.length} onClick={()=>void apply()}>应用所选 · {selected.length}</Button>}</>}><div className={css.workspace}>{proposals.length?<details className={css.rules}><summary>分类规则与 AI 数据范围</summary><div className={css.summary}><span className={css.kicker}>固定的三个一级分类</span><div className={css.taxonomy}>{PRIMARY_CATEGORIES.map(c=><span key={c}>{c}</span>)}</div><p>不属于这三个领域的书留在“未分类”。已有主分类不覆盖，已有标签保留。</p></div><p className={css.notice}>使用已配置的 AI 问书服务。点击生成后，逐批发送书名、作者、出版社、简介片段和已有标签；不发送正文、笔记、封面或文件路径。生成建议不会直接修改书库。</p><Button variant="ghost" size="sm" disabled={!!busy} onClick={()=>openReaderCenterAiSettings()}>AI 服务设置</Button></details>:<><div className={css.summary}><span className={css.kicker}>固定的三个一级分类</span><div className={css.taxonomy}>{PRIMARY_CATEGORIES.map(c=><span key={c}>{c}</span>)}</div><p>不属于这三个领域的书留在“未分类”。已有主分类不覆盖，已有标签保留。</p></div><p className={css.notice}>使用已配置的 AI 问书服务。点击生成后，逐批发送书名、作者、出版社、简介片段和已有标签；不发送正文、笔记、封面或文件路径。生成建议不会直接修改书库。</p><Button variant="ghost" size="sm" disabled={!!busy} onClick={()=>openReaderCenterAiSettings()}>AI 服务设置</Button></>}{(!proposals.length||pending.length>0)&&<><div className={css.actions}><p>{loaded?`尚未确定主分类 ${eligible.length} 本 · 待分析 ${pending.length} 本`:'正在读取书库…'}</p><Button disabled={!!busy||!loaded||!pending.length} onClick={()=>void generate()}>生成分类推荐</Button></div></>}{status&&<Message>{status}</Message>}{error&&<Message error>{error}</Message>}{!!proposals.length&&<><div className={css.selection}><strong>待核对建议 · {proposals.length}</strong><Button size="sm" disabled={!!busy} onClick={()=>setSelected(proposals.filter(p=>p.confidence==='high'&&p.category!=='未分类').map(p=>p.key))}>选中较高把握</Button><Button size="sm" disabled={!!busy} onClick={()=>setSelected([])}>取消全选</Button></div>{proposals.map(p=><section className={css.proposal} key={p.key} aria-label={`分类建议：${books.find(b=>b.key===p.key)?.name||p.key}`}><header><Button size="sm" disabled={!!busy} aria-label={`选择分类建议：${p.key}`} aria-pressed={selected.includes(p.key)} onClick={()=>setSelected(old=>old.includes(p.key)?old.filter(k=>k!==p.key):[...old,p.key])}>{selected.includes(p.key)?'已选':'选择'}</Button><h3>{books.find(b=>b.key===p.key)?.name||p.key}</h3><span className={css.confidence} data-confidence={p.confidence}>{p.confidence==='high'?'较高把握':p.confidence==='medium'?'需要核对':'资料不足'}</span></header><Select label="建议主分类" value={p.category} onChange={value=>{if(!busy&&!receipts.current[p.key])setProposals(old=>old.map(row=>row.key===p.key?{...row,category:value as PrimaryCategory,manualOverride:true}:row));}} options={[...PRIMARY_CATEGORIES,'未分类'].map(value=>({value,label:value}))}/><p>{p.reason}</p><div className={css.tags}><span>补充标签</span>{p.tags.length?p.tags.map(t=><span key={t}>#{t}</span>):<span>无新增标签</span>}</div>{failures[p.key]&&<Message error>{failures[p.key]}</Message>}</section>)}</>}</div></Dialog>;
++}
+diff --git a/src/reader-ui/library/BookInspector.tsx b/src/reader-ui/library/BookInspector.tsx
+index 8e6201d..4f616eb 100644
+--- a/src/reader-ui/library/BookInspector.tsx
++++ b/src/reader-ui/library/BookInspector.tsx
+@@ -56,5 +56,5 @@ export function BookInspector({
+   onOpenNotes: (book: Book) => void;
+ }) {
+   const notesView = (limit: number) => <><div className={css.notesHeading}><h3>阅读摘录与笔记</h3>{notes.length > 0 && <Button variant="ghost" size="sm" onClick={() => onOpenNotes(book)}>查看全部</Button>}</div>{notes.length ? notes.slice(0, limit).map(note => <blockquote key={note.key} className={css.note}><p>{note.notes && note.notes !== 'annotation' ? note.notes : note.text}</p><footer>{note.chapter || '本书摘录'}</footer></blockquote>) : <p className={css.muted}>阅读时留下的摘录与想法，会保存在这里。</p>}</>;
+-  return <div className={css.inspectorContent}><div className={css.overview}><div className={css.inspectorCover}><BookCover book={book} /></div><div><h2>{book.name}</h2><p className={css.author}>{book.author || '未知作者'}</p><p className={css.muted}>{location.chapterTitle ? '上次读到' : '准备开始阅读'}</p>{location.chapterTitle && <p className={css.chapter}>{location.chapterTitle}</p>}<BookProgress value={location.percentage} label={`${book.name} 阅读进度`} /></div></div><div className={css.readActions}><Button fullWidth variant="solid" tone="accent" onClick={() => onRead(book)}>{location.chapterTitle || (nativeReadingFraction(location.percentage) || 0) > 0 ? '继续阅读' : '开始阅读'}</Button><ReaderBookActionMenu book={book}><Button aria-label="当前图书更多操作"><ReaderIcon name="more" /></Button></ReaderBookActionMenu></div><Tabs.Root defaultValue="details"><Tabs.List aria-label="图书信息"><Tabs.Trigger value="details">详情</Tabs.Trigger><Tabs.Trigger value="notes">笔记{notes.length ? ` · ${notes.length}` : ''}</Tabs.Trigger></Tabs.List><Tabs.Content value="details" inset="none"><p className={css.description}>{book.description ? book.description.replace(/<[^>]*>/g, '') : '这本书还没有简介。'}</p>{!!book.tags?.length&&<div className={css.inspectorTags} aria-label="图书分类标签">{book.tags.map(tag=><span key={tag}>#{tag}</span>)}</div>}<dl className={css.facts}><div><dt>作者</dt><dd>{book.author || '未知作者'}</dd></div>{book.publisher && <div><dt>出版社</dt><dd>{book.publisher}</dd></div>}<div><dt>格式</dt><dd>{book.format}</dd></div>{book.page > 0 && <div><dt>页数</dt><dd>{book.page}</dd></div>}</dl>{notesView(2)}</Tabs.Content><Tabs.Content value="notes" inset="none">{notesView(50)}</Tabs.Content></Tabs.Root></div>;
++  return <div className={css.inspectorContent}><div className={css.overview}><div className={css.inspectorCover}><BookCover book={book} /></div><div><h2>{book.name}</h2><p className={css.author}>{book.author || '未知作者'}</p><p className={css.muted}>{location.chapterTitle ? '上次读到' : '准备开始阅读'}</p>{location.chapterTitle && <p className={css.chapter}>{location.chapterTitle}</p>}<BookProgress value={location.percentage} label={`${book.name} 阅读进度`} /></div></div><div className={css.readActions}><Button fullWidth variant="solid" tone="accent" onClick={() => onRead(book)}>{location.chapterTitle || (nativeReadingFraction(location.percentage) || 0) > 0 ? '继续阅读' : '开始阅读'}</Button><ReaderBookActionMenu book={book}><Button aria-label="当前图书更多操作"><ReaderIcon name="more" /></Button></ReaderBookActionMenu></div><Tabs.Root defaultValue="details"><Tabs.List aria-label="图书信息"><Tabs.Trigger value="details">详情</Tabs.Trigger><Tabs.Trigger value="notes">笔记{notes.length ? ` · ${notes.length}` : ''}</Tabs.Trigger></Tabs.List><Tabs.Content value="details" inset="none"><p className={css.description}>{book.description ? book.description.replace(/<[^>]*>/g, '') : '这本书还没有简介。'}</p>{!!book.tags?.length&&<div className={css.inspectorTags} aria-label="图书跨领域标签">{book.tags.map(tag=><span key={tag}>#{tag}</span>)}</div>}<dl className={css.facts}><div><dt>主分类</dt><dd>{book.primaryCategory||"未分类"}</dd></div><div><dt>作者</dt><dd>{book.author || '未知作者'}</dd></div>{book.publisher && <div><dt>出版社</dt><dd>{book.publisher}</dd></div>}<div><dt>格式</dt><dd>{book.format}</dd></div>{book.page > 0 && <div><dt>页数</dt><dd>{book.page}</dd></div>}</dl>{notesView(2)}</Tabs.Content><Tabs.Content value="notes" inset="none">{notesView(50)}</Tabs.Content></Tabs.Root></div>;
+ }
+diff --git a/src/reader-ui/library/BookMetadataPanel.test.tsx b/src/reader-ui/library/BookMetadataPanel.test.tsx
+index fefbe0d..72fddb3 100644
+--- a/src/reader-ui/library/BookMetadataPanel.test.tsx
++++ b/src/reader-ui/library/BookMetadataPanel.test.tsx
+@@ -110,7 +110,7 @@ it('passes the selected source and explicitly rewrites a weak description only i
+ });
+ it('edits classifications in the metadata form without altering the source book',async()=>{
+  const save=jest.fn(async()=>{});act(()=>root.render(<BookMetadataPanel book={book} initialCover="" onSave={save} onClose={()=>{}} onLookup={async()=>[]}/>));
+- const input=host.querySelector('[aria-label="分类标签"]') as HTMLInputElement;
++ const input=host.querySelector('[aria-label="跨领域标签"]') as HTMLInputElement;
+  act(()=>{input.value='#系统思考，经济/制度';Simulate.change(input);});await click('保存信息');
+  expect(save.mock.calls[0][0].tags).toEqual(['系统思考','经济/制度']);expect(book.tags).toBeUndefined();
+ });
+diff --git a/src/reader-ui/library/BookMetadataPanel.tsx b/src/reader-ui/library/BookMetadataPanel.tsx
+index 1dd1110..5f3291b 100644
+--- a/src/reader-ui/library/BookMetadataPanel.tsx
++++ b/src/reader-ui/library/BookMetadataPanel.tsx
+@@ -1,3 +1,4 @@
++import {PRIMARY_CATEGORIES,PrimaryCategory} from '../../models/bookCategories';
+ import {BookTagPicker,BookTagSuggestion} from './BookTagPicker';
+ import {parseBookTags} from '../adapters/bookTags';
+ import React from 'react';
+@@ -44,7 +45,7 @@ export function BookMetadataPanel({
+     author: book.author || '',
+     publisher: book.publisher || '',
+     description: book.description || '',
+-    path: book.path || ''
++    path: book.path || '',...(book.primaryCategory!==undefined?{primaryCategory:book.primaryCategory,categorySource:book.categorySource}:{})
+   }), [book]);
+   const [tagText,setTagText]=React.useState((book.tags||[]).join(', '));
+   const [draft, setDraft] = React.useState(initial),
+@@ -129,7 +130,7 @@ export function BookMetadataPanel({
+   const applyVersion=(fields:any)=>{if(fields.tags)setTagText(fields.tags.join(', '));setDraft(old=>({...old,...fields}));setPreview(fields.cover||initialCover);};
+   return <><Dialog open label="编辑图书信息" description={book.name} initialFocus={title} onClose={close} footer={<><Button disabled={busy || aiBusy} onClick={close}>取消</Button><Button disabled={busy || aiBusy} variant="solid" tone="accent" onClick={save}>{busy ? '保存中…' : '保存信息'}</Button></>}><div className={css.form}>{revisions.length>1&&<section><Message>检测到多台设备同时修改。请选择一个版本，或手动整理后保存；保存会合并这些版本，历史文件仍保留。</Message>{revisions.map((r:any)=><Button key={r.revision} disabled={busy||aiBusy} onClick={()=>applyVersion(r.fields)}>{new Date(r.updatedAt).toLocaleString()} · {r.fields.name} · {r.fields.description.slice(0,24)}</Button>)}</section>}{backup&&<Button disabled={busy||aiBusy} onClick={()=>applyVersion(backup)}>将同步前的本机资料恢复到草稿</Button>}<div className={css.coverRow}>{preview && <img className={css.cover} src={preview} alt="当前封面" />}<div className={css.form}><Field label="更换封面"><FileUpload.Root accept="image/*" maxFiles={1} disabled={busy || aiBusy} onFilesChange={files => selectCover(files[0])} onRejectedFilesChange={files => {
+                 if (files.length) setError('请选择有效的图片文件');
+-              }}><FileUpload.HiddenInput /><FileUpload.Trigger>选择封面图片</FileUpload.Trigger></FileUpload.Root></Field><Button disabled={busy || aiBusy} onClick={() => setLookup(true)}>查找图书元数据</Button>{onAiFill&&<><Select label="简介数据源" value={source} onChange={value=>{if(!aiBusy&&!busy)setSource(value as BookMetadataSource);}} options={[{value:'auto',label:'智能匹配：书目来源优先'},{value:'ai',label:'AI 智能生成'},{value:'google',label:'从 Google Books 获取'},{value:'openlibrary',label:'从 Open Library 获取'}]}/><Input aria-label="ISBN（可选，用于匹配）" placeholder="ISBN（可选）" value={isbn} disabled={busy||aiBusy} onChange={e=>setIsbn(e.currentTarget.value)}/><Button disabled={busy} onClick={()=>{if(aiBusy){aiAbort.current?.abort();aiAbort.current=null;setAiBusy(false);}else void fillWithAi();}}>{aiBusy?'停止补齐':'AI 补齐空缺信息'}</Button>{draft.description.trim()&&<Button disabled={busy||aiBusy} onClick={()=>void fillWithAi(true)}>优化已有简介</Button>}<small>联网查询仅发送书名、作者或 ISBN。豆瓣需授权数据服务，暂未接入。</small></>}</div></div><Field label="书名"><Input ref={title} disabled={busy || aiBusy} value={draft.name} onChange={e => update('name', e.currentTarget.value)} /></Field><Field label="作者"><Input disabled={busy || aiBusy} value={draft.author} onChange={e => update('author', e.currentTarget.value)} /></Field><Field label="出版社"><Input disabled={busy || aiBusy} value={draft.publisher} onChange={e => update('publisher', e.currentTarget.value)} /></Field><BookTagPicker value={tagText} onChange={setTagText} suggestions={tagSuggestions} disabled={busy||aiBusy}/><Field label="简介"><Textarea rows={5} disabled={busy || aiBusy} value={draft.description} onChange={e => update('description', e.currentTarget.value)} /></Field>{relink && <section className={css.form}><h3>图书文件</h3><p className={css.path}>{draft.path || '尚未关联文件'}</p><div className={css.row}>{locate && <Button disabled={busy || aiBusy} onClick={async () => {
++              }}><FileUpload.HiddenInput /><FileUpload.Trigger>选择封面图片</FileUpload.Trigger></FileUpload.Root></Field><Button disabled={busy || aiBusy} onClick={() => setLookup(true)}>查找图书元数据</Button>{onAiFill&&<><Select label="简介数据源" value={source} onChange={value=>{if(!aiBusy&&!busy)setSource(value as BookMetadataSource);}} options={[{value:'auto',label:'智能匹配：书目来源优先'},{value:'ai',label:'AI 智能生成'},{value:'google',label:'从 Google Books 获取'},{value:'openlibrary',label:'从 Open Library 获取'}]}/><Input aria-label="ISBN（可选，用于匹配）" placeholder="ISBN（可选）" value={isbn} disabled={busy||aiBusy} onChange={e=>setIsbn(e.currentTarget.value)}/><Button disabled={busy} onClick={()=>{if(aiBusy){aiAbort.current?.abort();aiAbort.current=null;setAiBusy(false);}else void fillWithAi();}}>{aiBusy?'停止补齐':'AI 补齐空缺信息'}</Button>{draft.description.trim()&&<Button disabled={busy||aiBusy} onClick={()=>void fillWithAi(true)}>优化已有简介</Button>}<small>联网查询仅发送书名、作者或 ISBN。豆瓣需授权数据服务，暂未接入。</small></>}</div></div><Field label="书名"><Input ref={title} disabled={busy || aiBusy} value={draft.name} onChange={e => update('name', e.currentTarget.value)} /></Field><Field label="作者"><Input disabled={busy || aiBusy} value={draft.author} onChange={e => update('author', e.currentTarget.value)} /></Field><Field label="出版社"><Input disabled={busy || aiBusy} value={draft.publisher} onChange={e => update('publisher', e.currentTarget.value)} /></Field><Select label="主分类" value={draft.primaryCategory||"未分类"} onChange={value=>{if(!busy&&!aiBusy)setDraft(old=>({...old,primaryCategory:value as PrimaryCategory,categorySource:"manual"}));}} options={[...PRIMARY_CATEGORIES,"未分类"].map(value=>({value,label:value}))}/><small>每本书只有一个主分类；跨领域关系用下方标签补充。</small><BookTagPicker value={tagText} onChange={setTagText} suggestions={tagSuggestions} disabled={busy||aiBusy}/><Field label="简介"><Textarea rows={5} disabled={busy || aiBusy} value={draft.description} onChange={e => update('description', e.currentTarget.value)} /></Field>{relink && <section className={css.form}><h3>图书文件</h3><p className={css.path}>{draft.path || '尚未关联文件'}</p><div className={css.row}>{locate && <Button disabled={busy || aiBusy} onClick={async () => {
+               try {
+                 await locate();
+               } catch (reason) {
+diff --git a/src/reader-ui/library/BookTagPicker.test.tsx b/src/reader-ui/library/BookTagPicker.test.tsx
+index 972cc5d..c3f6075 100644
+--- a/src/reader-ui/library/BookTagPicker.test.tsx
++++ b/src/reader-ui/library/BookTagPicker.test.tsx
+@@ -10,9 +10,9 @@ it('offers searchable existing tags, preserves typed tags and prevents duplicate
+  function Probe(){const [value,setValue]=React.useState('手动标签');return <BookTagPicker value={value} onChange={setValue} suggestions={[{tag:'系统思考',count:3},{tag:'经济/制度',count:2}]}/>}
+  try{
+   act(()=>root.render(<Probe/>));const choice=host.querySelector('[aria-label="选择已有标签：系统思考"]')!;
+-  act(()=>Simulate.click(choice));expect((host.querySelector('[aria-label="分类标签"]') as HTMLInputElement).value).toBe('手动标签, 系统思考');
++  act(()=>Simulate.click(choice));expect((host.querySelector('[aria-label="跨领域标签"]') as HTMLInputElement).value).toBe('手动标签, 系统思考');
+   expect(choice.getAttribute('aria-pressed')).toBe('true');
+-  act(()=>Simulate.click(choice));expect((host.querySelector('[aria-label="分类标签"]') as HTMLInputElement).value).toBe('手动标签');
++  act(()=>Simulate.click(choice));expect((host.querySelector('[aria-label="跨领域标签"]') as HTMLInputElement).value).toBe('手动标签');
+   const query=host.querySelector('[aria-label="搜索已有标签"]') as HTMLInputElement;
+   act(()=>{query.value='经济';Simulate.change(query)});expect(host.querySelector('[aria-label="选择已有标签：系统思考"]')).toBeNull();expect(host.querySelector('[aria-label="选择已有标签：经济/制度"]')).not.toBeNull();
+  }finally{act(()=>root.unmount());host.remove();}
+diff --git a/src/reader-ui/library/BookTagPicker.tsx b/src/reader-ui/library/BookTagPicker.tsx
+index e397d42..1bccff2 100644
+--- a/src/reader-ui/library/BookTagPicker.tsx
++++ b/src/reader-ui/library/BookTagPicker.tsx
+@@ -15,7 +15,7 @@ export function BookTagPicker({value,onChange,suggestions=[],disabled=false,inpu
+    onChange(parseBookTags([...kept,...next.map(t=>current.find(v=>v.toLowerCase()===t.toLowerCase())||t)].join(',')).join(', '));setError('');
+   }catch(reason){setError(reason instanceof Error?reason.message:'请先修正标签格式');}
+  };
+- return <div className={css.picker}><Field label="分类标签" error={error}><Input ref={inputRef} aria-label="分类标签" aria-describedby={hintId} disabled={disabled} placeholder="例如：系统思考，经济/制度" value={value} onChange={e=>{setError('');onChange(e.currentTarget.value);}}/></Field><small id={hintId} className={css.hint}>用逗号分隔多个标签，层级用 /。{suggestions.length?'也可以从下方已有标签中点选。':'保存后可在书架筛选，并显示在 Obsidian 标签中。'}</small>
++ return <div className={css.picker}><Field label="跨领域标签" error={error}><Input ref={inputRef} aria-label="跨领域标签" aria-describedby={hintId} disabled={disabled} placeholder="例如：系统思考，经济/制度" value={value} onChange={e=>{setError('');onChange(e.currentTarget.value);}}/></Field><small id={hintId} className={css.hint}>多个标签用逗号分隔，标签不会改变主分类。{suggestions.length?'也可以从下方已有标签中点选。':'保存后可在书架筛选，并显示在 Obsidian 标签中。'}</small>
+  {!!suggestions.length&&<section className={css.suggestions} aria-label="已有标签备选"><div className={css.heading}><label htmlFor={queryId}>已有标签 <span>{suggestions.length}</span></label><Input id={queryId} size="sm" type="search" aria-label="搜索已有标签" placeholder="搜索已有标签" disabled={disabled} value={query} onChange={e=>setQuery(e.currentTarget.value)}/></div>
+   <ToggleGroup.Root type="multiple" aria-label="已有分类标签" variant="ghost" tone="accent" size="sm" shape="pill" className={css.choices} disabled={disabled} value={visible.filter(o=>selected.some(t=>t.toLowerCase()===o.tag.toLowerCase())).map(o=>o.tag)} onValueChange={v=>change(Array.isArray(v)?v:[])}>{visible.map(o=><ToggleGroup.Item key={o.tag} value={o.tag} aria-label={`选择已有标签：${o.tag}`} title={o.tag}><span>{o.tag}</span><small>{o.count}</small></ToggleGroup.Item>)}</ToggleGroup.Root>
+   {!matches.length&&<p className={css.empty}>没有匹配的已有标签，可在上方输入新标签。</p>}
+diff --git a/src/reader-ui/library/LibraryWorkspace.module.css b/src/reader-ui/library/LibraryWorkspace.module.css
+index 1582816..4a3ebfd 100644
+--- a/src/reader-ui/library/LibraryWorkspace.module.css
++++ b/src/reader-ui/library/LibraryWorkspace.module.css
+@@ -55,3 +55,5 @@
+ .inspectorTags{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 20px;}
+ .inspectorTags span{font-size:12px;line-height:24px;padding-inline:8px;border-radius:6px;background:var(--ui-subtle);color:var(--ui-secondary);overflow-wrap:anywhere;}
+ @media(max-width:759px){.categoryRow{gap:6px;margin-bottom:14px;padding-bottom:12px;}.categoryChoices :global(.brick-toggle-group-item){min-height:44px;max-width:180px;}}
++
++.primaryCategory{font-size:12px;color:var(--ui-accent-text);margin-top:6px;line-height:1.6;}
+diff --git a/src/reader-ui/library/LibraryWorkspace.test.tsx b/src/reader-ui/library/LibraryWorkspace.test.tsx
+index 279424d..ac9791c 100644
+--- a/src/reader-ui/library/LibraryWorkspace.test.tsx
++++ b/src/reader-ui/library/LibraryWorkspace.test.tsx
+@@ -15,6 +15,7 @@ const mockMaps: any = {
+     }
+   }
+ };
++jest.mock('./BookClassificationDialog',()=>({BookClassificationDialog:()=>null}));
+ jest.mock('../../assets/lib/kookit-extra-browser.min', () => ({
+   ConfigService: {
+     getAllMapConfig: (key: string) => mockMaps[key] || {},
+@@ -194,9 +195,9 @@ it('renders the last hydrated shelf immediately on return, then revalidates it',
+   await act(async () => finish(records));
+ });
+ it('combines category, reading state and search while keeping untagged books discoverable',async()=>{
+- const p=props();mockLoad.mockResolvedValue([{...records[0],tags:['系统思考']},records[1]]);
++ const p=props();mockLoad.mockResolvedValue([{...records[0],tags:['系统思考'],primaryCategory:'思维与战略'},records[1]]);
+  await act(async()=>root.render(<LibraryWorkspace {...p}/>));
+- const category=host.querySelector('[aria-label="按分类筛选：系统思考"]')!;expect(category).not.toBeNull();
++ const category=host.querySelector('[aria-label="按分类筛选：思维与战略"]')!;expect(category).not.toBeNull();
+  act(()=>Simulate.click(category));expect(host.querySelectorAll('article')).toHaveLength(1);expect(host.querySelector('article')?.textContent).toContain('Full A');
+  await click('已读');expect(host.querySelectorAll('article')).toHaveLength(0);
+  await click('全部');act(()=>Simulate.click(host.querySelector('[aria-label="按分类筛选：未分类"]')!));
+diff --git a/src/reader-ui/library/LibraryWorkspace.tsx b/src/reader-ui/library/LibraryWorkspace.tsx
+index dba5758..4e300d8 100644
+--- a/src/reader-ui/library/LibraryWorkspace.tsx
++++ b/src/reader-ui/library/LibraryWorkspace.tsx
+@@ -1,5 +1,6 @@
+ import {BookCategoryFilter} from './BookCategoryFilter';
+-import {bookMatchesTag} from '../adapters/bookTags';
++import {classificationCategoryMatches} from '../adapters/bookClassification';
++import {BookClassificationDialog} from './BookClassificationDialog';
+ import {BookTilt} from '../motion/BookTilt';
+ import {useSurfaceMotion} from '../motion/useSurfaceMotion';
+ import React from 'react';
+@@ -43,6 +44,7 @@ export interface LibraryWorkspaceProps {
+ const hydratedShelves = new WeakMap<Book[], Book[]>();
+ export function LibraryWorkspace(p: LibraryWorkspaceProps) {
+   const [category,setCategory]=React.useState('');
++  const [classificationOpen,setClassificationOpen]=React.useState(false);
+   const [query, setQuery] = React.useState(''),
+     [filter, setFilter] = React.useState<ReadingFilter>('all'),
+     [view, setView] = React.useState('grid'),
+@@ -100,7 +102,7 @@ export function LibraryWorkspace(p: LibraryWorkspaceProps) {
+     favorites = ConfigService.getAllListConfig('favoriteBooks') || [],
+     shelfKeys = p.shelfTitle ? (ConfigService.getAllMapConfig('shelfList') || {})[p.shelfTitle] || [] : null;
+   const baseItems = selectNativeBooks(shelfKeys ? records.filter(book => shelfKeys.includes(book.key)) : records, query, filter, p.section, locations, recent, favorites, ConfigService.getAllListConfig('topBooks') || []),
+-    items=baseItems.filter(book=>bookMatchesTag(book,category)),
++    items=baseItems.filter(book=>classificationCategoryMatches(book,category)),
+     selected = items.find(book => book.key === selectedKey) || items[0];
+   const selectedNotes = selected ? (p.notes || []).filter(note => note.bookKey === selected.key).sort((a, b) => b.key.localeCompare(a.key)) : [];
+   const read = (book: Book) => {
+@@ -110,7 +112,7 @@ export function LibraryWorkspace(p: LibraryWorkspaceProps) {
+   const motion = useSurfaceMotion(`${p.section}:${p.shelfTitle || ''}:${filter}:${view}`);
+   const title = p.shelfTitle || (p.section === 'recent' ? '最近阅读' : p.section === 'favorite' ? '收藏' : '书库');
+   const inspector = selected ? <BookInspector key={selected.key} book={selected} notes={selectedNotes} location={locations[selected.key] || {}} onRead={read} onOpenNotes={p.onOpenNotes} /> : <p className={css.empty}>选中一本书，查看详情与笔记。</p>;
+-  return <section className={css.library} aria-label={title}><div ref={motion} className={css.libraryMain} data-book-categories={!p.isSelectBook||undefined}><header className={css.heading}><div><h1>{title}</h1><p>{loading ? '正在读取书库…' : `${items.length} 本图书`}</p></div><Input className={css.search} type="search" aria-label="搜索书名、作者" placeholder="搜索书名、作者或关键词" value={query} onChange={e => setQuery(e.currentTarget.value)} /><Menu trigger={<Button variant="solid" tone="accent">导入图书</Button>} actions={[{
++  return <><section className={css.library} aria-label={title}><div ref={motion} className={css.libraryMain} data-book-categories={!p.isSelectBook||undefined}><header className={css.heading}><div><h1>{title}</h1><p>{loading ? '正在读取书库…' : `${items.length} 本图书`}</p></div><Input className={css.search} type="search" aria-label="搜索书名、作者" placeholder="搜索书名、作者或关键词" value={query} onChange={e => setQuery(e.currentTarget.value)} /><Menu trigger={<Button variant="solid" tone="accent">导入图书</Button>} actions={[{
+           id: 'local',
+           label: '导入本地图书',
+           onSelect: p.onImport
+@@ -137,7 +139,7 @@ export function LibraryWorkspace(p: LibraryWorkspaceProps) {
+           onSelect: p.onManage
+         }]} /></header><div className={css.toolbar}>{p.isSelectBook ? <BatchActions books={records} visibleBooks={items} selectedBooks={p.selectedBooks} searchResults={items} isSearch={!!query} handleSelectBook={p.handleSelectBook} handleSelectedBooks={p.handleSelectedBooks} handleAddDialog={p.handleAddDialog} handleDeleteDialog={p.handleDeleteDialog} t={text => text} /> : <><ToggleGroup.Root type="single" value={filter} onValueChange={v => {
+             if (v) setFilter((v as ReadingFilter));
+-          }} aria-label="阅读状态" attached variant="solid" shape="pill"><ToggleGroup.Item value="all">全部</ToggleGroup.Item><ToggleGroup.Item value="reading">在读</ToggleGroup.Item><ToggleGroup.Item value="finished">已读</ToggleGroup.Item></ToggleGroup.Root><div className={css.viewActions}><Button onClick={()=>{p.handleSelectedBooks([]);p.handleSelectBook(true);}}>多选</Button><Button onClick={p.onSort} disabled={p.section === 'recent'}>排序</Button><ToggleGroup.Root type="single" value={view} onValueChange={v => {
++          }} aria-label="阅读状态" attached variant="solid" shape="pill"><ToggleGroup.Item value="all">全部</ToggleGroup.Item><ToggleGroup.Item value="reading">在读</ToggleGroup.Item><ToggleGroup.Item value="finished">已读</ToggleGroup.Item></ToggleGroup.Root><div className={css.viewActions}><Button onClick={()=>setClassificationOpen(true)}>AI 分类</Button><Button onClick={()=>{p.handleSelectedBooks([]);p.handleSelectBook(true);}}>多选</Button><Button onClick={p.onSort} disabled={p.section === 'recent'}>排序</Button><ToggleGroup.Root type="single" value={view} onValueChange={v => {
+             if (v) setView(v);
+           }} aria-label="书库视图" className={css.viewSwitch} size="sm" variant="ghost" tone="neutral"><ToggleGroup.Item iconOnly value="grid" aria-label="网格视图"><ReaderIcon name="grid" /></ToggleGroup.Item><ToggleGroup.Item iconOnly value="list" aria-label="列表视图"><ReaderIcon name="list" /></ToggleGroup.Item></ToggleGroup.Root></div></>}</div>{!p.isSelectBook&&<BookCategoryFilter books={baseItems} value={category} onChange={setCategory}/>}<div className={css.libraryScroll} data-reader-library-scroll="">{loading ? <p className={css.empty} role="status">正在读取书库…</p> : error ? <div className={css.empty}><Message error>{error}</Message><Button onClick={() => reload(old => old + 1)}>重试读取</Button></div> : <><div className={view === 'grid' ? css.books : css.bookList}>{items.map(book => {
+               const active = p.isSelectBook ? p.selectedBooks.includes(book.key) : selected?.key === book.key;
+@@ -149,9 +151,9 @@ export function LibraryWorkspace(p: LibraryWorkspaceProps) {
+                     }
+                   }} onDoubleClick={() => {
+                     if (!p.isSelectBook) read(book);
+-                  }}><div className={css.bookCover} data-reader-book-cover="" data-reader-book-key={book.key}><BookTilt enabled={view === 'grid' && !p.isSelectBook}><BookCover book={book} fit="cover" /></BookTilt></div><div className={css.bookCopy}><h2 title={book.name}>{book.name}</h2><p title={book.author || '未知作者'}>{book.author || '未知作者'}</p><div className={css.bookTags} aria-label={`分类标签：${(book.tags||[]).join('、')||'未分类'}`} title={(book.tags||[]).join(' · ')}>{(book.tags||[]).slice(0,2).map(tag=><span key={tag}>#{tag}</span>)}{(book.tags?.length||0)>2&&<span>+{book.tags!.length-2}</span>}</div><BookProgress value={locations[book.key]?.percentage} label={`${book.name} 阅读进度`} /></div></button></Button>{!p.isSelectBook && <div className={css.bookActions}><ReaderBookActionMenu book={book}><Button size="sm" variant="ghost" aria-label={`更多操作：${book.name}`}><ReaderIcon name="more" /></Button></ReaderBookActionMenu></div>}</article>;
++                  }}><div className={css.bookCover} data-reader-book-cover="" data-reader-book-key={book.key}><BookTilt enabled={view === 'grid' && !p.isSelectBook}><BookCover book={book} fit="cover" /></BookTilt></div><div className={css.bookCopy}><h2 title={book.name}>{book.name}</h2><p title={book.author || '未知作者'}>{book.author || '未知作者'}</p><div className={css.primaryCategory} aria-label={`主分类：${book.primaryCategory||"未分类"}`}>{book.primaryCategory||"未分类"}</div><div className={css.bookTags} aria-label={`跨领域标签：${(book.tags||[]).join('、')||'无标签'}`} title={(book.tags||[]).join(' · ')}>{(book.tags||[]).slice(0,2).map(tag=><span key={tag}>#{tag}</span>)}{(book.tags?.length||0)>2&&<span>+{book.tags!.length-2}</span>}</div><BookProgress value={locations[book.key]?.percentage} label={`${book.name} 阅读进度`} /></div></button></Button>{!p.isSelectBook && <div className={css.bookActions}><ReaderBookActionMenu book={book}><Button size="sm" variant="ghost" aria-label={`更多操作：${book.name}`}><ReaderIcon name="more" /></Button></ReaderBookActionMenu></div>}</article>;
+             })}</div>{!items.length && <div className={css.empty}><h2>{query || category ? '没有找到图书' : filter === 'finished' ? '还没有已读图书' : filter === 'reading' ? '还没有在读图书' : p.section === 'favorite' ? '收藏喜欢的图书' : p.section === 'recent' ? '从一本书开始' : '你的书库，从这里开始'}</h2><p>{category?'试试其他分类，或清除筛选。':query ? '试试其他书名或作者。' : '导入图书后，选中封面即可查看详情并开始阅读。'}</p>{query || category || filter !== 'all' ? <Button onClick={() => {
+               setQuery('');
+               setFilter('all');setCategory('');
+-            }}>清除筛选</Button> : <Button onClick={p.onImport}>导入图书</Button>}</div>}</>}</div></div>{!compact && <aside className={css.inspector} aria-label="图书详情">{inspector}</aside>}{compact && <Drawer open={detailOpen && !!selected && !p.isSelectBook} label="图书详情" triggerRef={detailTrigger} onClose={() => setDetailOpen(false)}>{inspector}</Drawer>}</section>;
++            }}>清除筛选</Button> : <Button onClick={p.onImport}>导入图书</Button>}</div>}</>}</div></div>{!compact && <aside className={css.inspector} aria-label="图书详情">{inspector}</aside>}{compact && <Drawer open={detailOpen && !!selected && !p.isSelectBook} label="图书详情" triggerRef={detailTrigger} onClose={() => setDetailOpen(false)}>{inspector}</Drawer>}</section>{classificationOpen&&<BookClassificationDialog onClose={()=>setClassificationOpen(false)}/>}</>;
+ }
+diff --git a/src/reader-ui/planning/ReadingPlanDialog.tsx b/src/reader-ui/planning/ReadingPlanDialog.tsx
+index a325560..e2c60c9 100644
+--- a/src/reader-ui/planning/ReadingPlanDialog.tsx
++++ b/src/reader-ui/planning/ReadingPlanDialog.tsx
+@@ -1,3 +1,4 @@
++import {PRIMARY_CATEGORIES} from '../../models/bookCategories';
+ import React from 'react';
+ import type Book from '../../models/Book';
+ import DatabaseService from '../../utils/storage/databaseService';
+@@ -47,6 +48,6 @@ export function ReadingPlanDialog({open,onClose}:{open:boolean;onClose:()=>void}
+  const title=(key:string)=>byKey.get(key)?.name||'图书已移除';
+  return <Dialog open={open} contentStyle={{'--brick-dialog-max-inline-size':editing?'44rem':'70rem'} as React.CSSProperties} label="AI 阅读计划" description={!editing&&plan?plan.goal:"围绕目标阅读，让知识留下来。"} onClose={()=>{cancel();onClose();}} footer={editing?<><Button disabled={busy||!plan} onClick={()=>setEditing(false)}>返回原计划</Button>{busy?<Button onClick={cancel}>停止等待</Button>:<Button variant="solid" tone="accent" disabled={!loaded||!candidates.length} onClick={()=>void generate()}>生成 AI 计划</Button>}</>:<><Button onClick={()=>{setEditing(true);setStatus('');setError('');}}>重新安排</Button><Button onClick={onClose}>关闭</Button></>}>
+  <div className={css.workspace}>{error&&<Message error>{error}</Message>}{status&&<Message>{status}</Message>}{!loaded&&<Message>正在读取书库…</Message>}
+- {editing?<><div className={css.intro}><span className={css.eyebrow}>四周启动计划</span><h3>从读过，到理解和运用</h3><p>从书库中挑选最多4本相关图书。先建立基础，再带着问题深入；不要求四周内读完。</p></div><Field label="阅读目标（可选）"><Textarea aria-label="阅读目标" maxLength={500} value={goal} disabled={busy} placeholder="例如：建立系统思考框架，用于工作中的决策" onChange={e=>setGoal(e.currentTarget.value)}/></Field><div className={css.settings}><Field label="每天可用时间（分钟）"><Input aria-label="每天可用时间" inputMode="numeric" value={minutes} disabled={busy} onChange={e=>setMinutes(e.currentTarget.value)}/></Field><Select label="书目范围" value={category||':all'} onChange={v=>{if(!busy)setCategory(v===':all'?'':v);}} options={[{value:':all',label:'全部未读完图书'},...tags.map(t=>({value:t,label:t}))]}/></div><p className={css.muted}>当前候选 {candidates.length} 本 · 自动排除回收站和已读完图书</p><div className={css.method}><strong>阅读 → 闭书回忆 → 间隔复习 → 每周整合</strong><p>AI 请求会发送当前范围的书名、作者、分类、简介片段、阅读进度，以及你填写的目标和时间。使用“AI 问书”中配置的服务；不发送正文、笔记、封面或文件路径。</p><Button disabled={busy} onClick={()=>openReaderCenterAiSettings()}>AI 服务设置</Button></div>{busy&&<Message>正在分析书目与阅读顺序，通常需要几十秒…</Message>}</>:plan&&current&&<div className={css.planLayout}><div className={css.planPrimary}><PlanCalendar plan={plan} day={day} onSelect={setDay} title={title}/><details className={css.order}><summary>阅读路线 · {plan.books.length} 本书</summary>{plan.books.map((b,i)=><div className={css.book} key={b.key}><strong>{String(i+1).padStart(2,'0')} · {title(b.key)}</strong><p>{b.reason}</p><p className={css.muted}>书籍阅读进度：{Math.round(Math.min(1,Math.max(0,Number(locations[b.key]?.percentage)||0))*100)}% · 与计划任务完成率分开统计</p><p className={css.muted}>带着问题读：{b.question}</p></div>)}</details></div><div className={css.planDetail}><div className={css.selectedHeading}><div><span className={css.eyebrow}>所选日期 · 第 {day+1} 天</span><h4>{dateLabel(planDate(plan.start,day))}</h4></div><div><Button size="sm" disabled={day===0} onClick={()=>setDay(day-1)}>前一天</Button><Button size="sm" disabled={day===27} onClick={()=>setDay(day+1)}>后一天</Button></div></div><article className={css.today}><span className={css.eyebrow}>第 {Math.floor(day/7)+1} 周 · {current.synthesis?'整合日':'阅读日'}</span><h3>{title(current.book.key)}</h3><p className={css.question}>{current.book.question}</p>{current.read>0&&<div className={css.task}><strong>{current.read} 分钟</strong><div><h4>带着问题阅读</h4><p>从当前进度继续。先扫读标题与结构，再精读与问题有关的段落；不必为赶进度读完。</p><Button disabled={!byKey.has(current.book.key)||deleted.includes(current.book.key)} onClick={()=>void openBook(current.book.key)}>继续阅读</Button></div></div>}<div className={css.task}><strong>{current.recall} 分钟</strong><div><h4>{current.synthesis?'每周整合':'闭书回忆'}</h4><p>{current.synthesis?'比较本周与之前读过的内容：哪些观点相同，哪些条件不同？写一个可以尝试的实际行动。':'合上书，用自己的话说出3个要点和1个例子。想不起来再回看，检查遗漏或误解。'}</p></div></div>{current.review>0&&<div className={css.task}><strong>{current.review} 分钟</strong><div><h4>间隔复习</h4><p>先回忆再核对：第 {current.reviewDays.map(d=>d+1).join('、')} 天的要点。未完成的任务可调整安排，不必补做全部。</p><p className={css.muted}>{current.reviewDays.map(d=>plan.done.includes(d)?`第${d+1}天：${plan.reflections[String(d)]||'未写回顾'}`:`第${d+1}天：尚未标记完成`).join('；')}</p></div></div>}<Field label="今天留下的一点收获（可选）"><Textarea aria-label="今日收获" maxLength={1000} placeholder="用自己的话写一个观点、疑问或行动。" value={plan.reflections[String(day)]||''} onChange={e=>persist({...plan,reflections:{...plan.reflections,[String(day)]:e.currentTarget.value}})}/></Field><Button variant={plan.done.includes(day)?'outline':'solid'} tone="accent" aria-pressed={plan.done.includes(day)} onClick={()=>persist({...plan,done:plan.done.includes(day)?plan.done.filter(d=>d!==day):[...plan.done,day].sort((a,b)=>a-b)})}>{plan.done.includes(day)?'已完成 · 撤销':'标记完成'}</Button></article></div></div>}
++ {editing?<><div className={css.intro}><span className={css.eyebrow}>四周启动计划</span><h3>从读过，到理解和运用</h3><p>从书库中挑选最多4本相关图书。先建立基础，再带着问题深入；不要求四周内读完。</p></div><Field label="阅读目标（可选）"><Textarea aria-label="阅读目标" maxLength={500} value={goal} disabled={busy} placeholder="例如：建立系统思考框架，用于工作中的决策" onChange={e=>setGoal(e.currentTarget.value)}/></Field><div className={css.settings}><Field label="每天可用时间（分钟）"><Input aria-label="每天可用时间" inputMode="numeric" value={minutes} disabled={busy} onChange={e=>setMinutes(e.currentTarget.value)}/></Field><Select label="书目范围" value={category||':all'} onChange={v=>{if(!busy)setCategory(v===':all'?'':v);}} options={[{value:':all',label:'全部未读完图书'},...[...PRIMARY_CATEGORIES,'未分类'].map(c=>({value:':primary:'+c,label:'主分类 · '+c})),...tags.map(t=>({value:t,label:t}))]}/></div><p className={css.muted}>当前候选 {candidates.length} 本 · 自动排除回收站和已读完图书</p><div className={css.method}><strong>阅读 → 闭书回忆 → 间隔复习 → 每周整合</strong><p>AI 请求会发送当前范围的书名、作者、分类、简介片段、阅读进度，以及你填写的目标和时间。使用“AI 问书”中配置的服务；不发送正文、笔记、封面或文件路径。</p><Button disabled={busy} onClick={()=>openReaderCenterAiSettings()}>AI 服务设置</Button></div>{busy&&<Message>正在分析书目与阅读顺序，通常需要几十秒…</Message>}</>:plan&&current&&<div className={css.planLayout}><div className={css.planPrimary}><PlanCalendar plan={plan} day={day} onSelect={setDay} title={title}/><details className={css.order}><summary>阅读路线 · {plan.books.length} 本书</summary>{plan.books.map((b,i)=><div className={css.book} key={b.key}><strong>{String(i+1).padStart(2,'0')} · {title(b.key)}</strong><p>{b.reason}</p><p className={css.muted}>书籍阅读进度：{Math.round(Math.min(1,Math.max(0,Number(locations[b.key]?.percentage)||0))*100)}% · 与计划任务完成率分开统计</p><p className={css.muted}>带着问题读：{b.question}</p></div>)}</details></div><div className={css.planDetail}><div className={css.selectedHeading}><div><span className={css.eyebrow}>所选日期 · 第 {day+1} 天</span><h4>{dateLabel(planDate(plan.start,day))}</h4></div><div><Button size="sm" disabled={day===0} onClick={()=>setDay(day-1)}>前一天</Button><Button size="sm" disabled={day===27} onClick={()=>setDay(day+1)}>后一天</Button></div></div><article className={css.today}><span className={css.eyebrow}>第 {Math.floor(day/7)+1} 周 · {current.synthesis?'整合日':'阅读日'}</span><h3>{title(current.book.key)}</h3><p className={css.question}>{current.book.question}</p>{current.read>0&&<div className={css.task}><strong>{current.read} 分钟</strong><div><h4>带着问题阅读</h4><p>从当前进度继续。先扫读标题与结构，再精读与问题有关的段落；不必为赶进度读完。</p><Button disabled={!byKey.has(current.book.key)||deleted.includes(current.book.key)} onClick={()=>void openBook(current.book.key)}>继续阅读</Button></div></div>}<div className={css.task}><strong>{current.recall} 分钟</strong><div><h4>{current.synthesis?'每周整合':'闭书回忆'}</h4><p>{current.synthesis?'比较本周与之前读过的内容：哪些观点相同，哪些条件不同？写一个可以尝试的实际行动。':'合上书，用自己的话说出3个要点和1个例子。想不起来再回看，检查遗漏或误解。'}</p></div></div>{current.review>0&&<div className={css.task}><strong>{current.review} 分钟</strong><div><h4>间隔复习</h4><p>先回忆再核对：第 {current.reviewDays.map(d=>d+1).join('、')} 天的要点。未完成的任务可调整安排，不必补做全部。</p><p className={css.muted}>{current.reviewDays.map(d=>plan.done.includes(d)?`第${d+1}天：${plan.reflections[String(d)]||'未写回顾'}`:`第${d+1}天：尚未标记完成`).join('；')}</p></div></div>}<Field label="今天留下的一点收获（可选）"><Textarea aria-label="今日收获" maxLength={1000} placeholder="用自己的话写一个观点、疑问或行动。" value={plan.reflections[String(day)]||''} onChange={e=>persist({...plan,reflections:{...plan.reflections,[String(day)]:e.currentTarget.value}})}/></Field><Button variant={plan.done.includes(day)?'outline':'solid'} tone="accent" aria-pressed={plan.done.includes(day)} onClick={()=>persist({...plan,done:plan.done.includes(day)?plan.done.filter(d=>d!==day):[...plan.done,day].sort((a,b)=>a-b)})}>{plan.done.includes(day)?'已完成 · 撤销':'标记完成'}</Button></article></div></div>}
+  <details className={css.sources}><summary>计划采用什么方法？</summary><p>计划与收获记录保存在本机。完成由你确认，书籍进度不会自动算作任务完成。</p><p>目标导向、主动回忆、间隔复习和跨书比较。复习默认参考前1、3、7天；这只是可调整的安排，不是适合所有人的最佳间隔。时间分配用于控制负担，不代表已精确估算书籍难度。</p><p><a href="https://doi.org/10.1038/s44159-022-00089-1" target="_blank" rel="noreferrer">间隔与回忆练习研究综述</a> · <a href="https://www.cmu.edu/teaching/principles/learning.html" target="_blank" rel="noreferrer">目标导向学习原则</a></p></details></div></Dialog>;
+ }
+diff --git a/src/reader-ui/planning/readingPlan.ts b/src/reader-ui/planning/readingPlan.ts
+index 98a367e..ee0b7b8 100644
+--- a/src/reader-ui/planning/readingPlan.ts
++++ b/src/reader-ui/planning/readingPlan.ts
+@@ -4,7 +4,7 @@ const KEY='reader-os:reading-plan:v1';
+ const text=(v:any,max:number)=>typeof v==='string'&&v.trim().length>0&&v.length<=max;
+ export function planCandidates(books:any[],locations:Record<string,any>,deleted:string[],category=''){
+  const seen=new Set<string>();
+- return books.filter(b=>b&&text(b.key,300)&&text(b.name,1000)&&!deleted.includes(b.key)&&Number(locations[b.key]?.percentage)!==1&&(!category||(b.tags||[]).includes(category))&&!seen.has(b.key)&&!!seen.add(b.key)).map(b=>({key:b.key,name:b.name.slice(0,120),author:String(b.author||'').slice(0,100),description:String(b.description||'').slice(0,180),tags:(b.tags||[]).filter((v:any)=>typeof v==='string').slice(0,5).map((v:string)=>v.slice(0,60)),progress:Math.min(1,Math.max(0,Number(locations[b.key]?.percentage)||0))}));
++ return books.filter(b=>b&&text(b.key,300)&&text(b.name,1000)&&!deleted.includes(b.key)&&Number(locations[b.key]?.percentage)!==1&&(!category||(category.startsWith(':primary:')?(b.primaryCategory||'未分类')===category.slice(9):(b.tags||[]).includes(category)))&&!seen.has(b.key)&&!!seen.add(b.key)).map(b=>({key:b.key,name:b.name.slice(0,120),primaryCategory:b.primaryCategory||'未分类',author:String(b.author||'').slice(0,100),description:String(b.description||'').slice(0,180),tags:(b.tags||[]).filter((v:any)=>typeof v==='string').slice(0,5).map((v:string)=>v.slice(0,60)),progress:Math.min(1,Math.max(0,Number(locations[b.key]?.percentage)||0))}));
+ }
+ export function parseRanking(raw:string,candidates:{key:string}[]):PlanBook[]{
+  if(raw.length>12000)throw Error('AI 返回过长，请重试');
+diff --git a/src/utils/reader/bookMetadataSync.ts b/src/utils/reader/bookMetadataSync.ts
+index 5aedef5..9cd87b1 100644
+--- a/src/utils/reader/bookMetadataSync.ts
++++ b/src/utils/reader/bookMetadataSync.ts
+@@ -1,3 +1,5 @@
++import {validCategoryFields} from '../../models/bookCategories';
++import type {PrimaryCategory} from '../../models/bookCategories';
+ import {validBookTags} from '../../reader-ui/adapters/bookTags';
+ export interface MetadataFields {
+     name: string;
+@@ -6,6 +8,8 @@ export interface MetadataFields {
+     description: string;
+     cover: string;
+     tags?: string[];
++    primaryCategory?:PrimaryCategory;
++    categorySource?:"manual"|"ai";
+ }
+ export interface MetadataRevision {
+     schema: 1;
+@@ -21,10 +25,10 @@ export interface MetadataSnapshot {
+     revisions?: string[];
+ }
+ export const validMetadataMd5 = (value: unknown): value is string => typeof value === 'string' && /^[a-f0-9]{32}$/.test(value);
+-export function metadataFields(book: any): MetadataFields { return { name: book.name || '', author: book.author || '', publisher: book.publisher || '', description: book.description || '', cover: book.cover || '', ...(Array.isArray(book.tags)?{tags:[...book.tags]}:{}) }; }
++export function metadataFields(book: any): MetadataFields { return { name: book.name || '', author: book.author || '', publisher: book.publisher || '', description: book.description || '', cover: book.cover || '', ...(Array.isArray(book.tags)?{tags:[...book.tags]}:{}),...(book.primaryCategory!==undefined?{primaryCategory:book.primaryCategory}:{}),...(book.categorySource!==undefined?{categorySource:book.categorySource}:{}) }; }
+ export function validMetadataRecord(r: any): r is MetadataRevision {
+     const f = r?.fields;
+-    return r?.schema === 1 && validMetadataMd5(r.md5) && /^[a-f0-9]{64}$/.test(r.revision) && Array.isArray(r.parents) && r.parents.length <= 100 && r.parents.every((p: string) => /^[a-f0-9]{64}$/.test(p)) && Number.isSafeInteger(r.updatedAt) && r.updatedAt >= 0 && f && typeof f.name === 'string' && !!f.name.trim() && f.name.length <= 1000 && typeof f.author === 'string' && f.author.length <= 2000 && typeof f.publisher === 'string' && f.publisher.length <= 2000 && typeof f.description === 'string' && f.description.length <= 100000 && typeof f.cover === 'string' && f.cover.length <= 5800000 && (f.tags===undefined||validBookTags(f.tags)) && (f.cover === '' || /^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/]+={0,2}$/.test(f.cover));
++    return r?.schema === 1 && validMetadataMd5(r.md5) && /^[a-f0-9]{64}$/.test(r.revision) && Array.isArray(r.parents) && r.parents.length <= 100 && r.parents.every((p: string) => /^[a-f0-9]{64}$/.test(p)) && Number.isSafeInteger(r.updatedAt) && r.updatedAt >= 0 && f && typeof f.name === 'string' && !!f.name.trim() && f.name.length <= 1000 && typeof f.author === 'string' && f.author.length <= 2000 && typeof f.publisher === 'string' && f.publisher.length <= 2000 && typeof f.description === 'string' && f.description.length <= 100000 && typeof f.cover === 'string' && f.cover.length <= 5800000 && (f.tags===undefined||validBookTags(f.tags)) && validCategoryFields(f) && (f.cover === '' || /^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/]+={0,2}$/.test(f.cover));
+ }
+ export function stampMetadata<T>(book: T, record: MetadataRevision): T & {
+     readerMetadataHeads: string[];
+diff --git a/src/utils/reader/readerCenterHostBridge.ts b/src/utils/reader/readerCenterHostBridge.ts
+index b43cf9a..8b893c0 100644
+--- a/src/utils/reader/readerCenterHostBridge.ts
++++ b/src/utils/reader/readerCenterHostBridge.ts
+@@ -15,7 +15,7 @@ interface BridgeDependencies {
+ 
+ export interface ReaderCenterAiReadingMessage { role: "user" | "assistant"; content: string; }
+ export interface ReaderCenterAiReadingQuery {
+-  purpose?: "book-metadata" | "reading-plan";
++  purpose?: "book-metadata" | "reading-plan" | "book-classification";
+   bookKey: string; bookTitle: string; chapter: string; question: string;
+   selectedText: string; context: string; history: ReaderCenterAiReadingMessage[];
+ }
+-- 
+2.50.1 (Apple Git-155)
+

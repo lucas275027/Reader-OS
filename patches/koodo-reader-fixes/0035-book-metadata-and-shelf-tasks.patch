@@ -1,0 +1,1630 @@
+From 90f10b911a9f00df6ac25019aa1011b47e15c85b Mon Sep 17 00:00:00 2001
+From: lucas275027 <lucas.yelei@icloud.com>
+Date: Fri, 16 Oct 2026 13:40:44 +0800
+Subject: [PATCH] feat(reader-ui): rebuild book metadata and shelf task
+ surfaces
+
+---
+ .../dialogs/addDialog/component.tsx           | 197 +--------
+ .../dialogs/editDialog/component.tsx          | 403 +++---------------
+ .../dialogs/sortShelfDialog/component.tsx     | 246 +----------
+ src/reader-ui/adapters/bookMetadata.test.ts   |  76 ++++
+ src/reader-ui/adapters/bookMetadata.ts        |  32 ++
+ src/reader-ui/adapters/shelfCommands.test.ts  | 100 +++++
+ src/reader-ui/adapters/shelfCommands.ts       |  99 +++++
+ .../library/BookMetadataPanel.test.tsx        |  89 ++++
+ src/reader-ui/library/BookMetadataPanel.tsx   | 186 ++++++++
+ src/reader-ui/library/LibraryTasks.module.css |   1 +
+ src/reader-ui/library/ShelfPanel.tsx          | 101 +++++
+ 11 files changed, 771 insertions(+), 759 deletions(-)
+ create mode 100644 src/reader-ui/adapters/bookMetadata.test.ts
+ create mode 100644 src/reader-ui/adapters/bookMetadata.ts
+ create mode 100644 src/reader-ui/adapters/shelfCommands.test.ts
+ create mode 100644 src/reader-ui/adapters/shelfCommands.ts
+ create mode 100644 src/reader-ui/library/BookMetadataPanel.test.tsx
+ create mode 100644 src/reader-ui/library/BookMetadataPanel.tsx
+ create mode 100644 src/reader-ui/library/LibraryTasks.module.css
+ create mode 100644 src/reader-ui/library/ShelfPanel.tsx
+
+diff --git a/src/components/dialogs/addDialog/component.tsx b/src/components/dialogs/addDialog/component.tsx
+index 8a5f3bf..aa76b70 100644
+--- a/src/components/dialogs/addDialog/component.tsx
++++ b/src/components/dialogs/addDialog/component.tsx
+@@ -1,185 +1,14 @@
+-import React, { Component } from "react";
+-import { Trans } from "react-i18next";
+-import { AddDialogProps, AddDialogState } from "./interface";
+-import "./addDialog.css";
+-import toast from "react-hot-toast";
+-import { ConfigService } from "../../../assets/lib/kookit-extra-browser.min";
+-
+-class AddDialog extends Component<AddDialogProps, AddDialogState> {
+-  constructor(props: AddDialogProps) {
+-    super(props);
+-    this.state = { isNew: true, shelfTitle: "", actionType: "copy" };
+-  }
+-
+-  handleCancel = () => {
+-    this.props.handleAddDialog(false);
+-  };
+-  handleComfirm = () => {
+-    const inputElement: HTMLInputElement = document.querySelector(
+-      ".add-dialog-new-shelf-box"
+-    ) as HTMLInputElement;
+-    let shelfTitle: string = this.state.shelfTitle;
+-    let shelfList = ConfigService.getAllMapConfig("shelfList");
+-
+-    if (this.state.isNew) {
+-      shelfTitle = inputElement.value;
+-      if (shelfList.hasOwnProperty(shelfTitle)) {
+-        toast(this.props.t("Duplicate shelf"));
+-        return;
+-      }
+-      ConfigService.setListConfig(shelfTitle, "sortedShelfList");
+-    }
+-    if (!shelfTitle) {
+-      toast(this.props.t("Shelf Title is Empty"));
+-      return;
+-    }
+-    if (
+-      !this.props.isSelectBook &&
+-      shelfList[shelfTitle] &&
+-      shelfList[shelfTitle].indexOf(this.props.currentBook.key) > -1
+-    ) {
+-      toast(this.props.t("Duplicate book"));
+-      return;
+-    }
+-    if (this.props.isSelectBook) {
+-      this.props.selectedBooks.forEach((item) => {
+-        if (this.state.actionType === "move") {
+-          ConfigService.deleteFromMapConfig(
+-            this.props.shelfTitle,
+-            item,
+-            "shelfList"
+-          );
+-        }
+-        ConfigService.setMapConfig(shelfTitle, item, "shelfList");
+-      });
+-      this.props.handleSelectBook(!this.props.isSelectBook);
+-      if (this.props.isSelectBook) {
+-        this.props.handleSelectedBooks([]);
+-      }
+-    } else {
+-      if (this.state.actionType === "move") {
+-        ConfigService.deleteFromMapConfig(
+-          this.props.shelfTitle,
+-          this.props.currentBook.key,
+-          "shelfList"
+-        );
+-      }
+-
+-      ConfigService.setMapConfig(
+-        shelfTitle,
+-        this.props.currentBook.key,
+-        "shelfList"
+-      );
+-    }
+-
+-    this.props.handleAddDialog(false);
+-    toast.success(this.props.t("Addition successful"));
+-    this.props.handleActionDialog(false);
+-    this.props.handleMode("shelf");
+-    this.props.handleShelf(shelfTitle);
+-  };
+-  handleChange = (shelfTitle: string) => {
+-    if (shelfTitle === "New shelf") {
+-      this.setState({ isNew: true });
+-    } else {
+-      this.setState({ shelfTitle });
+-      this.setState({ isNew: false });
+-    }
+-  };
+-  render() {
+-    const renderShelfList = () => {
+-      let sortedShelfList =
+-        ConfigService.getAllListConfig("sortedShelfList") || [];
+-      let shelfTitleList = Object.keys(
+-        ConfigService.getAllMapConfig("shelfList")
+-      );
+-      let shelfTitle = [
+-        "New shelf",
+-        ...Array.from(new Set([...sortedShelfList, ...shelfTitleList])),
+-      ];
+-      return shelfTitle.map((item) => {
+-        return (
+-          <option
+-            value={item}
+-            key={item}
+-            className="add-dialog-shelf-list-option"
+-          >
+-            {this.props.t(item)}
+-          </option>
+-        );
+-      });
+-    };
+-    return (
+-      <div
+-        className="add-dialog-container"
+-        style={{ height: this.props.mode === "shelf" ? "240px" : "189px" }}
+-      >
+-        <div className="add-dialog-title">
+-          <Trans>Add to shelf</Trans>
+-        </div>
+-        {this.props.mode === "shelf" && (
+-          <div className="add-dialog-shelf-list-container">
+-            <div className="add-dialog-shelf-list-text">
+-              <Trans>Action</Trans>
+-            </div>
+-            <select
+-              className="add-dialog-shelf-list-box"
+-              onChange={(event: React.ChangeEvent<HTMLSelectElement>) => {
+-                this.setState({ actionType: event.target.value });
+-              }}
+-            >
+-              <option value="copy" className="add-dialog-shelf-list-option">
+-                {this.props.t("Copy to")}
+-              </option>
+-              <option value="move" className="add-dialog-shelf-list-option">
+-                {this.props.t("Move to")}
+-              </option>
+-            </select>
+-          </div>
+-        )}
+-        <div className="add-dialog-shelf-list-container">
+-          <div className="add-dialog-shelf-list-text">
+-            <Trans>Select</Trans>
+-          </div>
+-          <select
+-            className="add-dialog-shelf-list-box"
+-            onChange={(event: React.ChangeEvent<HTMLSelectElement>) => {
+-              this.handleChange(event.target.value);
+-            }}
+-          >
+-            {renderShelfList()}
+-          </select>
+-        </div>
+-        <div className="add-dialog-shelf-list-container">
+-          <div className="add-dialog-new-shelf-text">
+-            <Trans>New</Trans>
+-          </div>
+-          <input
+-            className="add-dialog-new-shelf-box"
+-            disabled={!this.state.isNew}
+-          />
+-        </div>
+-        <div className="add-dialog-button-container">
+-          <div
+-            className="add-dialog-cancel"
+-            onClick={() => {
+-              this.handleCancel();
+-            }}
+-          >
+-            <Trans>Cancel</Trans>
+-          </div>
+-          <div
+-            className="add-dialog-confirm"
+-            onClick={() => {
+-              this.handleComfirm();
+-            }}
+-          >
+-            <Trans>Confirm</Trans>
+-          </div>
+-        </div>
+-      </div>
+-    );
+-  }
++import React from 'react';
++import type { AddDialogProps } from './interface';
++import { ShelfPanel } from '../../../reader-ui/library/ShelfPanel';
++export default function AddDialog(p: AddDialogProps) {
++  return <ShelfPanel bookKeys={p.isSelectBook ? p.selectedBooks : [p.currentBook.key]} from={p.mode === 'shelf' ? p.shelfTitle : undefined} onClose={() => p.handleAddDialog(false)} onSaved={name => {
++    if (p.isSelectBook) {
++      p.handleSelectBook(false);
++      p.handleSelectedBooks([]);
++    }
++    p.handleActionDialog(false);
++    p.handleMode('shelf');
++    p.handleShelf(name);
++  }} />;
+ }
+-
+-export default AddDialog;
+diff --git a/src/components/dialogs/editDialog/component.tsx b/src/components/dialogs/editDialog/component.tsx
+index 6f56bb3..f7cee07 100644
+--- a/src/components/dialogs/editDialog/component.tsx
++++ b/src/components/dialogs/editDialog/component.tsx
+@@ -1,342 +1,69 @@
+-import React from "react";
+-import "./editDialog.css";
+-import "../metadataDialog/metadataDialog.css";
+-
+-import { Trans } from "react-i18next";
+-import { EditDialogProps, EditDialogState } from "./interface";
+-import toast from "react-hot-toast";
+-import DatabaseService from "../../../utils/storage/databaseService";
+-import CoverUtil from "../../../utils/file/coverUtil";
+-import { isElectron } from "react-device-detect";
+-import MetadataDialog from "../metadataDialog";
+-import { MetadataResult } from "../metadataDialog/interface";
+-import { trimSpecialCharacters } from "../../../utils/common";
+-declare var window: any;
+-
+-class EditDialog extends React.Component<EditDialogProps, EditDialogState> {
+-  private nameRef = React.createRef<HTMLInputElement>();
+-  private authorRef = React.createRef<HTMLInputElement>();
+-  private publisherRef = React.createRef<HTMLInputElement>();
+-  private descriptionRef = React.createRef<HTMLTextAreaElement>();
+-  private coverInputRef = React.createRef<HTMLInputElement>();
+-
+-  constructor(props: EditDialogProps) {
+-    super(props);
+-    this.state = {
+-      isCheck: false,
+-      coverPreview: "",
+-      bookPath: "",
+-      isMetadataDialogOpen: false,
+-      pendingName: "",
+-      pendingAuthor: "",
+-      pendingPublisher: "",
+-      pendingDescription: "",
+-      pendingPublishedDate: "",
+-      pendingCover: "",
+-    };
+-  }
+-
+-  async componentDidMount() {
+-    if (this.nameRef.current) {
+-      this.nameRef.current.value = this.props.currentBook.name || "";
+-    }
+-    if (this.authorRef.current) {
+-      this.authorRef.current.value = this.props.currentBook.author || "";
+-    }
+-    if (this.publisherRef.current) {
+-      this.publisherRef.current.value = this.props.currentBook.publisher || "";
+-    }
+-    if (this.descriptionRef.current) {
+-      this.descriptionRef.current.value =
+-        this.props.currentBook.description || "";
+-    }
+-    const cover = await CoverUtil.getCover(this.props.currentBook);
+-    if (cover) {
+-      this.setState({ coverPreview: cover });
+-    }
+-    this.setState({ bookPath: this.props.currentBook.path || "" });
+-  }
+-
+-  handleApplyMetadata = (metadata: MetadataResult) => {
+-    if (metadata.name !== undefined && this.nameRef.current) {
+-      this.nameRef.current.value = metadata.name;
+-    }
+-    if (metadata.author !== undefined && this.authorRef.current) {
+-      this.authorRef.current.value = metadata.author;
+-    }
+-    if (metadata.publisher !== undefined && this.publisherRef.current) {
+-      this.publisherRef.current.value = metadata.publisher;
+-    }
+-    if (metadata.description !== undefined && this.descriptionRef.current) {
+-      this.descriptionRef.current.value = metadata.description;
+-    }
+-    this.setState({
+-      pendingName: metadata.name || "",
+-      pendingAuthor: metadata.author || "",
+-      pendingPublisher: metadata.publisher || "",
+-      pendingDescription: metadata.description || "",
+-      pendingPublishedDate: metadata.publishedDate || "",
+-      pendingCover: metadata.cover || "",
+-      coverPreview: metadata.cover
+-        ? metadata.cover.replace(/^http:/, "https:")
+-        : this.state.coverPreview,
++import React from 'react';
++import type { EditDialogProps } from './interface';
++import { BookMetadataPanel } from '../../../reader-ui/library/BookMetadataPanel';
++import { saveBookMetadata } from '../../../reader-ui/adapters/bookMetadata';
++import { Dialog } from '../../../reader-ui/overlays/Dialog';
++import { Message } from '../../../reader-ui/primitives/Controls';
++import DatabaseService from '../../../utils/storage/databaseService';
++import CoverUtil from '../../../utils/file/coverUtil';
++import { getBookMetadata } from '../../../utils/request/reader';
++import { isElectron } from 'react-device-detect';
++export default function EditDialog(p: EditDialogProps) {
++  const [loaded, setLoaded] = React.useState<{
++      book: any;
++      cover: string;
++    } | null>(null),
++    [error, setError] = React.useState('');
++  React.useEffect(() => {
++    let active = true;
++    let owned = '';
++    setLoaded(null);
++    setError('');
++    (async () => {
++      const book = await DatabaseService.getRecord(p.currentBook.key, 'books');
++      if (!book) throw new Error('图书已不存在');
++      const cover = await CoverUtil.getCover(book);
++      if (cover?.startsWith('blob:') && cover !== book.cover) owned = cover;
++      if (active) setLoaded({
++        book,
++        cover: cover || ''
++      });else if (owned) URL.revokeObjectURL(owned);
++    })().catch(reason => {
++      if (active) setError(reason instanceof Error ? reason.message : '图书信息读取失败');
+     });
+-  };
+-
+-  handleCancel = () => {
+-    this.props.handleEditDialog(false);
+-  };
+-
+-  handleCoverSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+-    const file = e.target.files && e.target.files[0];
+-    if (!file) return;
+-    const reader = new FileReader();
+-    reader.onload = (ev) => {
+-      const base64 = ev.target?.result as string;
+-      this.setState({ coverPreview: base64 });
++    return () => {
++      active = false;
++      if (owned) URL.revokeObjectURL(owned);
+     };
+-    reader.readAsDataURL(file);
+-  };
+-
+-  handleSelectBookPath = async () => {
+-    if (!isElectron) return;
+-    const { ipcRenderer } = window.require("electron");
+-    const filePath = await ipcRenderer.invoke("select-file");
+-    if (!filePath) return;
+-    this.setState({ bookPath: filePath });
+-  };
+-
+-  handleComfirm = async () => {
+-    const name = this.nameRef.current?.value || "";
+-    const author = this.authorRef.current?.value || "";
+-    const publisher = this.publisherRef.current?.value || "";
+-    const description = this.descriptionRef.current?.value || "";
+-
+-    this.props.currentBook.name = name;
+-    this.props.currentBook.author = author;
+-    this.props.currentBook.publisher = publisher;
+-    this.props.currentBook.description = description;
+-    if (this.state.bookPath) {
+-      this.props.currentBook.path = this.state.bookPath;
+-    }
+-
+-    // Handle cover update: if user picked a new image (base64 data URL) or got cover from metadata
+-    let { coverPreview, pendingCover } = this.state;
+-    if (coverPreview && coverPreview.startsWith("data:")) {
+-      this.props.currentBook.cover = coverPreview;
+-      await CoverUtil.addCover(this.props.currentBook);
+-      this.props.handleRefreshBookCover(this.props.currentBook.key);
+-    } else if (pendingCover) {
+-      if (pendingCover.startsWith("http")) {
+-        let response = await fetch(pendingCover);
+-        let blob = await response.blob();
+-        pendingCover = await CoverUtil.blobToBase64(blob);
++  }, [p.currentBook.key]);
++  const close = () => p.handleEditDialog(false);
++  if (!loaded) return <Dialog open label="编辑图书信息" onClose={close}><Message error={!!error}>{error || '正在读取图书信息…'}</Message></Dialog>;
++  return <BookMetadataPanel book={loaded.book} initialCover={loaded.cover} onClose={close} onSave={async draft => {
++    await saveBookMetadata(loaded.book, draft, {
++      save: async book => {
++        await DatabaseService.updateRecord(book, 'books');
++      },
++      saveCover: book => CoverUtil.addCover(book),
++      downloadCover: async url => {
++        const response = await fetch(url);
++        if (!response.ok) throw new Error('封面下载失败');
++        return CoverUtil.blobToBase64(await response.blob());
+       }
+-      this.props.currentBook.cover = pendingCover;
+-      await CoverUtil.addCover(this.props.currentBook);
+-      this.props.handleRefreshBookCover(this.props.currentBook.key);
+-    }
+-
+-    await DatabaseService.updateRecord(this.props.currentBook, "books");
+-    this.props.handleEditDialog(false);
+-    this.props.handleFetchBooks();
+-    toast.success(this.props.t("Edition successful"));
+-    this.props.handleActionDialog(false);
+-  };
+-
+-  render() {
+-    const { coverPreview } = this.state;
+-    return (
+-      <div className="edit-dialog-container">
+-        {this.state.isMetadataDialogOpen && (
+-          <MetadataDialog
+-            {...({
+-              currentBookName: trimSpecialCharacters(
+-                this.nameRef.current?.value || this.props.currentBook.name || ""
+-              ),
+-              currentBookAuthor:
+-                this.authorRef.current?.value ||
+-                this.props.currentBook.author ||
+-                "",
+-              handleMetadataDialog: (isShow) => {
+-                this.setState({ isMetadataDialogOpen: isShow });
+-              },
+-              handleApplyMetadata: this.handleApplyMetadata,
+-            } as any)}
+-          />
+-        )}
+-        <div className="edit-dialog-title" style={{ position: "relative" }}>
+-          <Trans>Edit Book</Trans>
+-          <div
+-            style={{
+-              fontSize: 16,
+-              color: "rgb(231, 69, 69)",
+-              position: "absolute",
+-              right: 20,
+-              top: 23,
+-              cursor: "pointer",
+-              opacity: 0.8,
+-            }}
+-            onClick={() => {
+-              if (!this.props.isAuthed) {
+-                toast(
+-                  this.props.t("Please upgrade to Pro to use this feature")
+-                );
+-                this.props.handleSetting(true);
+-                this.props.handleSettingMode("account");
+-                return;
+-              }
+-              this.setState({ isMetadataDialogOpen: true });
+-            }}
+-          >
+-            <Trans>Get metadata</Trans>
+-          </div>
+-        </div>
+-
+-        <div className="edit-dialog-body">
+-          {/* Cover */}
+-          <div className="edit-dialog-field">
+-            <span className="edit-dialog-label">
+-              <Trans>Cover</Trans>
+-            </span>
+-            <div
+-              className="edit-dialog-cover-box"
+-              onClick={() => this.coverInputRef.current?.click()}
+-              title={this.props.t("Click to select image")}
+-            >
+-              {coverPreview ? (
+-                <img
+-                  src={coverPreview}
+-                  alt="cover"
+-                  className="edit-dialog-cover-img"
+-                />
+-              ) : (
+-                <span className="edit-dialog-cover-placeholder">
+-                  <Trans>Click to select image</Trans>
+-                </span>
+-              )}
+-            </div>
+-            <input
+-              type="file"
+-              accept="image/*"
+-              ref={this.coverInputRef}
+-              style={{ display: "none" }}
+-              onChange={this.handleCoverSelect}
+-            />
+-          </div>
+-
+-          {/* Book name */}
+-          <div className="edit-dialog-field">
+-            <span className="edit-dialog-label">
+-              <Trans>Book name</Trans>
+-            </span>
+-            <input className="edit-dialog-input" ref={this.nameRef} />
+-          </div>
+-
+-          {/* Author */}
+-          <div className="edit-dialog-field">
+-            <span className="edit-dialog-label">
+-              <Trans>Author</Trans>
+-            </span>
+-            <input className="edit-dialog-input" ref={this.authorRef} />
+-          </div>
+-
+-          {/* Publisher */}
+-          <div className="edit-dialog-field">
+-            <span className="edit-dialog-label">
+-              <Trans>Publisher</Trans>
+-            </span>
+-            <input className="edit-dialog-input" ref={this.publisherRef} />
+-          </div>
+-
+-          {/* Description */}
+-          <div className="edit-dialog-field">
+-            <span className="edit-dialog-label">
+-              <Trans>Description</Trans>
+-            </span>
+-            <textarea
+-              className="edit-dialog-textarea"
+-              ref={this.descriptionRef}
+-              rows={3}
+-            />
+-          </div>
+-
+-          {/* Book path */}
+-          {isElectron && (
+-            <div className="edit-dialog-field">
+-              <div className="edit-dialog-path-row">
+-                <span className="edit-dialog-label">
+-                  <Trans>Book path</Trans>
+-                </span>
+-
+-                <div style={{ display: "flex", gap: "6px" }}>
+-                  <span
+-                    className="change-location-button"
+-                    onClick={() => {
+-                      const { ipcRenderer } = window.require("electron");
+-                      const fs = window.require("fs");
+-                      if (
+-                        !this.state.bookPath ||
+-                        !fs.existsSync(this.state.bookPath)
+-                      ) {
+-                        toast.error(this.props.t("Book not exists"));
+-                        return;
+-                      }
+-                      ipcRenderer.invoke("open-explorer-folder", {
+-                        path: this.state.bookPath,
+-                        isFolder: false,
+-                      });
+-                    }}
+-                  >
+-                    <Trans>Locate</Trans>
+-                  </span>
+-                  <span
+-                    className="change-location-button"
+-                    onClick={this.handleSelectBookPath}
+-                  >
+-                    <Trans>Relink</Trans>
+-                  </span>
+-                </div>
+-              </div>
+-              <div
+-                className="setting-dialog-location-title"
+-                style={{
+-                  width: "100%",
+-                  overflow: "hidden",
+-                  textOverflow: "ellipsis",
+-                  margin: "0px",
+-                  boxSizing: "border-box",
+-                  marginTop: "4px",
+-                  marginBottom: "4px",
+-                }}
+-              >
+-                {this.state.bookPath || "-"}
+-              </div>
+-            </div>
+-          )}
+-        </div>
+-
+-        <div className="edit-dialog-footer">
+-          <div
+-            className="add-dialog-cancel"
+-            onClick={() => {
+-              this.handleCancel();
+-            }}
+-          >
+-            <Trans>Cancel</Trans>
+-          </div>
+-          <div
+-            className="add-dialog-confirm"
+-            onClick={() => {
+-              this.handleComfirm();
+-            }}
+-          >
+-            <Trans>Confirm</Trans>
+-          </div>
+-        </div>
+-      </div>
+-    );
+-  }
++    });
++    p.handleRefreshBookCover(loaded.book.key);
++    p.handleFetchBooks();
++    p.handleActionDialog(false);
++  }} onLookup={async (name, author) => {
++    if (!p.isAuthed) throw new Error('当前账号无法使用元数据服务，可以手动编辑图书信息。');
++    const result = await getBookMetadata(name, author);
++    if (result?.code !== 200) throw new Error('元数据查询失败，请重试');
++    return Array.isArray(result.data) ? result.data : [];
++  }} locate={isElectron ? async () => {
++    const fs = window.require('fs');
++    if (!loaded.book.path || !fs.existsSync(loaded.book.path)) throw new Error('图书文件不存在');
++    await window.require('electron').ipcRenderer.invoke('open-explorer-folder', {
++      path: loaded.book.path,
++      isFolder: false
++    });
++  } : undefined} relink={isElectron ? () => window.require('electron').ipcRenderer.invoke('select-file') : undefined} />;
+ }
+-
+-export default EditDialog;
+diff --git a/src/components/dialogs/sortShelfDialog/component.tsx b/src/components/dialogs/sortShelfDialog/component.tsx
+index d06b9e4..9b4f68c 100644
+--- a/src/components/dialogs/sortShelfDialog/component.tsx
++++ b/src/components/dialogs/sortShelfDialog/component.tsx
+@@ -1,238 +1,10 @@
+-import React from "react";
+-import "./sortShelfDialog.css";
+-import { Trans } from "react-i18next";
+-import { SortShelfDialogProps, SortShelfDialogState } from "./interface";
+-import _ from "underscore";
+-import { ReactSortable } from "react-sortablejs";
+-import { ConfigService } from "../../../assets/lib/kookit-extra-browser.min";
+-import toast from "react-hot-toast";
+-import DeletePopup from "../deletePopup";
+-class SortShelfDialog extends React.Component<
+-  SortShelfDialogProps,
+-  SortShelfDialogState
+-> {
+-  private newShelfInput = React.createRef<HTMLInputElement>();
+-  constructor(props: SortShelfDialogProps) {
+-    super(props);
+-    this.state = {
+-      sortedShelfList: [],
+-      currentEditShelf: "",
+-      currentDeleteShelf: "",
+-      newShelfName: "",
+-      isOpenDelete: false,
+-    };
+-  }
+-  componentDidMount(): void {
+-    let sortedShelfList =
+-      ConfigService.getAllListConfig("sortedShelfList") || [];
+-    let shelfList = ConfigService.getAllMapConfig("shelfList");
+-    let shelfTitleList = Object.keys(shelfList);
+-    this.setState({
+-      sortedShelfList: Array.from(
+-        new Set([...sortedShelfList, ...shelfTitleList])
+-      ).map((item, index) => {
+-        return { name: item, id: index };
+-      }),
+-    });
+-  }
+-  handleClose = () => {
+-    this.props.handleSortShelfDialog(false);
+-  };
+-  handleRenameShelf = () => {
+-    if (!this.state.newShelfName) {
+-      toast(this.props.t("Shelf Title is Empty"));
+-      this.setState({ currentEditShelf: "", newShelfName: "" });
+-      return;
+-    }
+-    let shelfList = ConfigService.getAllMapConfig("shelfList");
+-    if (shelfList.hasOwnProperty(this.state.newShelfName)) {
+-      toast(this.props.t("Duplicate shelf"));
+-      return;
+-    }
+-    //rename shelf
+-    let newShelfList = this.state.sortedShelfList.map((item) => {
+-      if (item.name === this.state.currentEditShelf) {
+-        return { name: this.state.newShelfName, id: item.id };
+-      }
+-      return item;
+-    });
+-    this.setState({
+-      sortedShelfList: newShelfList,
+-    });
+-    ConfigService.setAllListConfig(
+-      newShelfList.map((item) => item.name),
+-      "sortedShelfList"
+-    );
+-    let shelfItemList = shelfList[this.state.currentEditShelf];
+-    ConfigService.deleteMapConfig(this.state.currentEditShelf, "shelfList");
+-    ConfigService.setOneMapConfig(
+-      this.state.newShelfName,
+-      shelfItemList,
+-      "shelfList"
+-    );
+-    toast.success(this.props.t("Renamed successfully"));
+-    this.setState({ currentEditShelf: "", newShelfName: "" });
+-  };
+-  handleDeleteShelf = () => {
+-    if (!this.state.currentDeleteShelf) return;
+-    let currentShelfTitle = this.state.currentDeleteShelf;
+-    ConfigService.deleteMapConfig(currentShelfTitle, "shelfList");
+-    ConfigService.deleteListConfig(currentShelfTitle, "sortedShelfList");
+-
+-    this.props.handleShelf("");
+-    let sortedShelfList =
+-      ConfigService.getAllListConfig("sortedShelfList") || [];
+-    let shelfList = ConfigService.getAllMapConfig("shelfList");
+-    let shelfTitleList = Object.keys(shelfList);
+-    this.setState({
+-      sortedShelfList: Array.from(
+-        new Set([...sortedShelfList, ...shelfTitleList])
+-      ).map((item, index) => {
+-        return { name: item, id: index };
+-      }),
+-    });
+-  };
+-  handleDeletePopup = (isOpenDelete: boolean) => {
+-    this.setState({ isOpenDelete });
+-  };
+-  render() {
+-    const deletePopupProps = {
+-      mode: "shelf",
+-      name: this.state.currentDeleteShelf,
+-      title: "Delete this shelf",
+-      description: "This action will clear and remove this shelf",
+-      handleDeletePopup: this.handleDeletePopup,
+-      handleDeleteOpearion: this.handleDeleteShelf,
+-    };
+-    return (
+-      <div
+-        className="backup-page-container"
+-        style={{ height: "450px", top: "calc(50% - 225px)" }}
+-        onDragEnter={(event) => {
+-          event.preventDefault();
+-          event.stopPropagation();
+-        }}
+-      >
+-        {this.state.isOpenDelete && (
+-          <DeletePopup {...(deletePopupProps as any)} />
+-        )}
+-        <div className="backup-dialog-title">
+-          <Trans>Manage shelf</Trans>
+-        </div>
+-        <div className="import-dialog-option">
+-          {
+-            <ReactSortable
+-              list={this.state.sortedShelfList}
+-              setList={(newState) =>
+-                this.setState({ sortedShelfList: newState })
+-              }
+-              animation={200}
+-              delayOnTouchStart={true}
+-              delay={2}
+-              scroll={true} // Enable auto-scrolling
+-              scrollSensitivity={140} // Distance from edge that triggers scrolling (px)
+-              scrollSpeed={20} // Scrolling speed
+-              bubbleScroll={true}
+-              filter={"input"}
+-              preventOnFilter={false}
+-              onEnd={() => {
+-                let sortedShelfList = this.state.sortedShelfList.map(
+-                  (item) => item.name
+-                );
+-                ConfigService.setAllListConfig(
+-                  sortedShelfList,
+-                  "sortedShelfList"
+-                );
+-              }}
+-            >
+-              {this.state.sortedShelfList.map((item) => {
+-                return this.state.currentEditShelf === item.name ? (
+-                  <div className={`cloud-drive-item `} key={item.id}>
+-                    <input
+-                      ref={this.newShelfInput}
+-                      type="text"
+-                      name="newShelf"
+-                      id="sidebar-new-shelf"
+-                      style={{ margin: "0px", height: "25px" }}
+-                      className="tag-list-item-new"
+-                      defaultValue={item.name}
+-                      onChange={(event) => {
+-                        const sanitizedValue = event.target.value.replace(
+-                          /[\[\]{}",:\/\\|<>*?]/g,
+-                          ""
+-                        );
+-                        this.setState({ newShelfName: sanitizedValue });
+-                      }}
+-                      onKeyDown={(event) => {
+-                        if (event.key === "Enter") {
+-                          this.handleRenameShelf();
+-                        }
+-                      }}
+-                    />
+-                    <span
+-                      className="icon-check"
+-                      onClick={async () => {
+-                        this.handleRenameShelf();
+-                      }}
+-                      style={{ fontSize: "20px", marginRight: "15px" }}
+-                    ></span>
+-                  </div>
+-                ) : (
+-                  <div
+-                    key={item.id}
+-                    className={`cloud-drive-item `}
+-                    onClick={() => {}}
+-                  >
+-                    <span className="sort-shelf-label">
+-                      {this.props.t(item.name)}
+-                    </span>
+-                    <span
+-                      className="icon-trash-line "
+-                      onClick={async () => {
+-                        this.setState({
+-                          currentDeleteShelf: item.name,
+-                        });
+-                        this.handleDeletePopup(true);
+-                      }}
+-                      style={{ fontSize: "20px", marginRight: "15px" }}
+-                    ></span>
+-                    <span
+-                      className="icon-edit-line "
+-                      onClick={async () => {
+-                        this.setState({
+-                          currentEditShelf: item.name,
+-                        });
+-                        setTimeout(() => {
+-                          this.newShelfInput.current?.focus();
+-                        }, 10);
+-                      }}
+-                      style={{ fontSize: "20px", marginRight: "15px" }}
+-                    ></span>
+-                    <span
+-                      className="icon-menu "
+-                      style={{ marginRight: "10px" }}
+-                    ></span>
+-                  </div>
+-                );
+-              })}
+-            </ReactSortable>
+-          }
+-        </div>
+-        <div className="import-dialog-back-button">
+-          {this.props.t("Drag to sort")}
+-        </div>
+-
+-        <div
+-          className="backup-page-close-icon"
+-          onClick={() => {
+-            this.handleClose();
+-          }}
+-        >
+-          <span className="icon-close backup-close-icon"></span>
+-        </div>
+-      </div>
+-    );
+-  }
++import React from 'react';
++import type { SortShelfDialogProps } from './interface';
++import { ShelfManager } from '../../../reader-ui/library/ShelfPanel';
++export default function SortShelfDialog(p: SortShelfDialogProps) {
++  return <ShelfManager onClose={() => p.handleSortShelfDialog(false)} onOpen={name => {
++    p.handleShelf(name);
++    p.handleMode('shelf');
++    p.handleSortShelfDialog(false);
++  }} />;
+ }
+-
+-export default SortShelfDialog;
+diff --git a/src/reader-ui/adapters/bookMetadata.test.ts b/src/reader-ui/adapters/bookMetadata.test.ts
+new file mode 100644
+index 0000000..aa92d52
+--- /dev/null
++++ b/src/reader-ui/adapters/bookMetadata.test.ts
+@@ -0,0 +1,76 @@
++import { saveBookMetadata } from './bookMetadata';
++declare const jest: any, it: any, expect: any;
++const book: any = {
++  key: 'book',
++  name: 'Before',
++  author: 'Author',
++  publisher: 'Pub',
++  description: '',
++  cover: 'old-cover',
++  path: 'original.epub',
++  md5: 'hash',
++  format: 'EPUB',
++  customField: 'preserve'
++};
++it('edits metadata without mutating the source or replacing the book identity', async () => {
++  const save = jest.fn(async () => {}),
++    cover = jest.fn(async () => {});
++  const result = await saveBookMetadata(book, {
++    name: ' After ',
++    author: 'New',
++    publisher: 'Publisher',
++    description: 'Description',
++    path: 'original.epub'
++  }, {
++    save,
++    saveCover: cover,
++    downloadCover: jest.fn()
++  });
++  expect(book.name).toBe('Before');
++  expect(result).toMatchObject({
++    key: 'book',
++    name: 'After',
++    md5: 'hash',
++    customField: 'preserve',
++    path: 'original.epub'
++  });
++  expect(save).toHaveBeenCalledWith(result);
++  expect(cover).not.toHaveBeenCalled();
++});
++it('rejects a failed cover request before writing book data', async () => {
++  const save = jest.fn(async () => {});
++  await expect(saveBookMetadata(book, {
++    ...book,
++    cover: 'https://example.com/cover.png'
++  }, {
++    save,
++    saveCover: jest.fn(),
++    downloadCover: async () => {
++      throw new Error('network failed');
++    }
++  })).rejects.toThrow('network failed');
++  expect(save).not.toHaveBeenCalled();
++  expect(book.cover).toBe('old-cover');
++});
++it('does not claim success on persistence failure or accept an empty title', async () => {
++  const save = jest.fn(async () => {
++    throw new Error('disk denied');
++  });
++  await expect(saveBookMetadata(book, {
++    ...book,
++    name: 'New'
++  }, {
++    save,
++    saveCover: jest.fn(),
++    downloadCover: jest.fn()
++  })).rejects.toThrow('disk denied');
++  await expect(saveBookMetadata(book, {
++    ...book,
++    name: ' '
++  }, {
++    save,
++    saveCover: jest.fn(),
++    downloadCover: jest.fn()
++  })).rejects.toThrow('书名');
++  expect(book.name).toBe('Before');
++});
+diff --git a/src/reader-ui/adapters/bookMetadata.ts b/src/reader-ui/adapters/bookMetadata.ts
+new file mode 100644
+index 0000000..515d181
+--- /dev/null
++++ b/src/reader-ui/adapters/bookMetadata.ts
+@@ -0,0 +1,32 @@
++import type Book from '../../models/Book';
++export interface BookMetadataDraft {
++  name: string;
++  author: string;
++  publisher: string;
++  description: string;
++  path: string;
++  cover?: string;
++}
++interface Services {
++  save: (book: Book) => Promise<void>;
++  saveCover: (book: Book) => Promise<void>;
++  downloadCover: (url: string) => Promise<string>;
++}
++export async function saveBookMetadata(source: Book, draft: BookMetadataDraft, services: Services): Promise<Book> {
++  if (!draft.name.trim()) throw new Error('请填写书名');
++  const next = {
++    ...source,
++    name: draft.name.trim(),
++    author: draft.author,
++    publisher: draft.publisher,
++    description: draft.description,
++    path: draft.path
++  };
++  if (draft.cover && draft.cover !== source.cover) {
++    next.cover = /^https?:\/\//.test(draft.cover) ? await services.downloadCover(draft.cover) : draft.cover;
++    if (!next.cover.startsWith('data:image/')) throw new Error('封面图片无效，请重新选择');
++    await services.saveCover(next);
++  }
++  await services.save(next);
++  return next;
++}
+diff --git a/src/reader-ui/adapters/shelfCommands.test.ts b/src/reader-ui/adapters/shelfCommands.test.ts
+new file mode 100644
+index 0000000..000d468
+--- /dev/null
++++ b/src/reader-ui/adapters/shelfCommands.test.ts
+@@ -0,0 +1,100 @@
++import { createShelfCommands } from './shelfCommands';
++declare const it: any, expect: any;
++function config() {
++  const map: Record<string, string[]> = {
++    old: ['a', 'b'],
++    target: ['c']
++  };
++  let order = ['old', 'target'];
++  return {
++    map,
++    getAllMapConfig: () => map,
++    getAllListConfig: () => order,
++    setOneMapConfig: (key: string, values: string[]) => {
++      map[key] = [...values];
++    },
++    setAllListConfig: (value: string[]) => {
++      order = [...value];
++    },
++    deleteMapConfig: (key: string) => {
++      delete map[key];
++    }
++  };
++}
++it('adds a batch once, moves only selected books, and retains their source identities', () => {
++  const c = config();
++  createShelfCommands(c).add({
++    target: 'target',
++    bookKeys: ['a', 'a'],
++    from: 'old',
++    move: true,
++    create: false
++  });
++  expect(c.map).toEqual({
++    old: ['b'],
++    target: ['c', 'a']
++  });
++});
++it('validates empty and duplicate new shelf names before any writes', () => {
++  const c = config();
++  const command = createShelfCommands(c);
++  expect(() => command.add({
++    target: ' ',
++    bookKeys: ['a'],
++    create: true
++  })).toThrow('名称');
++  expect(() => command.add({
++    target: 'old',
++    bookKeys: ['a'],
++    create: true
++  })).toThrow('已存在');
++  expect(c.map).toEqual({
++    old: ['a', 'b'],
++    target: ['c']
++  });
++});
++it('renames and reorders shelves while keeping books, and deleting a shelf leaves book records alone', () => {
++  const c = config(),
++    command = createShelfCommands(c);
++  command.rename('old', 'renamed');
++  expect(c.map.renamed).toEqual(['a', 'b']);
++  expect(c.map.old).toBeUndefined();
++  command.reorder(['target', 'renamed']);
++  expect(c.getAllListConfig()).toEqual(['target', 'renamed']);
++  command.remove('renamed');
++  expect(c.map).toEqual({
++    target: ['c']
++  });
++});
++it('recognizes an older empty shelf stored only in the sorted shelf list', () => {
++  const c = config();
++  c.setAllListConfig(['old', 'target', 'empty']);
++  createShelfCommands(c).add({
++    target: 'empty',
++    bookKeys: ['a'],
++    create: false
++  });
++  expect(c.map.empty).toEqual(['a']);
++});
++it('restores the shelf mapping after a failed move instead of losing the source membership', () => {
++  const c = config(),
++    set = c.setOneMapConfig;
++  let fail = true;
++  c.setOneMapConfig = (name, books) => {
++    if (name === 'old' && fail) {
++      fail = false;
++      throw new Error('disk denied');
++    }
++    set(name, books);
++  };
++  expect(() => createShelfCommands(c).add({
++    target: 'target',
++    bookKeys: ['a'],
++    from: 'old',
++    move: true
++  })).toThrow('disk denied');
++  expect(c.map).toEqual({
++    old: ['a', 'b'],
++    target: ['c']
++  });
++});
+diff --git a/src/reader-ui/adapters/shelfCommands.ts b/src/reader-ui/adapters/shelfCommands.ts
+new file mode 100644
+index 0000000..0e690a5
+--- /dev/null
++++ b/src/reader-ui/adapters/shelfCommands.ts
+@@ -0,0 +1,99 @@
++interface ShelfConfig {
++  getAllMapConfig: (key: string) => Record<string, string[]>;
++  getAllListConfig: (key: string) => string[];
++  setOneMapConfig: (name: string, books: string[], key: string) => void;
++  setAllListConfig: (values: string[], key: string) => void;
++  deleteMapConfig: (name: string, key: string) => void;
++}
++export function createShelfCommands(config: ShelfConfig) {
++  const snapshot = () => {
++    const result = Object.fromEntries(Object.entries(config.getAllMapConfig('shelfList') || {}).map(([name, books]) => [name, [...books]]));
++    for (const name of config.getAllListConfig('sortedShelfList') || []) if (!Object.prototype.hasOwnProperty.call(result, name)) result[name] = [];
++    return result;
++  };
++  const order = () => [...(config.getAllListConfig('sortedShelfList') || [])];
++  const exists = (map: Record<string, string[]>, name: string) => Object.prototype.hasOwnProperty.call(map, name);
++  const title = (value: string) => {
++    const name = value.trim();
++    if (!name) throw new Error('请填写书架名称');
++    if (['__proto__', 'prototype', 'constructor'].includes(name)) throw new Error('不支持这个书架名称');
++    return name;
++  };
++  const transaction = (job: () => void) => {
++    const before = snapshot(),
++      beforeOrder = order();
++    try {
++      job();
++    } catch (reason) {
++      try {
++        for (const name of Object.keys(snapshot())) if (!exists(before, name)) config.deleteMapConfig(name, 'shelfList');
++        for (const [name, books] of Object.entries(before)) config.setOneMapConfig(name, books, 'shelfList');
++        config.setAllListConfig(beforeOrder, 'sortedShelfList');
++      } catch {}
++      throw reason;
++    }
++  };
++  return {
++    list: () => Array.from(new Set([...order(), ...Object.keys(snapshot())])),
++    add: ({
++      target,
++      bookKeys,
++      from,
++      move = false,
++      create = false
++    }: {
++      target: string;
++      bookKeys: string[];
++      from?: string;
++      move?: boolean;
++      create?: boolean;
++    }) => {
++      const name = title(target),
++        map = snapshot(),
++        keys = Array.from(new Set(bookKeys.filter(Boolean)));
++      if (!keys.length) throw new Error('请先选择图书');
++      if (create && exists(map, name)) throw new Error('书架已存在');
++      if (!create && !exists(map, name)) throw new Error('书架已不存在');
++      if (move && from === name) throw new Error('请选择其他目标书架');
++      transaction(() => {
++        config.setOneMapConfig(name, Array.from(new Set([...(map[name] || []), ...keys])), 'shelfList');
++        if (move && from && exists(map, from)) config.setOneMapConfig(from, map[from].filter(key => !keys.includes(key)), 'shelfList');
++        if (create) config.setAllListConfig(Array.from(new Set([...order(), name])), 'sortedShelfList');
++      });
++    },
++    create: (value: string) => {
++      const name = title(value),
++        map = snapshot();
++      if (exists(map, name)) throw new Error('书架已存在');
++      transaction(() => {
++        config.setOneMapConfig(name, [], 'shelfList');
++        config.setAllListConfig([...order(), name], 'sortedShelfList');
++      });
++    },
++    rename: (from: string, value: string) => {
++      const name = title(value),
++        map = snapshot();
++      if (!exists(map, from)) throw new Error('书架已不存在');
++      if (name === from) return;
++      if (exists(map, name)) throw new Error('书架已存在');
++      transaction(() => {
++        config.setOneMapConfig(name, map[from], 'shelfList');
++        config.deleteMapConfig(from, 'shelfList');
++        config.setAllListConfig(Array.from(new Set([...order(), ...Object.keys(map)])).map(item => item === from ? name : item), 'sortedShelfList');
++      });
++    },
++    reorder: (values: string[]) => {
++      const names = Array.from(new Set([...order(), ...Object.keys(snapshot())]));
++      if (values.length !== names.length || new Set(values).size !== names.length || values.some(name => !names.includes(name))) throw new Error('书架列表已变化，请重试');
++      config.setAllListConfig(values, 'sortedShelfList');
++    },
++    remove: (name: string) => {
++      const map = snapshot();
++      if (!exists(map, name)) throw new Error('书架已不存在');
++      transaction(() => {
++        config.deleteMapConfig(name, 'shelfList');
++        config.setAllListConfig(order().filter(item => item !== name), 'sortedShelfList');
++      });
++    }
++  };
++}
+diff --git a/src/reader-ui/library/BookMetadataPanel.test.tsx b/src/reader-ui/library/BookMetadataPanel.test.tsx
+new file mode 100644
+index 0000000..70772f2
+--- /dev/null
++++ b/src/reader-ui/library/BookMetadataPanel.test.tsx
+@@ -0,0 +1,89 @@
++import React, { act } from 'react';
++import { createRoot, Root } from 'react-dom/client';
++import { Simulate } from 'react-dom/test-utils';
++import { BookMetadataPanel } from './BookMetadataPanel';
++declare const jest: any, it: any, expect: any, beforeEach: any, afterEach: any;
++jest.mock('../overlays/Dialog', () => ({
++  Dialog: ({
++    open,
++    label,
++    children,
++    footer
++  }: any) => open ? <section aria-label={label}><h2>{label}</h2>{children}{footer}</section> : null
++}));
++jest.mock('@flowstack-ui/brick', () => ({
++  FileUpload: {
++    Root: ({
++      children
++    }: any) => <div>{children}</div>,
++    HiddenInput: () => <input type="file" />,
++    Trigger: ({
++      children
++    }: any) => <button>{children}</button>
++  }
++}));
++jest.mock('../primitives/Controls', () => {
++  const React = require('react');
++  return {
++    Button: ({
++      tone,
++      variant,
++      ...props
++    }: any) => <button {...props} />,
++    Input: React.forwardRef((props: any, ref: any) => <input {...props} ref={ref} />),
++    Textarea: (props: any) => <textarea {...props} />,
++    Field: ({
++      label,
++      children
++    }: any) => <label>{label}{children}</label>,
++    Message: ({
++      error,
++      children
++    }: any) => <p role={error ? 'alert' : 'status'}>{children}</p>
++  };
++});
++const book: any = {
++  key: 'book',
++  name: 'Original',
++  author: 'Author',
++  publisher: 'Publisher',
++  description: 'Description',
++  path: 'file.epub'
++};
++let root: Root, host: HTMLDivElement;
++beforeEach(() => {
++  (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
++  host = document.createElement('div');
++  document.body.append(host);
++  root = createRoot(host);
++});
++afterEach(() => {
++  act(() => root.unmount());
++  host.remove();
++});
++const click = async (text: string) => act(async () => Simulate.click(Array.from(host.querySelectorAll('button')).find(e => e.textContent === text)!));
++it('keeps edited fields after a failed save without mutating the source book', async () => {
++  const save = jest.fn(async () => {
++    throw new Error('disk denied');
++  });
++  act(() => root.render(<BookMetadataPanel book={book} initialCover="" onSave={save} onClose={() => {}} onLookup={async () => []} />));
++  const input = host.querySelectorAll('input')[1];
++  act(() => {
++    input.value = 'Edited';
++    Simulate.change(input);
++  });
++  await click('保存信息');
++  expect(input.value).toBe('Edited');
++  expect(book.name).toBe('Original');
++  expect(host.querySelector('[role=alert]')?.textContent).toBe('disk denied');
++  await click('取消');
++  expect(host.textContent).toContain('放弃未保存的图书信息');
++});
++it('allows an unchanged draft to close without a save or deletion', async () => {
++  const close = jest.fn(),
++    save = jest.fn();
++  act(() => root.render(<BookMetadataPanel book={book} initialCover="" onSave={save} onClose={close} onLookup={async () => []} />));
++  await click('取消');
++  expect(close).toHaveBeenCalledTimes(1);
++  expect(save).not.toHaveBeenCalled();
++});
+diff --git a/src/reader-ui/library/BookMetadataPanel.tsx b/src/reader-ui/library/BookMetadataPanel.tsx
+new file mode 100644
+index 0000000..57bdcd5
+--- /dev/null
++++ b/src/reader-ui/library/BookMetadataPanel.tsx
+@@ -0,0 +1,186 @@
++import React from 'react';
++import { FileUpload } from '@flowstack-ui/brick';
++import type Book from '../../models/Book';
++import type { BookMetadataDraft } from '../adapters/bookMetadata';
++import { Dialog } from '../overlays/Dialog';
++import { Button, Field, Input, Textarea, Message } from '../primitives/Controls';
++import css from './LibraryTasks.module.css';
++export interface MetadataResult {
++  name?: string;
++  author?: string;
++  publisher?: string;
++  description?: string;
++  cover?: string;
++}
++interface Props {
++  book: Book;
++  initialCover: string;
++  onSave: (draft: BookMetadataDraft) => Promise<void>;
++  onClose: () => void;
++  onLookup: (name: string, author: string) => Promise<(MetadataResult & {
++    key: string;
++  })[]>;
++  locate?: () => Promise<void>;
++  relink?: () => Promise<string | undefined>;
++}
++export function BookMetadataPanel({
++  book,
++  initialCover,
++  onSave,
++  onClose,
++  onLookup,
++  locate,
++  relink
++}: Props) {
++  const initial = React.useMemo<BookMetadataDraft>(() => ({
++    name: book.name || '',
++    author: book.author || '',
++    publisher: book.publisher || '',
++    description: book.description || '',
++    path: book.path || ''
++  }), [book]);
++  const [draft, setDraft] = React.useState(initial),
++    [preview, setPreview] = React.useState(initialCover),
++    [error, setError] = React.useState(''),
++    [busy, setBusy] = React.useState(false),
++    [lookup, setLookup] = React.useState(false),
++    [discard, setDiscard] = React.useState(false);
++  const title = React.useRef<HTMLInputElement>(null),
++    version = React.useRef(0),
++    running = React.useRef(false);
++  React.useEffect(() => {
++    version.current++;
++    setDraft(initial);
++    setPreview(initialCover);
++    setError('');
++    setBusy(false);
++    running.current = false;
++    return () => {
++      version.current++;
++    };
++  }, [initial, initialCover]);
++  const update = (key: keyof BookMetadataDraft, value: string) => setDraft(old => ({
++    ...old,
++    [key]: value
++  }));
++  const close = () => {
++    if (busy) return;
++    if (JSON.stringify(draft) !== JSON.stringify(initial)) setDiscard(true);else onClose();
++  };
++  const save = async () => {
++    if (running.current) return;
++    running.current = true;
++    setBusy(true);
++    setError('');
++    const token = version.current;
++    try {
++      await onSave(draft);
++      if (token === version.current) onClose();
++    } catch (reason) {
++      if (token === version.current) setError(reason instanceof Error ? reason.message : '图书信息保存失败');
++    } finally {
++      if (token === version.current) {
++        running.current = false;
++        setBusy(false);
++      }
++    }
++  };
++  const selectCover = (file?: File) => {
++    if (!file) return;
++    const token = version.current;
++    const reader = new FileReader();
++    reader.onload = () => {
++      if (token !== version.current) return;
++      const value = String(reader.result || '');
++      update('cover', value);
++      setPreview(value);
++    };
++    reader.onerror = () => {
++      if (token === version.current) setError('图片读取失败，请重新选择');
++    };
++    reader.readAsDataURL(file);
++  };
++  return <><Dialog open label="编辑图书信息" description={book.name} initialFocus={title} onClose={close} footer={<><Button disabled={busy} onClick={close}>取消</Button><Button disabled={busy} variant="solid" tone="accent" onClick={save}>{busy ? '保存中…' : '保存信息'}</Button></>}><div className={css.form}><div className={css.coverRow}>{preview && <img className={css.cover} src={preview} alt="当前封面" />}<div className={css.form}><Field label="更换封面"><FileUpload.Root accept="image/*" maxFiles={1} disabled={busy} onFilesChange={files => selectCover(files[0])} onRejectedFilesChange={files => {
++                if (files.length) setError('请选择有效的图片文件');
++              }}><FileUpload.HiddenInput /><FileUpload.Trigger>选择封面图片</FileUpload.Trigger></FileUpload.Root></Field><Button disabled={busy} onClick={() => setLookup(true)}>查找图书元数据</Button></div></div><Field label="书名"><Input ref={title} disabled={busy} value={draft.name} onChange={e => update('name', e.currentTarget.value)} /></Field><Field label="作者"><Input disabled={busy} value={draft.author} onChange={e => update('author', e.currentTarget.value)} /></Field><Field label="出版社"><Input disabled={busy} value={draft.publisher} onChange={e => update('publisher', e.currentTarget.value)} /></Field><Field label="简介"><Textarea rows={5} disabled={busy} value={draft.description} onChange={e => update('description', e.currentTarget.value)} /></Field>{relink && <section className={css.form}><h3>图书文件</h3><p className={css.path}>{draft.path || '尚未关联文件'}</p><div className={css.row}>{locate && <Button disabled={busy} onClick={async () => {
++              try {
++                await locate();
++              } catch (reason) {
++                setError(reason instanceof Error ? reason.message : '无法定位图书');
++              }
++            }}>在文件夹中显示</Button>}<Button disabled={busy} onClick={async () => {
++              const token = version.current;
++              try {
++                const path = await relink();
++                if (path && token === version.current) update('path', path);
++              } catch (reason) {
++                if (token === version.current) setError(reason instanceof Error ? reason.message : '无法关联文件');
++              }
++            }}>重新关联文件</Button></div></section>}{error && <Message error>{error}</Message>}</div></Dialog>{lookup && <MetadataSearchPanel initialName={draft.name} initialAuthor={draft.author} onLookup={onLookup} onClose={() => setLookup(false)} onApply={value => {
++      setDraft(old => ({
++        ...old,
++        ...value
++      }));
++      if (value.cover) setPreview(value.cover);
++      setLookup(false);
++    }} />}<Dialog open={discard} label="放弃未保存的图书信息？" onClose={() => setDiscard(false)} footer={<><Button onClick={() => setDiscard(false)}>继续编辑</Button><Button tone="danger" onClick={onClose}>放弃修改</Button></>}>已保存的图书和阅读记录不会被删除。</Dialog></>;
++}
++export function MetadataSearchPanel({
++  initialName,
++  initialAuthor,
++  onLookup,
++  onApply,
++  onClose
++}: {
++  initialName: string;
++  initialAuthor: string;
++  onLookup: Props['onLookup'];
++  onApply: (result: MetadataResult) => void;
++  onClose: () => void;
++}) {
++  const [name, setName] = React.useState(initialName),
++    [author, setAuthor] = React.useState(initialAuthor),
++    [results, setResults] = React.useState<(MetadataResult & {
++      key: string;
++    })[]>([]),
++    [selected, setSelected] = React.useState(''),
++    [busy, setBusy] = React.useState(false),
++    [error, setError] = React.useState('');
++  const version = React.useRef(0);
++  React.useEffect(() => () => {
++    version.current++;
++  }, []);
++  const search = async () => {
++    if (busy) return;
++    if (!name.trim() && !author.trim()) {
++      setError('请输入书名或作者');
++      return;
++    }
++    const token = version.current;
++    setBusy(true);
++    setError('');
++    setResults([]);
++    setSelected('');
++    try {
++      const rows = await onLookup(name.trim(), author.trim());
++      if (token === version.current) {
++        setResults(rows);
++        if (!rows.length) setError('没有找到匹配的元数据');
++      }
++    } catch (reason) {
++      if (token === version.current) setError(reason instanceof Error ? reason.message : '元数据查询失败，请重试');
++    } finally {
++      if (token === version.current) setBusy(false);
++    }
++  };
++  return <Dialog open label="查找图书元数据" onClose={onClose} footer={<><Button onClick={onClose}>取消</Button><Button disabled={!selected || busy} variant="solid" tone="accent" onClick={() => {
++      const row = results.find(item => item.key === selected);
++      if (row) {
++        const {
++          key,
++          ...metadata
++        } = row;
++        onApply(metadata);
++      }
++    }}>应用所选信息</Button></>}><div className={css.form}><Field label="查询书名"><Input disabled={busy} value={name} onChange={e => setName(e.currentTarget.value)} /></Field><Field label="查询作者"><Input disabled={busy} value={author} onChange={e => setAuthor(e.currentTarget.value)} /></Field><Button disabled={busy} onClick={search}>{busy ? '查询中…' : '查询'}</Button>{error && <Message error>{error}</Message>}{results.map(row => <Button key={row.key} aria-pressed={selected === row.key} onClick={() => setSelected(row.key)}>{row.name || '未命名图书'} · {row.author || '未知作者'}</Button>)}</div></Dialog>;
++}
+diff --git a/src/reader-ui/library/LibraryTasks.module.css b/src/reader-ui/library/LibraryTasks.module.css
+new file mode 100644
+index 0000000..9cd49cc
+--- /dev/null
++++ b/src/reader-ui/library/LibraryTasks.module.css
+@@ -0,0 +1 @@
++.form{display:grid;gap:16px;min-inline-size:0}.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.row>p{flex:1;min-inline-size:0}.form h3{font-size:15px;font-weight:650;margin:0}.form p{margin:0;line-height:1.7;color:var(--ui-secondary)}.coverRow{display:flex;align-items:center;gap:20px;flex-wrap:wrap}.cover{display:block;inline-size:90px;block-size:126px;object-fit:contain;background:var(--ui-subtle);border-radius:6px}.path{overflow-wrap:anywhere;font-size:13px}.shelfRow{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:12px;border:1px solid var(--ui-border-subtle);border-radius:10px}.shelfRow>strong{flex:1;min-inline-size:120px;overflow-wrap:anywhere}.shelfActions{display:flex;gap:6px;flex-wrap:wrap}
+diff --git a/src/reader-ui/library/ShelfPanel.tsx b/src/reader-ui/library/ShelfPanel.tsx
+new file mode 100644
+index 0000000..ac4a5c4
+--- /dev/null
++++ b/src/reader-ui/library/ShelfPanel.tsx
+@@ -0,0 +1,101 @@
++import React from 'react';
++import { Dialog } from '../overlays/Dialog';
++import { Button, Input, Select, Field, Message } from '../primitives/Controls';
++import { createShelfCommands } from '../adapters/shelfCommands';
++import { ConfigService } from '../../assets/lib/kookit-extra-browser.min';
++import css from './LibraryTasks.module.css';
++export function ShelfPanel({
++  bookKeys,
++  from,
++  onClose,
++  onSaved
++}: {
++  bookKeys: string[];
++  from?: string;
++  onClose: () => void;
++  onSaved: (name: string) => void;
++}) {
++  const commands = React.useMemo(() => createShelfCommands(ConfigService), []),
++    names = commands.list();
++  const [target, setTarget] = React.useState('__new'),
++    [name, setName] = React.useState(''),
++    [action, setAction] = React.useState('copy'),
++    [error, setError] = React.useState('');
++  const save = () => {
++    setError('');
++    try {
++      const title = target === '__new' ? name.trim() : target.slice(6);
++      commands.add({
++        target: title,
++        bookKeys,
++        from,
++        move: action === 'move',
++        create: target === '__new'
++      });
++      onSaved(title);
++      onClose();
++    } catch (reason) {
++      setError(reason instanceof Error ? reason.message : '添加书架失败，请重试');
++    }
++  };
++  return <Dialog open label="添加到书架" description={`已选择 ${bookKeys.length} 本图书`} onClose={onClose} footer={<><Button onClick={onClose}>取消</Button><Button variant="solid" tone="accent" onClick={save}>添加到书架</Button></>}><div className={css.form}>{from && <Select label="添加方式" value={action} onChange={setAction} options={[{
++        value: 'copy',
++        label: '保留在原书架'
++      }, {
++        value: 'move',
++        label: '移动到目标书架'
++      }]} />}<Select label="目标书架" value={target} onChange={setTarget} options={[{
++        value: '__new',
++        label: '新建书架'
++      }, ...names.map(value => ({
++        value: 'shelf:' + value,
++        label: value
++      }))]} />{target === '__new' && <Field label="新书架名称"><Input autoFocus value={name} onChange={e => setName(e.currentTarget.value)} onKeyDown={e => {
++          if (e.key === 'Enter') save();
++        }} /></Field>}{error && <Message error>{error}</Message>}</div></Dialog>;
++}
++export function ShelfManager({
++  onClose,
++  onOpen
++}: {
++  onClose: () => void;
++  onOpen: (name: string) => void;
++}) {
++  const commands = React.useMemo(() => createShelfCommands(ConfigService), []),
++    [revision, refresh] = React.useState(0),
++    [error, setError] = React.useState(''),
++    [newName, setNewName] = React.useState(''),
++    [editing, setEditing] = React.useState<string | null>(null),
++    [renamed, setRenamed] = React.useState(''),
++    [removing, setRemoving] = React.useState<string | null>(null);
++  const names = React.useMemo(() => commands.list(), [commands, revision]),
++    map = ConfigService.getAllMapConfig('shelfList') || {};
++  const run = (job: () => void) => {
++    setError('');
++    try {
++      job();
++      refresh(old => old + 1);
++      return true;
++    } catch (reason) {
++      setError(reason instanceof Error ? reason.message : '书架操作失败');
++      return false;
++    }
++  };
++  const move = (index: number, offset: number) => {
++    const next = [...names],
++      target = index + offset;
++    if (target < 0 || target >= next.length) return;
++    [next[index], next[target]] = [next[target], next[index]];
++    run(() => commands.reorder(next));
++  };
++  return <><Dialog open label="管理书架" description="整理书架名称和顺序。删除书架会保留图书。" onClose={onClose}><div className={css.form}><Field label="新建书架"><Input value={newName} onChange={e => setNewName(e.currentTarget.value)} /></Field><Button onClick={() => {
++          if (run(() => commands.create(newName))) setNewName('');
++        }}>创建书架</Button>{error && <Message error>{error}</Message>}{!names.length && <Message>还没有书架。</Message>}{names.map((name, index) => <div className={css.shelfRow} key={name}><strong>{name} · {(map[name] || []).length} 本</strong><div className={css.shelfActions}><Button onClick={() => onOpen(name)}>打开</Button><Button disabled={index === 0} aria-label={`上移书架：${name}`} onClick={() => move(index, -1)}>上移</Button><Button disabled={index === names.length - 1} aria-label={`下移书架：${name}`} onClick={() => move(index, 1)}>下移</Button><Button onClick={() => {
++              setEditing(name);
++              setRenamed(name);
++            }}>重命名</Button><Button tone="danger" onClick={() => setRemoving(name)}>删除书架</Button></div></div>)}</div></Dialog><Dialog open={editing !== null} label="重命名书架" onClose={() => setEditing(null)} footer={<><Button onClick={() => setEditing(null)}>取消</Button><Button variant="solid" tone="accent" onClick={() => {
++        if (editing && run(() => commands.rename(editing, renamed))) setEditing(null);
++      }}>保存名称</Button></>}><Field label="书架名称"><Input value={renamed} onChange={e => setRenamed(e.currentTarget.value)} /></Field>{error && <Message error>{error}</Message>}</Dialog><Dialog open={removing !== null} label="删除这个书架？" onClose={() => setRemoving(null)} footer={<><Button onClick={() => setRemoving(null)}>保留书架</Button><Button tone="danger" variant="solid" onClick={() => {
++        if (removing && run(() => commands.remove(removing))) setRemoving(null);
++      }}>删除书架</Button></>}>“{removing}”中的图书和阅读记录将保留。</Dialog></>;
++}
+-- 
+2.50.1 (Apple Git-155)
+

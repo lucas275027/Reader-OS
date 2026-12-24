@@ -1,0 +1,345 @@
+From f8654ef0e22e3755ee54cb0d3866c8365a845cd2 Mon Sep 17 00:00:00 2001
+From: lucas275027 <lucas.yelei@icloud.com>
+Date: Tue, 20 Oct 2026 08:44:38 +0800
+Subject: [PATCH] Keep shelves stable during refresh and bound pre-write import
+ parsing
+
+---
+ src/components/importLocal/component.test.tsx | 33 +++++++++++++++++++
+ src/components/importLocal/component.tsx      | 14 ++++----
+ src/reader-ui/adapters/importCommands.ts      |  3 ++
+ src/reader-ui/adapters/importStage.ts         | 15 +++++++++
+ src/reader-ui/imports/ImportWorkspace.tsx     |  8 +++--
+ src/reader-ui/library/BookCover.test.tsx      | 25 ++++++++++++++
+ src/reader-ui/library/BookInspector.tsx       |  6 ++--
+ .../library/LibraryWorkspace.test.tsx         | 23 +++++++++++++
+ src/reader-ui/library/LibraryWorkspace.tsx    | 16 ++++++---
+ 9 files changed, 128 insertions(+), 15 deletions(-)
+ create mode 100644 src/reader-ui/adapters/importStage.ts
+ create mode 100644 src/reader-ui/library/BookCover.test.tsx
+
+diff --git a/src/components/importLocal/component.test.tsx b/src/components/importLocal/component.test.tsx
+index 9cee818..df5398e 100644
+--- a/src/components/importLocal/component.test.tsx
++++ b/src/components/importLocal/component.test.tsx
+@@ -228,3 +228,36 @@ it('applies received metadata to the existing MD5 record and acknowledges after
+   expect(parent.postMessage).toHaveBeenLastCalledWith({type:'reader-center:vault-reply',requestId:'metadata-1',result:{}},'app://obsidian.md');
+  }finally{Object.defineProperty(window,'parent',{value:original,configurable:true});}
+ });
++
++it('rejects a stuck metadata parser, releases the import queue and never writes its late result', async () => {
++  jest.clearAllMocks();
++  (calculateFileMD5 as any).mockResolvedValue('hash');
++  (DatabaseService.saveRecord as any).mockResolvedValue(undefined);
++  jest.useFakeTimers();
++  const OriginalReader = window.FileReader;
++  (window as any).FileReader = class {
++    onload: any;
++    readAsArrayBuffer() { Promise.resolve().then(() => this.onload?.({target:{result:new ArrayBuffer(3)}})); }
++  };
++  (BookUtil.getBookByMd5 as any).mockResolvedValue(null);
++  const importer = makeImporter();
++  let late: (book: Book) => void = () => {};
++  let started: () => void = () => {};
++  const parsing = new Promise<void>(resolve => { started = resolve; });
++  (BookHelper.generateBook as any).mockImplementationOnce(() => { started(); return new Promise(resolve => { late = resolve; }); });
++  const file = makeFile(true);
++  const result = importer.getMd5WithBrowser(file);
++  const rejected = expect(result).rejects.toThrow('解析书籍资料超时');
++  try {
++    await parsing;
++    jest.advanceTimersByTime(90001);
++    await rejected;
++    late(book);
++    await Promise.resolve();
++    expect(BookUtil.addBook).not.toHaveBeenCalled();
++    (BookHelper.generateBook as any).mockResolvedValue(book);
++    const retry = importer.getMd5WithBrowser(makeFile(true));
++    await retry;
++    expect(DatabaseService.saveRecord).toHaveBeenCalledWith(book, 'books');
++  } finally { (window as any).FileReader = OriginalReader; jest.useRealTimers(); }
++}, 3000);
+diff --git a/src/components/importLocal/component.tsx b/src/components/importLocal/component.tsx
+index 647c904..aff50b7 100644
+--- a/src/components/importLocal/component.tsx
++++ b/src/components/importLocal/component.tsx
+@@ -1,3 +1,4 @@
++import {runImportStage, type ImportProgress} from '../../reader-ui/adapters/importStage';
+ import {applyMetadataSnapshot,withMetadataLock} from '../../utils/reader/bookMetadataSync';
+ import React from "react";
+ import {selectNativeImportFiles,materializeNativeImportFile} from "../../reader-ui/adapters/nativeImportFiles";
+@@ -233,7 +234,7 @@ export class ImportLocal extends React.Component<ImportLocalProps, ImportLocalSt
+   };
+   private importFileNow = async (file: any) => {
+     try {
+-      const md5 = await calculateFileMD5(file);
++      const md5 = await runImportStage(file, "校验图书文件", () => calculateFileMD5(file));
+       if (!md5) {
+         throw new Error(this.props.t("Import failed") + ": " + file.name);
+       }
+@@ -327,7 +328,7 @@ export class ImportLocal extends React.Component<ImportLocalProps, ImportLocalSt
+                 },
+                 Kookit
+               );
+-              result = await BookHelper.generateBook(
++              result = await runImportStage(file, "解析书籍资料", () => BookHelper.generateBook(
+                 bookName,
+                 extension,
+                 md5,
+@@ -335,13 +336,13 @@ export class ImportLocal extends React.Component<ImportLocalProps, ImportLocalSt
+                 file.path || clickFilePath,
+                 file_content,
+                 rendition
+-              );
++              ));
+ 
+               if (
+                 ConfigService.getReaderConfig("isPrecacheBook") === "yes" &&
+                 extension !== "pdf"
+               ) {
+-                let cache = await rendition.preCache(file_content);
++                let cache = await runImportStage<any>(file, "生成阅读缓存", () => rendition.preCache(file_content));
+                 if (cache !== "err" || cache) {
+                   await BookUtil.addBook("cache-" + result.key, "zip", cache);
+                 }
+@@ -371,6 +372,7 @@ export class ImportLocal extends React.Component<ImportLocalProps, ImportLocalSt
+               return resolve();
+             }
+             try {
++              file.readerCenterImportProgress?.("保存图书到书架");
+               await this.handleAddBook(
+                 result as BookModel,
+                 file_content as ArrayBuffer,
+@@ -681,9 +683,9 @@ export class ImportLocal extends React.Component<ImportLocalProps, ImportLocalSt
+       console.error("URL import error:", error);throw error;
+     }
+   };
+-  importUiFile = async (file:File) => {
++  importUiFile = async (file:File, onProgress?:ImportProgress) => {
+     const content=isElectron?await materializeNativeImportFile(file,path=>window.require('fs').promises.readFile(path)):file;
+-    return importUiFile(content,{formats:supportedFormats,run:this.getMd5WithBrowser,hash:calculateFileMD5,find:BookUtil.getBookByMd5});
++    return importUiFile(content,{formats:supportedFormats,onProgress,run:this.getMd5WithBrowser,hash:calculateFileMD5,find:BookUtil.getBookByMd5});
+   };
+   pickNativeFiles = (folder:boolean):Promise<File[]> => {
+     const {ipcRenderer}=window.require('electron');
+diff --git a/src/reader-ui/adapters/importCommands.ts b/src/reader-ui/adapters/importCommands.ts
+index dbdb537..84d23f1 100644
+--- a/src/reader-ui/adapters/importCommands.ts
++++ b/src/reader-ui/adapters/importCommands.ts
+@@ -1,3 +1,4 @@
++import type {ImportProgress} from './importStage';
+ export class ImportBatchError extends Error {
+   constructor(message: string, public completed: File[]) {
+     super(message);
+@@ -18,6 +19,7 @@ export async function importFileBatch(files: File[], importOne: (file: File) =>
+ }
+ export async function importUiFile(file: File, services: {
+   formats: string[];
++  onProgress?: ImportProgress;
+   run: (file: File) => Promise<unknown>;
+   hash: (file: File) => Promise<string>;
+   find: (hash: string) => Promise<unknown>;
+@@ -27,6 +29,7 @@ export async function importUiFile(file: File, services: {
+     value: 'ui-task',
+     configurable: true
+   });
++  Object.defineProperty(file, 'readerCenterImportProgress', {value: services.onProgress, configurable: true});
+   await services.run(file);
+   const hash = await services.hash(file);
+   if (!(await services.find(hash))) throw new Error('图书尚未成功入库，请重试：' + file.name);
+diff --git a/src/reader-ui/adapters/importStage.ts b/src/reader-ui/adapters/importStage.ts
+new file mode 100644
+index 0000000..fed9ff3
+--- /dev/null
++++ b/src/reader-ui/adapters/importStage.ts
+@@ -0,0 +1,15 @@
++export type ImportProgress = (stage: string) => void;
++
++// Only wrap pre-write work: a late parser result must never start persisting a book.
++export async function runImportStage<T>(file: File & {readerCenterImportProgress?: ImportProgress}, stage: string, work: () => Promise<T>): Promise<T> {
++  file.readerCenterImportProgress?.(stage);
++  let timer: ReturnType<typeof setTimeout> | undefined;
++  try {
++    return await Promise.race([
++      Promise.resolve().then(work),
++      new Promise<never>((_, reject) => {
++        timer = setTimeout(() => reject(new Error(`${stage}超时，请重试或检查图书文件。原有书籍和笔记未被修改。`)), 90000);
++      })
++    ]);
++  } finally { if (timer) clearTimeout(timer); }
++}
+diff --git a/src/reader-ui/imports/ImportWorkspace.tsx b/src/reader-ui/imports/ImportWorkspace.tsx
+index 8602926..b714042 100644
+--- a/src/reader-ui/imports/ImportWorkspace.tsx
++++ b/src/reader-ui/imports/ImportWorkspace.tsx
+@@ -5,10 +5,11 @@ import { Button, Input, Field, Message } from '../primitives/Controls';
+ import { useImportTask } from './ImportTaskContext';
+ import { importFileBatch, ImportBatchError } from '../adapters/importCommands';
+ import css from './ImportWorkspace.module.css';
++import type {ImportProgress} from '../adapters/importStage';
+ type Services = {
+   native: boolean;
+   accept: string;
+-  onFile: (file: File) => Promise<unknown>;
++  onFile: (file: File, onProgress?: ImportProgress) => Promise<unknown>;
+   onUrl: (url: string, signal: AbortSignal, onImportStart: () => void) => Promise<unknown>;
+   onPickNative: (folder: boolean) => Promise<File[]>;
+   onAfterImport: () => Promise<unknown>;
+@@ -53,7 +54,9 @@ function ImportTaskPanel(p: Services & {
+         });
+         count = 1;
+       } else {
+-        const completed = await importFileBatch(files, p.onFile);
++        const completed = await importFileBatch(files, file => p.onFile(file, stage => {
++          if (active.current) setStatus(`${file.name} · ${stage}`);
++        }));
+         count = completed.length;
+         if (active.current) setFiles([]);
+       }
+@@ -66,6 +69,7 @@ function ImportTaskPanel(p: Services & {
+     } catch (reason) {
+       if (active.current) {
+         if (reason instanceof ImportBatchError) setFiles(previous => previous.filter(file => !reason.completed.includes(file)));
++        setStatus('');
+         setError(reason instanceof Error ? reason.message : '导入失败，请重试');
+       }
+     } finally {
+diff --git a/src/reader-ui/library/BookCover.test.tsx b/src/reader-ui/library/BookCover.test.tsx
+new file mode 100644
+index 0000000..f75c713
+--- /dev/null
++++ b/src/reader-ui/library/BookCover.test.tsx
+@@ -0,0 +1,25 @@
++import React, {act} from 'react';
++import {createRoot} from 'react-dom/client';
++import {BookCover} from './BookInspector';
++declare const jest:any, it:any, expect:any;
++const mockCover=jest.fn();
++jest.mock('../../utils/file/coverUtil',()=>({__esModule:true,default:{getCover:(book:any)=>mockCover(book)}}));
++jest.mock('../../components/dialogs/readerBookActionMenu/component',()=>({__esModule:true,default:()=>null}));
++jest.mock('@flowstack-ui/brick',()=>({Image:{Root:({src}:any)=><img alt="cover" src={src}/>,Content:()=>null,Fallback:()=>null}}));
++it('shows an available cover immediately and does not reload it for an unchanged cover record', async()=>{
++ (globalThis as any).IS_REACT_ACT_ENVIRONMENT=true;
++ const host=document.createElement('div'), root=createRoot(host);
++ const book:any={key:'cover-test',cover:'data:image/png;base64,AAAA',name:'A'};
++ mockCover.mockResolvedValue(book.cover);
++ try {
++  act(()=>root.render(<BookCover book={book}/>));
++  expect(host.querySelector('img')?.getAttribute('src')).toBe(book.cover);
++  await act(async()=>{});
++  mockCover.mockClear();
++  await act(async()=>root.render(<BookCover book={{...book,name:'Updated'}}/>));
++  expect(mockCover).not.toHaveBeenCalled();
++  mockCover.mockResolvedValueOnce('data:image/png;base64,BBBB');
++  await act(async()=>root.render(<BookCover book={{...book,cover:'data:image/png;base64,BBBB'}}/>));
++  expect(host.querySelector('img')?.getAttribute('src')).toBe('data:image/png;base64,BBBB');
++ } finally {act(()=>root.unmount());}
++});
+diff --git a/src/reader-ui/library/BookInspector.tsx b/src/reader-ui/library/BookInspector.tsx
+index a2ce23e..dbb176f 100644
+--- a/src/reader-ui/library/BookInspector.tsx
++++ b/src/reader-ui/library/BookInspector.tsx
+@@ -14,11 +14,11 @@ export function BookCover({
+   book: Book;
+   fit?: "contain" | "cover";
+ }) {
+-  const [src, setSrc] = React.useState('');
++  const [src, setSrc] = React.useState(book.cover || '');
+   React.useEffect(() => {
+     let active = true,
+       owned = '';
+-    setSrc('');
++    setSrc(book.cover || '');
+     CoverUtil.getCover(book).then(value => {
+       if (value?.startsWith('blob:') && value !== book.cover) owned = value;
+       if (active) setSrc(value || '');else if (owned) URL.revokeObjectURL(owned);
+@@ -27,7 +27,7 @@ export function BookCover({
+       active = false;
+       if (owned) URL.revokeObjectURL(owned);
+     };
+-  }, [book]);
++  }, [book.key, book.cover]);
+   return <Image.Root src={src} fill fit={fit} position="center" radius="sm"><Image.Content alt="" loading="lazy" draggable={false} /><Image.Fallback className={css.coverFallback}><ReaderIcon name="book" /><span>{book.format}</span><strong>{book.name}</strong></Image.Fallback></Image.Root>;
+ }
+ export function BookProgress({
+diff --git a/src/reader-ui/library/LibraryWorkspace.test.tsx b/src/reader-ui/library/LibraryWorkspace.test.tsx
+index 8f8f146..d9cd03a 100644
+--- a/src/reader-ui/library/LibraryWorkspace.test.tsx
++++ b/src/reader-ui/library/LibraryWorkspace.test.tsx
+@@ -170,3 +170,26 @@ it('shows a load failure without falsely presenting an empty library, then retri
+   await click('重试读取');
+   expect(host.querySelectorAll('article').length).toBe(2);
+ });
++it('keeps the visible books mounted while an inventory refresh is pending', async () => {
++  const p = props();
++  await act(async () => root.render(<LibraryWorkspace {...p} />));
++  const firstCard = host.querySelector('article');
++  let finish: (books: any[]) => void = () => {};
++  mockLoad.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
++  await act(async () => window.dispatchEvent(new Event('reader-center:inventory-updated')));
++  expect(host.querySelector('article')).toBe(firstCard);
++  expect(host.textContent).not.toContain('正在读取书库…');
++  await act(async () => finish([{...records[0], name: 'Updated A'}, records[1]]));
++  expect(host.textContent).toContain('Updated A');
++});
++it('renders the last hydrated shelf immediately on return, then revalidates it', async () => {
++  const p = props();
++  await act(async () => root.render(<LibraryWorkspace {...p} />));
++  await act(async () => root.render(<div>Reading</div>));
++  let finish: (books: any[]) => void = () => {};
++  mockLoad.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
++  await act(async () => root.render(<LibraryWorkspace {...p} />));
++  expect(host.querySelectorAll('article')).toHaveLength(2);
++  expect(host.textContent).not.toContain('正在读取书库…');
++  await act(async () => finish(records));
++});
+diff --git a/src/reader-ui/library/LibraryWorkspace.tsx b/src/reader-ui/library/LibraryWorkspace.tsx
+index a79564e..77bf907 100644
+--- a/src/reader-ui/library/LibraryWorkspace.tsx
++++ b/src/reader-ui/library/LibraryWorkspace.tsx
+@@ -35,6 +35,8 @@ export interface LibraryWorkspaceProps {
+   onManage: () => void;
+   onSort: () => void;
+ }
++// The Redux inventory array identifies this bookshelf snapshot; weak keys do not retain old libraries.
++const hydratedShelves = new WeakMap<Book[], Book[]>();
+ export function LibraryWorkspace(p: LibraryWorkspaceProps) {
+   const [query, setQuery] = React.useState(''),
+     [filter, setFilter] = React.useState<ReadingFilter>('all'),
+@@ -42,12 +44,13 @@ export function LibraryWorkspace(p: LibraryWorkspaceProps) {
+     [selectedKey, setSelectedKey] = React.useState(''),
+     [detailOpen, setDetailOpen] = React.useState(false),
+     [compact, setCompact] = React.useState(() => window.innerWidth <= 1100);
+-  const [records, setRecords] = React.useState<Book[]>([]),
+-    [loading, setLoading] = React.useState(true),
++  const [records, setRecords] = React.useState<Book[]>(() => hydratedShelves.get(p.books) || []),
++    [loading, setLoading] = React.useState(() => !hydratedShelves.has(p.books)),
+     [error, setError] = React.useState(''),
+     [revision, reload] = React.useState(0);
+   React.useEffect(()=>{const changed=()=>reload(old=>old+1);window.addEventListener('reader-center:inventory-updated',changed);return()=>window.removeEventListener('reader-center:inventory-updated',changed);},[]);
+   const detailTrigger = React.useRef<HTMLElement | null>(null);
++  const hydrated = React.useRef(hydratedShelves.has(p.books));
+   React.useEffect(() => {
+     p.handleSelectBook(false);
+     p.handleSelectedBooks([]);
+@@ -58,10 +61,15 @@ export function LibraryWorkspace(p: LibraryWorkspaceProps) {
+   }, [p.section, p.shelfTitle, p.handleSelectBook, p.handleSelectedBooks]);
+   React.useEffect(() => {
+     let active = true;
+-    setLoading(true);
++    setLoading(!hydrated.current);
+     setError('');
+     DatabaseService.getAllRecords('books').then(all => {
+-      if (active) setRecords(resolveNativeBooks(p.books || [], all || []));
++      if (active) {
++        hydrated.current = true;
++        const resolved = resolveNativeBooks(p.books || [], all || []);
++        hydratedShelves.set(p.books, resolved);
++        setRecords(resolved);
++      }
+     }, reason => {
+       if (active) setError(reason instanceof Error ? reason.message : '书库读取失败');
+     }).finally(() => {
+-- 
+2.50.1 (Apple Git-155)
+

@@ -1,0 +1,242 @@
+/* Lucas Reader OS V3 · Reader shell · Apple Native Depth × Editorial Reading
+ * EXISTING BOOK RENDERER / IMMUTABLE
+ * This layer styles only Reader-owned chrome and overlay surfaces. It does not
+ * change book typography, pagination, page dimensions, or rendition geometry.
+ */
+
+.viewer {
+  --ros-v3-bg-app: #f5f2ec;
+  --ros-v3-surface: #fffdf9;
+  --ros-v3-surface-secondary: #fbf8f2;
+  --ros-v3-surface-frosted: rgba(255, 253, 249, 0.66);
+  --ros-v3-text-primary: #171411;
+  --ros-v3-text-secondary: #746d65;
+  --ros-v3-text-tertiary: #9d958b;
+  --ros-v3-line-soft: rgba(86, 70, 52, 0.10);
+  --ros-v3-brand: #c72b23;
+  --ros-v3-brand-soft: rgba(199, 43, 35, 0.075);
+  --ros-v3-focus-ring: rgba(199, 43, 35, 0.32);
+  --ros-v3-shadow-card: 0 1px 1px rgba(68, 53, 38, 0.04), 0 10px 26px rgba(68, 53, 38, 0.075);
+  --ros-v3-shadow-hover: 0 2px 4px rgba(68, 53, 38, 0.05), 0 18px 42px rgba(68, 53, 38, 0.12);
+  --ros-v3-shadow-float: 0 2px 8px rgba(68, 53, 38, 0.06), 0 26px 70px rgba(68, 53, 38, 0.20);
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  .viewer:not([data-reader-ui-theme="light"]) {
+    --ros-v3-bg-app: #191817;
+    --ros-v3-surface: #242321;
+    --ros-v3-surface-secondary: #292725;
+    --ros-v3-surface-frosted: rgba(37, 35, 33, 0.64);
+    --ros-v3-text-primary: #f3f0eb;
+    --ros-v3-text-secondary: #b1aaa1;
+    --ros-v3-text-tertiary: #7e7870;
+    --ros-v3-line-soft: rgba(246, 238, 228, 0.075);
+    --ros-v3-brand: #d85b53;
+    --ros-v3-brand-soft: rgba(216, 91, 83, 0.105);
+    --ros-v3-focus-ring: rgba(216, 91, 83, 0.38);
+    --ros-v3-shadow-card: 0 1px 1px rgba(255, 255, 255, 0.015), 0 12px 30px rgba(0, 0, 0, 0.25);
+    --ros-v3-shadow-hover: 0 2px 4px rgba(0, 0, 0, 0.20), 0 20px 46px rgba(0, 0, 0, 0.36);
+    --ros-v3-shadow-float: 0 2px 8px rgba(0, 0, 0, 0.26), 0 30px 78px rgba(0, 0, 0, 0.48);
+    color-scheme: dark;
+  }
+}
+
+.viewer[data-reader-ui-theme="light"] {
+  color-scheme: light;
+}
+
+.viewer[data-reader-ui-theme="dark"] {
+  --ros-v3-bg-app: #191817;
+  --ros-v3-surface: #242321;
+  --ros-v3-surface-secondary: #292725;
+  --ros-v3-surface-frosted: rgba(37, 35, 33, 0.64);
+  --ros-v3-text-primary: #f3f0eb;
+  --ros-v3-text-secondary: #b1aaa1;
+  --ros-v3-text-tertiary: #7e7870;
+  --ros-v3-line-soft: rgba(246, 238, 228, 0.075);
+  --ros-v3-brand: #d85b53;
+  --ros-v3-brand-soft: rgba(216, 91, 83, 0.105);
+  --ros-v3-focus-ring: rgba(216, 91, 83, 0.38);
+  --ros-v3-shadow-card: 0 1px 1px rgba(255, 255, 255, 0.015), 0 12px 30px rgba(0, 0, 0, 0.25);
+  --ros-v3-shadow-hover: 0 2px 4px rgba(0, 0, 0, 0.20), 0 20px 46px rgba(0, 0, 0, 0.36);
+  --ros-v3-shadow-float: 0 2px 8px rgba(0, 0, 0, 0.26), 0 30px 78px rgba(0, 0, 0, 0.48);
+  color-scheme: dark;
+}
+
+/* Top chrome stays visually quiet so the book remains the primary surface. */
+.viewer .reader-center-reading-header {
+  color: var(--ros-v3-text-secondary);
+}
+
+.viewer .reader-center-reading-title {
+  color: var(--ros-v3-text-primary);
+}
+
+.viewer .reader-center-chapter-label,
+.viewer .reader-center-page-control-label {
+  color: var(--ros-v3-text-tertiary);
+}
+
+.viewer .reader-center-library-button,
+.viewer .reader-center-reading-header-actions button {
+  border: 1px solid transparent;
+  color: var(--ros-v3-text-secondary);
+}
+
+.viewer .reader-center-library-button:hover,
+.viewer .reader-center-reading-header-actions button:hover {
+  border-color: var(--ros-v3-line-soft);
+  background: var(--ros-v3-surface-frosted);
+  color: var(--ros-v3-text-primary);
+  box-shadow: var(--ros-v3-shadow-card);
+  -webkit-backdrop-filter: blur(18px) saturate(1.06);
+  backdrop-filter: blur(18px) saturate(1.06);
+}
+
+/* Quick Rail is an interaction plane: translucent, bounded, and above the book. */
+.viewer .reader-center-quick-menu {
+  border: 1px solid var(--ros-v3-line-soft);
+  background: var(--ros-v3-surface-frosted) !important;
+  color: var(--ros-v3-text-secondary) !important;
+  box-shadow: var(--ros-v3-shadow-float);
+  -webkit-backdrop-filter: blur(24px) saturate(1.08);
+  backdrop-filter: blur(24px) saturate(1.08);
+}
+
+.viewer .reader-center-quick-menu-item {
+  color: var(--ros-v3-text-secondary);
+}
+
+.viewer .reader-center-quick-menu-item:hover {
+  background: color-mix(in srgb, var(--ros-v3-surface) 76%, transparent);
+  color: var(--ros-v3-text-primary);
+}
+
+.viewer .reader-center-quick-menu-item.is-active {
+  background: var(--ros-v3-brand-soft);
+  color: var(--ros-v3-brand);
+  box-shadow: inset 3px 0 0 var(--ros-v3-brand);
+}
+
+.viewer .reader-center-speech-entry,
+.viewer .reader-center-speech-entry.is-active {
+  color: inherit;
+}
+
+/* Focus plane. It overlays the current page and never participates in rendition layout. */
+.viewer .reader-center-context-panel {
+  position: absolute;
+  border: 1px solid var(--ros-v3-line-soft);
+  background: var(--ros-v3-surface-frosted) !important;
+  color: var(--ros-v3-text-primary) !important;
+  box-shadow: inset 0 1px 0 color-mix(in srgb, white 16%, transparent), var(--ros-v3-shadow-float);
+  -webkit-backdrop-filter: blur(26px) saturate(1.08);
+  backdrop-filter: blur(26px) saturate(1.08);
+}
+
+.viewer .reader-center-context-panel-header {
+  border-bottom-color: var(--ros-v3-line-soft);
+  background: color-mix(in srgb, var(--ros-v3-surface) 72%, transparent);
+  color: var(--ros-v3-text-primary);
+}
+
+.viewer .reader-center-context-panel-header h2 {
+  color: var(--ros-v3-text-primary);
+}
+
+.viewer .reader-center-context-panel-close {
+  color: var(--ros-v3-text-tertiary);
+}
+
+.viewer .reader-center-context-panel-close:hover {
+  background: var(--ros-v3-surface-secondary);
+  color: var(--ros-v3-text-primary);
+}
+
+.viewer .reader-center-context-panel-body {
+  background: transparent;
+  color: var(--ros-v3-text-primary);
+  scrollbar-color: var(--ros-v3-line-soft) transparent;
+}
+
+.viewer .reader-center-context-panel input,
+.viewer .reader-center-context-panel textarea,
+.viewer .reader-center-context-panel select {
+  border-color: var(--ros-v3-line-soft);
+  background: var(--ros-v3-surface);
+  color: var(--ros-v3-text-primary);
+}
+
+.viewer .reader-center-context-panel :where(button, input, textarea, select):focus-visible,
+.viewer .reader-center-quick-menu-item:focus-visible,
+.viewer .reader-center-passive-progress:focus-visible {
+  outline: 2px solid var(--ros-v3-focus-ring);
+  outline-offset: 2px;
+}
+
+/* Passive progress remains a small floating affordance, not a layout rail. */
+.viewer .reader-center-passive-progress {
+  border: 1px solid var(--ros-v3-line-soft);
+  background: var(--ros-v3-surface-frosted);
+  color: var(--ros-v3-text-secondary);
+  box-shadow: var(--ros-v3-shadow-card);
+  -webkit-backdrop-filter: blur(18px) saturate(1.06);
+  backdrop-filter: blur(18px) saturate(1.06);
+}
+
+.viewer .reader-center-passive-progress:hover,
+.viewer .reader-center-passive-progress[aria-expanded="true"] {
+  background: var(--ros-v3-surface);
+  color: var(--ros-v3-brand);
+  box-shadow: var(--ros-v3-shadow-hover);
+}
+
+.viewer .reader-center-progress-popover {
+  border: 1px solid var(--ros-v3-line-soft);
+  background: var(--ros-v3-surface-frosted) !important;
+  color: var(--ros-v3-text-primary) !important;
+  box-shadow: var(--ros-v3-shadow-float);
+  -webkit-backdrop-filter: blur(24px) saturate(1.08);
+  backdrop-filter: blur(24px) saturate(1.08);
+}
+
+.viewer .reader-center-progress-popover .progress-panel {
+  background: transparent !important;
+  color: var(--ros-v3-text-primary) !important;
+}
+
+/* Existing page navigation retains its exact geometry and handlers. */
+.viewer .previous-chapter-single-container,
+.viewer .next-chapter-single-container {
+  border-color: var(--ros-v3-line-soft);
+  background: var(--ros-v3-surface);
+  color: var(--ros-v3-text-secondary);
+  box-shadow: var(--ros-v3-shadow-card);
+}
+
+.viewer .previous-chapter-single-container:hover,
+.viewer .next-chapter-single-container:hover {
+  border-color: color-mix(in srgb, var(--ros-v3-brand) 22%, var(--ros-v3-line-soft));
+  background: var(--ros-v3-surface-secondary);
+  color: var(--ros-v3-text-primary);
+  box-shadow: var(--ros-v3-shadow-hover);
+}
+
+.viewer .reader-center-ai-panel,
+.viewer .reader-center-speech-layer,
+.viewer .reader-center-more-actions {
+  color: var(--ros-v3-text-primary);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .viewer .reader-center-reading-header-actions button,
+  .viewer .reader-center-quick-menu-item,
+  .viewer .reader-center-context-panel,
+  .viewer .reader-center-passive-progress,
+  .viewer .previous-chapter-single-container,
+  .viewer .next-chapter-single-container {
+    transition: none !important;
+    animation: none !important;
+  }
+}

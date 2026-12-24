@@ -1,0 +1,95 @@
+From 2a494109fa6596c0a23ec23d2a4ec554716f9fae Mon Sep 17 00:00:00 2001
+From: lucas275027 <lucas.yelei@icloud.com>
+Date: Sun, 18 Oct 2026 15:46:14 +0800
+Subject: [PATCH] style(reader-ui): align page button icons and refine
+ navigation controls
+
+---
+ src/reader-ui/reader/ContentsPanel.module.css       | 5 +++++
+ src/reader-ui/reader/ContentsPanel.tsx              | 2 +-
+ src/reader-ui/reader/NavigationWorkspace.module.css | 3 +++
+ src/reader-ui/reader/NavigationWorkspace.tsx        | 2 +-
+ src/reader-ui/reader/ReaderChrome.tsx               | 4 ++--
+ src/reader-ui/reader/ReaderPanel.tsx                | 2 +-
+ 6 files changed, 13 insertions(+), 5 deletions(-)
+
+diff --git a/src/reader-ui/reader/ContentsPanel.module.css b/src/reader-ui/reader/ContentsPanel.module.css
+index c61513d..ac01ea8 100644
+--- a/src/reader-ui/reader/ContentsPanel.module.css
++++ b/src/reader-ui/reader/ContentsPanel.module.css
+@@ -2,3 +2,8 @@
+ .actions { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+ .actions > span { margin-right:auto; font-size:13px; color:var(--ui-secondary); }
+ .contents [data-slot="tree-item-text"] { overflow-wrap:anywhere; white-space:normal; }
++
++.contents>input{inline-size:100%;box-sizing:border-box;}
++.actions{gap:8px 12px;min-block-size:32px;}
++.expandActions{display:flex;align-items:center;gap:2px;flex-wrap:wrap;}
++.expandActions button{font-size:12px;}
+diff --git a/src/reader-ui/reader/ContentsPanel.tsx b/src/reader-ui/reader/ContentsPanel.tsx
+index 0259961..0d1ff1b 100644
+--- a/src/reader-ui/reader/ContentsPanel.tsx
++++ b/src/reader-ui/reader/ContentsPanel.tsx
+@@ -16,5 +16,5 @@ export function ContentsPanel({nodes,current,expanded,onExpandedChange,onJump}:{
+   finally{pending.current=false;if(mounted.current)setBusy(false);}
+  };
+  const renderNode=(node:ContentsNode):React.ReactNode=><Tree.Item key={node.id} value={node.id} label={node.label} expandable={!keyword&&!!node.children.length} aria-current={current===node.id?'location':undefined}><Tree.ItemContent><Tree.Indicator/><Tree.ItemText>{node.label}</Tree.ItemText></Tree.ItemContent>{!keyword&&!!node.children.length&&<Tree.Group>{node.children.map(renderNode)}</Tree.Group>}</Tree.Item>;
+- return <section className={css.contents} aria-label="章节浏览"><Input aria-label="搜索章节标题" placeholder="搜索章节标题" value={query} onChange={e=>setQuery(e.target.value)}/><div className={css.actions}><span>{keyword?`找到 ${results.length} 个章节`:`共 ${flat.length} 个章节`}</span>{!keyword&&<><Button size="sm" onClick={()=>onExpandedChange(flat.filter(n=>n.children.length).map(n=>n.id))}>展开全部</Button><Button size="sm" onClick={()=>onExpandedChange([])}>收起全部</Button></>}</div>{busy&&<Message>正在定位章节…</Message>}{error&&<Message error>{error}</Message>}{!results.length?<Message>{keyword?'没有匹配的章节':'本书暂无目录'}</Message>:<Tree.Root aria-label={keyword?'章节搜索结果':'章节目录'} value={current || null} onValueChange={value=>{void jump(value);}} expandedValue={keyword?[]:expanded} onExpandedValueChange={onExpandedChange} variant="plain" size="md" showGuide>{results.map(renderNode)}</Tree.Root>}</section>;
++ return <section className={css.contents} aria-label="章节浏览"><Input size="sm" type="search" aria-label="搜索章节标题" placeholder="搜索章节标题" value={query} onChange={e=>setQuery(e.target.value)}/><div className={css.actions}><span>{keyword?`找到 ${results.length} 个章节`:`共 ${flat.length} 个章节`}</span>{!keyword&&<div className={css.expandActions}><Button size="xs" variant="ghost" tone="neutral" onClick={()=>onExpandedChange(flat.filter(n=>n.children.length).map(n=>n.id))}>展开全部</Button><Button size="xs" variant="ghost" tone="neutral" onClick={()=>onExpandedChange([])}>收起全部</Button></div>}</div>{busy&&<Message>正在定位章节…</Message>}{error&&<Message error>{error}</Message>}{!results.length?<Message>{keyword?'没有匹配的章节':'本书暂无目录'}</Message>:<Tree.Root aria-label={keyword?'章节搜索结果':'章节目录'} value={current || null} onValueChange={value=>{void jump(value);}} expandedValue={keyword?[]:expanded} onExpandedValueChange={onExpandedChange} variant="plain" size="md" showGuide>{results.map(renderNode)}</Tree.Root>}</section>;
+ }
+diff --git a/src/reader-ui/reader/NavigationWorkspace.module.css b/src/reader-ui/reader/NavigationWorkspace.module.css
+index 557c895..7a8c62b 100644
+--- a/src/reader-ui/reader/NavigationWorkspace.module.css
++++ b/src/reader-ui/reader/NavigationWorkspace.module.css
+@@ -12,3 +12,6 @@
+ .cover{height:88px;position:relative;}
+ .bookSummary h3{font-size:16px;line-height:1.5;margin:0;overflow-wrap:anywhere;}
+ .bookSummary p{font-size:13px;color:var(--ui-secondary);margin:8px 0 0;}
++
++.tabs{margin-block-end:12px;}
++.pinButton{margin-block-start:4px;justify-self:start;}
+diff --git a/src/reader-ui/reader/NavigationWorkspace.tsx b/src/reader-ui/reader/NavigationWorkspace.tsx
+index 33b865f..ddc5a8e 100644
+--- a/src/reader-ui/reader/NavigationWorkspace.tsx
++++ b/src/reader-ui/reader/NavigationWorkspace.tsx
+@@ -27,7 +27,7 @@ export function NavigationWorkspace(props:NavigationPanelProps) {
+   searchStyle:()=>new HighlightUtil(ConfigService).buildSearchHighlightStyle(props.currentBook.format==='PDF'&&!ConfigService.getAllListConfig('convertPDFBooks').includes(props.currentBook.key),ConfigService.getReaderConfig('textOrientation')==='vertical')
+  }),[props.currentBook.key,props.currentBook.format,rendition]);
+  const tabs=[['contents','目录'],['bookmarks','书签'],['notes','笔记'],['highlights','划线'],['search','搜索']];
+- return <div className={css.workspace}><div className={css.bookSummary}><div className={css.cover}><BookCover book={props.currentBook}/></div><div><h3>{props.currentBook.name}</h3><p>{props.currentBook.author || '未知作者'}</p><BookProgress value={ConfigService.getAllMapConfig('recordLocation')?.[props.currentBook.key]?.percentage} label="当前图书阅读进度"/></div></div><Tabs.Root value={tab} onValueChange={value=>{setTab(value);props.onTabChange?.(value);}}><Tabs.List className={css.tabs} aria-label="阅读导航">{tabs.map(([value,label])=><Tabs.Trigger key={value} value={value}>{label}</Tabs.Trigger>)}</Tabs.List><Tabs.Content value="contents" inset="none"><ContentList/></Tabs.Content>{['bookmarks','notes','highlights'].map(value=><Tabs.Content key={value} value={value} inset="none"><BookNavList currentTab={value}/></Tabs.Content>)}<Tabs.Content value="search" inset="none"><NavigationSearch key={props.currentBook.key} commands={commands} request={props.searchRequest}/></Tabs.Content></Tabs.Root>{error&&<Message error>{error}</Message>}<Button size="sm" onClick={()=>{
++ return <div className={css.workspace}><div className={css.bookSummary}><div className={css.cover}><BookCover book={props.currentBook}/></div><div><h3>{props.currentBook.name}</h3><p>{props.currentBook.author || '未知作者'}</p><BookProgress value={ConfigService.getAllMapConfig('recordLocation')?.[props.currentBook.key]?.percentage} label="当前图书阅读进度"/></div></div><Tabs.Root value={tab} onValueChange={value=>{setTab(value);props.onTabChange?.(value);}}><Tabs.List className={css.tabs} aria-label="阅读导航">{tabs.map(([value,label])=><Tabs.Trigger key={value} value={value}>{label}</Tabs.Trigger>)}</Tabs.List><Tabs.Content value="contents" inset="none"><ContentList/></Tabs.Content>{['bookmarks','notes','highlights'].map(value=><Tabs.Content key={value} value={value} inset="none"><BookNavList currentTab={value}/></Tabs.Content>)}<Tabs.Content value="search" inset="none"><NavigationSearch key={props.currentBook.key} commands={commands} request={props.searchRequest}/></Tabs.Content></Tabs.Root>{error&&<Message error>{error}</Message>}<Button className={css.pinButton} size="sm" variant="ghost" tone="neutral" onClick={()=>{
+   try {ConfigService.setReaderConfig('isNavLocked',props.isNavLocked?'no':'yes');props.handleNavLock(!props.isNavLocked);props.renderBookFunc();setError('');}
+   catch(reason){setError(reason instanceof Error?reason.message:'更新导航固定状态失败');}
+  }}>{props.isNavLocked?'取消固定导航布局':'固定导航布局'}</Button></div>;
+diff --git a/src/reader-ui/reader/ReaderChrome.tsx b/src/reader-ui/reader/ReaderChrome.tsx
+index 68625e1..641e2f5 100644
+--- a/src/reader-ui/reader/ReaderChrome.tsx
++++ b/src/reader-ui/reader/ReaderChrome.tsx
+@@ -91,9 +91,9 @@ export function ReaderChrome({
+   </header>
+   {!blocked && <div data-reader-toolbar-primary="" hidden={railHidden}><ReaderToolRail active={active} onSelect={onSelect} speechStatus={speechStatus}/></div>}
+   <nav className={css.pageNavigation} hidden={blocked} aria-label="翻页与进度">
+-    <Button className={css.previousPage} shape="pill" size="sm" tone="neutral" aria-label="上一页" disabled={busy} onClick={()=>{void turn(onPrevious);}}><ReaderIcon name="previous"/>上一页</Button>
++    <Button className={css.previousPage} startIcon={<ReaderIcon name="previous"/>} shape="pill" size="sm" tone="neutral" aria-label="上一页" disabled={busy} onClick={()=>{void turn(onPrevious);}}>上一页</Button>
+     <Button className={css.pageProgress} variant="ghost" size="sm" aria-label={`阅读进度 ${percent}%`} aria-expanded={progressOpen} onClick={event=>onProgress(event.currentTarget as HTMLButtonElement)}>{percent}%</Button>
+-    <Button className={css.nextPage} shape="pill" size="sm" tone="neutral" aria-label="下一页" disabled={busy} onClick={()=>{void turn(onNext);}}>下一页<ReaderIcon name="next"/></Button>
++    <Button className={css.nextPage} endIcon={<ReaderIcon name="next"/>} shape="pill" size="sm" tone="neutral" aria-label="下一页" disabled={busy} onClick={()=>{void turn(onNext);}}>下一页</Button>
+   </nav>
+   {error && <div className={css.navigationError}><Message error>{error}</Message><Button onClick={() => setError('')}>关闭提示</Button></div>}</>;
+ }
+diff --git a/src/reader-ui/reader/ReaderPanel.tsx b/src/reader-ui/reader/ReaderPanel.tsx
+index e0b6430..d5b5798 100644
+--- a/src/reader-ui/reader/ReaderPanel.tsx
++++ b/src/reader-ui/reader/ReaderPanel.tsx
+@@ -16,7 +16,7 @@ export function ReaderPanel({label,onClose,children,triggerRef,rail,style,wide=f
+   <Drawer.Portal container={container}>
+    <Drawer.Overlay className={`${scope} ${css.scrim}`} data-reader-ui-theme={mode} data-ui-mode={mode}/>
+    <Drawer.Content size={wide?'lg':'md'} finalFocus={triggerRef} className={`${scope} ${css.panel}`} style={style} data-reader-ui-theme={mode} data-ui-mode={mode} data-reader-panel={wide?'wide':'standard'} onKeyDown={event=>{if(isTaskNavigationKey(event))event.stopPropagation();}}>
+-    <Drawer.Header className={css.header}><Drawer.Title>{label}</Drawer.Title><Drawer.Close asChild><Button size="sm" variant="ghost" aria-label={`关闭${label}`}>关闭</Button></Drawer.Close></Drawer.Header>
++    <Drawer.Header className={css.header}><Drawer.Title>{label}</Drawer.Title><Drawer.Close asChild><Button size="sm" variant="ghost" tone="neutral" aria-label={`关闭${label}`}>关闭</Button></Drawer.Close></Drawer.Header>
+     <Drawer.Body className={css.body}><OverlayProvider>{children}</OverlayProvider></Drawer.Body>
+    </Drawer.Content>
+    <Drawer.Branch className={`${scope} ${css.rail}`} style={style} data-reader-ui-theme={mode} data-ui-mode={mode} onKeyDown={event=>{if(isTaskNavigationKey(event))event.stopPropagation();}}>{rail}</Drawer.Branch>
+-- 
+2.50.1 (Apple Git-155)
+

@@ -1,0 +1,53 @@
+From 60d855ffbc7329859269bc2430a0f14cd790297e Mon Sep 17 00:00:00 2001
+From: lucas275027 <lucas.yelei@icloud.com>
+Date: Sat, 24 Oct 2026 15:59:51 +0800
+Subject: [PATCH] Reset reading drawer presence on each open session
+
+---
+ src/reader-ui/reader/ReaderPanel.test.tsx | 11 +++++++++++
+ src/reader-ui/reader/ReaderPanel.tsx      |  6 +++++-
+ 2 files changed, 16 insertions(+), 1 deletion(-)
+
+diff --git a/src/reader-ui/reader/ReaderPanel.test.tsx b/src/reader-ui/reader/ReaderPanel.test.tsx
+index 7626ed7..a79f696 100644
+--- a/src/reader-ui/reader/ReaderPanel.test.tsx
++++ b/src/reader-ui/reader/ReaderPanel.test.tsx
+@@ -22,3 +22,14 @@ it('closes the public Drawer while retaining its last content for the exit, then
+   expect(host.textContent).not.toContain('目录 content');
+  }finally{act(()=>root.unmount());host.remove()}
+ });
++it('starts each open session fresh without replacing an active task or interrupting its exit',()=>{
++ (globalThis as any).IS_REACT_ACT_ENVIRONMENT=true;
++ const host=document.body.appendChild(document.createElement('div')),root=createRoot(host);
++ const render=(open:boolean,label:string)=>act(()=>root.render(<ReaderUiRoot><ReaderPanel open={open} label={label} onClose={()=>{}} style={{}} rail={null}><input defaultValue="keep"/></ReaderPanel></ReaderUiRoot>));
++ try {
++  render(true,'目录');const first=host.querySelector('[data-open]'),input=host.querySelector('input');
++  render(true,'笔记');expect(host.querySelector('[data-open]')).toBe(first);expect(host.querySelector('input')).toBe(input);
++  render(false,'笔记');expect(host.querySelector('[data-open]')).toBe(first);
++  render(true,'目录');expect(host.querySelector('[data-open]')).not.toBe(first);
++ }finally{act(()=>root.unmount());host.remove();}
++});
+diff --git a/src/reader-ui/reader/ReaderPanel.tsx b/src/reader-ui/reader/ReaderPanel.tsx
+index a033cd2..b8ba17a 100644
+--- a/src/reader-ui/reader/ReaderPanel.tsx
++++ b/src/reader-ui/reader/ReaderPanel.tsx
+@@ -11,11 +11,15 @@ import css from './ReaderPanel.module.css';
+ /** Page-aligned presentation; Brick still owns modal focus, branches and dismissal. */
+ export function ReaderPanel({label,onClose,children,triggerRef,rail,style,wide=false,open=true}:Omit<DialogProps,'open'> & {rail:React.ReactNode;style:React.CSSProperties;wide?:boolean;open?:boolean}) {
+  const {mode}=useAppearance(),container=useOverlayContainer();
++ // Brick 0.2.2 retains positioned state after exit; reuse it only within one open session.
++ const session=React.useRef({open:false,id:0});
++ if(open&&!session.current.open)session.current.id++;
++ session.current.open=open;
+  const last=React.useRef({label,wide,children});
+  if(open)last.current={label,wide,children};
+  const visible=last.current;
+  const scope=`${tokens.scope} ${surface.surface}`;
+- return <Drawer.Root open={open} onOpenChange={(open,reason)=>{if(!open)onClose(reason==='escapeKeyDown'?'escape':reason==='backdropClick'?'outside':'action');}}>
++ return <Drawer.Root key={session.current.id} open={open} onOpenChange={(open,reason)=>{if(!open)onClose(reason==='escapeKeyDown'?'escape':reason==='backdropClick'?'outside':'action');}}>
+   <Drawer.Portal container={container}>
+    <Drawer.Overlay className={`${scope} ${css.scrim}`} data-reader-ui-theme={mode} data-ui-mode={mode}/>
+    <Drawer.Content size={visible.wide?'lg':'md'} finalFocus={triggerRef} className={`${scope} ${css.panel}`} style={style} data-reader-ui-theme={mode} data-ui-mode={mode} data-reader-panel={visible.wide?'wide':'standard'} onKeyDown={event=>{if(isTaskNavigationKey(event))event.stopPropagation();}}>
+-- 
+2.50.1 (Apple Git-155)
+

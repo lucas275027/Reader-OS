@@ -1,0 +1,123 @@
+diff --git a/src/reader-ui/weread/WeReadWorkspace.tsx b/src/reader-ui/weread/WeReadWorkspace.tsx
+--- a/src/reader-ui/weread/WeReadWorkspace.tsx
++++ b/src/reader-ui/weread/WeReadWorkspace.tsx
+@@ -1,6 +1,7 @@
+ import {localEpubBooks,LocalLink} from '../../utils/reader/weReadLocalNotes';
+ import React from 'react';
+ import {Button,Input} from '../primitives/Controls';
++import {Menu} from '../overlays/Menu';
+ import {ReaderIcon} from '../primitives/ReaderIcon';
+ import {requestWeRead,WeReadBook,WeReadCommand,WeReadStatus,WeReadPreview} from './weReadBridge';
+ import css from './WeReadWorkspace.module.css';
+@@ -47,7 +48,57 @@
+  <div className={css.scroll}>
+  {!statusLoaded&&<p className={css.empty} role="status">正在读取微信读书…</p>}
+  {statusLoaded&&!status.cache.syncedAt&&<div className={css.empty}><ReaderIcon name="book"/><h2>{status.enabled&&status.configured?'同步你的微信读书书架':'把微信读书带进你的书架'}</h2><p>{status.enabled&&status.configured?'连接已就绪，同步后可查看图书与个人笔记。':'连接微信读书，查看书架与个人笔记。'}</p><Button variant="solid" disabled={!!busy} onClick={()=>void run({action:status.enabled&&status.configured?'syncShelf':'settings'})}>{status.enabled&&status.configured?(busy==='syncShelf'?'同步中…':'同步书架'):'连接微信读书'}</Button></div>}
+- {status.cache.syncedAt>0&&tab==='books'&&<><p className={css.summary}>{status.cache.books.length} 本电子书 · {status.cache.albums.length} 个有声书{status.cache.articleCount?' · 1 个文章收藏入口':''}</p>{books.length?<div className={`${css.grid} ${shelf.grid}`}>{books.map(book=><article key={book.key} className={css.card}><button className={css.bookButton} onClick={()=>{setSelected(book.bookId);void run({action:'openBook',bookId:book.bookId});}} disabled={!!busy} aria-label={`打开阅读：${book.title}`}><Cover book={book} request={request}/><h2 className={shelf.title} title={book.title}>{book.title}</h2><p className={shelf.author} title={book.author}>{book.author||'作者信息未提供'}</p></button><div className={css.cardActions}><Button size="sm" variant="ghost" disabled={!!busy} onClick={()=>{setSelected(book.bookId);void run({action:'progress',bookId:book.bookId});}} aria-label={`刷新进度：${book.title}`}>{book.progress===undefined?'进度':`${book.progress}%`}</Button><Button size="sm" variant="ghost" disabled={!!busy} title="查看笔记" aria-label={`查看笔记：${book.title}`} onClick={()=>notes(book.bookId)}><ReaderIcon name="knowledge"/></Button><Button size="sm" variant="ghost" disabled={!!busy||!(book.readerLink||book.deepLink)} title="在浏览器打开" aria-label={`在浏览器打开：${book.title}`} onClick={()=>void run({action:'openBookBrowser',bookId:book.bookId})}><ReaderIcon name="external"/></Button></div></article>)}</div>:<p className={css.empty}>没有符合搜索条件的电子书。</p>}
++ {status.cache.syncedAt>0&&tab==='books'&&<><p className={css.summary}>{status.cache.books.length} 本电子书 · {status.cache.albums.length} 个有声书{status.cache.articleCount?' · 1 个文章收藏入口':''}</p>{books.length?<div className={`${css.grid} ${shelf.grid}`}>{books.map(book => (
++   <article key={book.key} className={css.card}>
++     <button
++       className={css.bookButton}
++       onClick={() => {
++         setSelected(book.bookId);
++         void run({action:'openBook', bookId:book.bookId});
++       }}
++       disabled={!!busy}
++       aria-label={`打开阅读：${book.title}`}
++     >
++       <Cover book={book} request={request}/>
++       <h2 className={shelf.title} title={book.title}>{book.title}</h2>
++       <p className={shelf.author} title={book.author}>{book.author||'作者信息未提供'}</p>
++     </button>
++     <div className={css.cardActions}>
++       <span className={css.bookProgress} role="status">
++         {book.progress===undefined ? '' : `已读 ${book.progress}%`}
++       </span>
++       <Menu
++         trigger={
++           <Button
++             size="sm"
++             variant="ghost"
++             tone="neutral"
++             className={css.cardMenu}
++             disabled={!!busy}
++             aria-label={`更多操作：${book.title}`}
++             title="更多操作"
++           >
++             <ReaderIcon name="more"/>
++           </Button>
++         }
++         actions={[
++           {
++             id:'progress',
++             label:'查看进度',
++             onSelect:() => void run({action:'progress', bookId:book.bookId}),
++           },
++           {id:'notes', label:'查看笔记', onSelect:() => notes(book.bookId)},
++           {
++             id:'browser',
++             label:'在浏览器打开',
++             disabled:!(book.readerLink||book.deepLink),
++             onSelect:() => void run({action:'openBookBrowser', bookId:book.bookId}),
++           },
++         ]}
++       />
++     </div>
++   </article>
++ ))}</div>:<p className={css.empty}>没有符合搜索条件的电子书。</p>}
+  {status.cache.albums.length>0&&<section className={css.albums}><h2>有声书</h2><p>这些是专辑条目；当前不在 Reader OS 中提供音频播放。</p><ul>{status.cache.albums.map(album=><li key={album.key}><ReaderIcon name="headphones"/><div><strong>{album.title}</strong><p>{album.author}</p></div></li>)}</ul></section>}</>}
+  {status.cache.syncedAt>0&&tab==='notes'&&<section className={css.notes}><div className={css.notesTools}><Button disabled={!!busy} onClick={()=>void run({action:'notebooks'})}>{busy==='notebooks'?'同步中…':'同步笔记目录'}</Button><label>来源图书<select value={selected} disabled={!!busy} onChange={e=>{setSelected(e.target.value);setPreview(null);setMessage('');}}><option value="">选择一本书</option>{noteBooks.map(book=><option key={book.key} value={book.bookId}>{book.title}</option>)}</select></label><Button disabled={!current||!!busy} onClick={()=>void run({action:'previewNotes',bookId:selected})}>{busy==='previewNotes'?'读取中…':'预览最新笔记'}</Button></div>{current&&<h2>{current.title}</h2>}{current&&<div className={css.notesTools}><label>关联本地 EPUB<select aria-label="关联本地 EPUB" value={localMd5} disabled={!!busy} onChange={e=>setLocalMd5(e.target.value)}><option value="">选择本地图书</option>{localBooks.map(b=><option key={b.md5} value={b.md5}>{b.name} · {b.author||'作者未知'}</option>)}</select></label><Button disabled={!localMd5||!!busy} onClick={()=>void run({action:'linkLocalBook',bookId:selected,localMd5})}>确认关联</Button>{links.some(l=>l.bookId===selected)&&<Button variant="ghost" disabled={!!busy} onClick={()=>void run({action:'linkLocalBook',bookId:'',localMd5:links.find(l=>l.bookId===selected)!.localMd5})}>取消关联</Button>}<p className={css.hint}>关联后，打开本地图书会自动检查新笔记；仅原文唯一匹配的摘录恢复正文划线。</p></div>}{!preview&&<p className={css.hint}>可先同步笔记目录，包含已移出书架的图书；选择一本书预览后，再导入 Obsidian。</p>}{preview&&<><div className={css.previewBar}><p>{preview.items.length} 条摘录与想法 · 尚未自动写入</p><Button variant="solid" disabled={!!busy||!preview.items.length} onClick={()=>void run({action:'importNotes',previewId:preview.id})}>{busy==='importNotes'?'导入中…':`导入这 ${preview.items.length} 条到 Obsidian`}</Button></div><div>{preview.items.map(item=><article className={css.note} key={item.id}><p className={css.noteMeta}>{item.chapter} · {new Date(item.createdAt).toLocaleDateString()}</p>{item.quote&&<blockquote>{item.quote}</blockquote>}{item.note&&<div><strong>我的想法</strong><p>{item.note}</p></div>}</article>)}</div></>}</section>}
+  </div></section>;
+diff --git a/src/reader-ui/weread/WeReadWorkspace.module.css b/src/reader-ui/weread/WeReadWorkspace.module.css
+--- a/src/reader-ui/weread/WeReadWorkspace.module.css
++++ b/src/reader-ui/weread/WeReadWorkspace.module.css
+@@ -50,30 +50,36 @@
+ .card h2 { font-weight: 550; overflow-wrap: anywhere; }
+ .card .bookButton > p { font-size: .75rem; }
+ .cardActions {
+-  justify-content: flex-start;
+-  gap: 2px;
++  justify-content: space-between;
++  gap: 4px;
+   min-block-size: 28px;
+ }
+-.cardActions button {
++.bookProgress {
++  color: var(--ui-secondary);
++  font-size: .75rem;
++  font-variant-numeric: tabular-nums;
++}
++.cardActions .cardMenu {
+   flex: 0 0 auto;
+-  white-space: nowrap;
+-  block-size: 28px;
+   min-block-size: 28px;
+   min-inline-size: 28px;
+-  padding-inline: 4px;
++  padding: 0;
+   color: var(--ui-secondary);
+   border-color: transparent;
+-  font-size: .75rem;
+-  font-weight: 500;
+-  font-variant-numeric: tabular-nums;
+ }
+-.cardActions button:hover:not(:disabled) {
++.cardActions .cardMenu:hover:not(:disabled), .cardMenu[aria-expanded="true"] {
+   background: var(--ui-subtle);
+   color: var(--ui-text);
+ }
+-.cardActions svg { inline-size: 15px; block-size: 15px; }
+-@media (pointer: coarse) {
+-  .cardActions button { min-block-size: 40px; min-inline-size: 34px; }
++.cardMenu svg { inline-size: 16px; block-size: 16px; transform: rotate(90deg); }
++@media (hover: hover) and (pointer: fine) {
++  .cardMenu { opacity: 0; }
++  .card:hover .cardMenu, .card:focus-within .cardMenu, .cardMenu[aria-expanded="true"] {
++    opacity: 1;
++  }
++}
++@media (any-pointer: coarse) {
++  .cardActions .cardMenu { opacity: 1; min-block-size: 40px; min-inline-size: 40px; }
+   .tabs > button { min-block-size: 40px; }
+ }
+ 

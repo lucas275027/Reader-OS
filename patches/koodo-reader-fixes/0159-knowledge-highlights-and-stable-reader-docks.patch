@@ -1,0 +1,325 @@
+diff --git a/src/utils/reader/annotationRecords.ts b/src/utils/reader/annotationRecords.ts
+new file mode 100644
+--- /dev/null
++++ b/src/utils/reader/annotationRecords.ts
+@@ -0,0 +1,26 @@
++import type Note from '../../models/Note';
++
++export interface AnnotationSort {
++  sort: number;
++  order: number;
++}
++
++export function hasAnnotationThought(item: Note) {
++  const body = item.notes?.trim();
++  return Boolean(body && body !== 'annotation');
++}
++
++export function hasAnnotationQuote(item: Note) {
++  return Boolean(item.text?.trim());
++}
++
++export function sortAnnotationRecords(records: Note[], sortCode?: AnnotationSort) {
++  const direction = sortCode?.order === 1 ? 1 : -1;
++  const sortValue = (item: Note) => {
++    if (sortCode?.sort === 2) return Number(item.percentage) || 0;
++    return Number(item.key) ||
++      Number(new Date(item.date?.year, (item.date?.month ?? 1) - 1, item.date?.day)) ||
++      0;
++  };
++  return [...records].sort((left, right) => direction * (sortValue(left) - sortValue(right)));
++}
+diff --git a/src/reader-ui/adapters/navigationCommands.ts b/src/reader-ui/adapters/navigationCommands.ts
+--- a/src/reader-ui/adapters/navigationCommands.ts
++++ b/src/reader-ui/adapters/navigationCommands.ts
+@@ -1,5 +1,6 @@
+ import type Note from '../../models/Note';
+ import type Bookmark from '../../models/Bookmark';
++import { hasAnnotationQuote, hasAnnotationThought, sortAnnotationRecords, type AnnotationSort } from '../../utils/reader/annotationRecords';
+ 
+ export function parseSavedLocation(cfi:string):any {
+  let location:any;
+@@ -10,30 +11,20 @@
+  if(!location||typeof location!=='object'||Array.isArray(location)||!(location.cfi||location.chapterHref||Number.isFinite(location.page)||Number.isFinite(location.percentage)||Number.isFinite(location.chapterDocIndex)))throw new Error('保存的位置无效，请重新选择原文');
+  return {...location,count:Object.prototype.hasOwnProperty.call(location,'cfi')?'ignore':location.count};
+ }
+-type ReadingMarkSort = { sort: number; order: number };
+ interface ReadingMarkStore {
+  getRecordsByBookKey: (bookKey: string, table: string) => Promise<Note[]>;
+ }
+ 
+ export async function loadReadingMarks(
+  bookKey: string, tab: string, bookmarks: Bookmark[], store: ReadingMarkStore,
+- sortCode?: ReadingMarkSort
++ sortCode?: AnnotationSort
+ ): Promise<Array<Note | Bookmark>> {
+  if (tab === 'bookmarks') return bookmarks.filter(item => item.bookKey === bookKey).reverse();
+ 
+  const records = await store.getRecordsByBookKey(bookKey, 'notes');
+- const matches = (records || []).filter(item => {
+-  if (item.bookKey !== bookKey) return false;
+-  const body = item.notes?.trim();
+-  return tab === 'notes' ? Boolean(body && body !== 'annotation') : Boolean(item.text?.trim());
+- });
+- const useProgress = sortCode?.sort === 2;
+- const direction = sortCode?.order === 1 ? 1 : -1;
+- const sortValue = (item: Note) => {
+-  if (useProgress) return Number(item.percentage) || 0;
+-  return Number(item.key) || Number(new Date(item.date?.year, (item.date?.month ?? 1) - 1, item.date?.day)) || 0;
+- };
+- return matches.sort((left, right) => direction * (sortValue(left) - sortValue(right)));
++ const matchesTab = tab === 'notes' ? hasAnnotationThought : hasAnnotationQuote;
++ const matches = (records || []).filter(item => item.bookKey === bookKey && matchesTab(item));
++ return sortAnnotationRecords(matches, sortCode);
+ }
+ export function createNavigationCommands({bookKey,rendition,isCurrent,onHistory,searchStyle}:{bookKey:string;rendition:any;isCurrent:()=>boolean;onHistory:(position:any)=>void;searchStyle:()=>any}) {
+  let busy=false;
+diff --git a/src/store/actions/reader.tsx b/src/store/actions/reader.tsx
+--- a/src/store/actions/reader.tsx
++++ b/src/store/actions/reader.tsx
+@@ -3,7 +3,7 @@
+ import HtmlBookModel from "../../models/HtmlBook";
+ import { ConfigService } from "../../assets/lib/kookit-extra-browser.min";
+ import DatabaseService from "../../utils/storage/databaseService";
+-import ConfigUtil from "../../utils/file/configUtil";
++import { hasAnnotationQuote, hasAnnotationThought, sortAnnotationRecords } from "../../utils/reader/annotationRecords";
+ import Note from "../../models/Note";
+ import Bookmark from "../../models/Bookmark";
+ import { HighlightValue } from "../../utils/common";
+@@ -109,31 +109,17 @@
+   return async (
+     dispatch: (arg0: { type: string; payload: NoteModel[] }) => void
+   ) => {
+-    let noteSortCodeStr =
+-      ConfigService.getReaderConfig("noteSortCode") || '{"sort":1,"order":2}';
+-    let noteSortCode = JSON.parse(noteSortCodeStr);
+-    let sortField = noteSortCode.sort === 1 ? "key" : "percentage";
+-    let sortOrder = noteSortCode.order === 1 ? "ASC" : "DESC";
+-
+-    let notes: Note[] = await ConfigUtil.getNotesByBookKeyAndTypeWithSort(
+-      "",
+-      "note",
+-      sortField,
+-      sortOrder
++    const noteSortCode = JSON.parse(
++      ConfigService.getReaderConfig("noteSortCode") || '{"sort":1,"order":2}'
+     );
+-    let highlights: Note[] = await ConfigUtil.getNotesByBookKeyAndTypeWithSort(
+-      "",
+-      "highlight",
+-      sortField,
+-      sortOrder
++    const deletedBookKeys = new Set(ConfigService.getAllListConfig("deletedBooks"));
++    const records: Note[] = await DatabaseService.getAllRecords("notes");
++    const sorted = sortAnnotationRecords(
++      records.filter(note => !deletedBookKeys.has(note.bookKey)),
++      noteSortCode
+     );
+-    let deletedBookKeys = ConfigService.getAllListConfig("deletedBooks");
+-    notes = notes.filter((note) => !deletedBookKeys.includes(note.bookKey));
+-    highlights = highlights.filter(
+-      (highlight) => !deletedBookKeys.includes(highlight.bookKey)
+-    );
+-    dispatch(handleHighlights(highlights));
+-    dispatch(handleNotes(notes));
++    dispatch(handleHighlights(sorted.filter(hasAnnotationQuote)));
++    dispatch(handleNotes(sorted.filter(hasAnnotationThought)));
+   };
+ }
+ 
+diff --git a/src/reader-ui/knowledge/AnnotationWorkspace.tsx b/src/reader-ui/knowledge/AnnotationWorkspace.tsx
+--- a/src/reader-ui/knowledge/AnnotationWorkspace.tsx
++++ b/src/reader-ui/knowledge/AnnotationWorkspace.tsx
+@@ -23,7 +23,11 @@
+   React.useEffect(() => {
+     const refresh=()=>p.handleFetchNotes();refresh();
+     window.addEventListener('reader-center:inventory-updated',refresh);
+-    return()=>window.removeEventListener('reader-center:inventory-updated',refresh);
++    window.addEventListener('reader-center:annotations-updated',refresh);
++    return () => {
++      window.removeEventListener('reader-center:inventory-updated',refresh);
++      window.removeEventListener('reader-center:annotations-updated',refresh);
++    };
+   }, []);
+   React.useEffect(() => {
+     setBook('all');
+diff --git a/src/pages/reader/component.tsx b/src/pages/reader/component.tsx
+--- a/src/pages/reader/component.tsx
++++ b/src/pages/reader/component.tsx
+@@ -110,6 +110,19 @@
+   recovering: "恢复中",
+   error: "播放异常",
+ };
++function ReaderDock({ open, blocked, children, ...props }: React.ComponentPropsWithoutRef<'aside'> & {
++  open: boolean;
++  blocked: boolean;
++}) {
++  const lastContent = React.useRef<React.ReactNode>(null);
++  React.useLayoutEffect(() => {
++    if (open) lastContent.current = children;
++  }, [open, children]);
++  return <aside {...props} data-open={open} {...(!open || blocked ? { inert: '', 'aria-hidden': true } : {})}>
++    {open ? children : lastContent.current}
++  </aside>;
++}
++
+ class Reader extends React.Component<ReaderProps, ReaderState> {
+   messageTimer!: NodeJS.Timeout;
+   tickTimer!: NodeJS.Timeout;
+@@ -506,7 +519,8 @@
+     this.handleReadingMenuItem(item);
+   };
+   private supportsDockedPanels() {
+-    return this.props.currentBook.format === 'EPUB' && (window.innerWidth || document.body.clientWidth) >= 1040;
++    const minWidth = this.props.readerMode === 'double' ? 1440 : 1240;
++    return this.props.currentBook.format === 'EPUB' && (window.innerWidth || document.body.clientWidth) >= minWidth;
+   }
+   handleNavigationRequest = (event: Event) => this.openNavigationRequest(event,false);
+   handleNavigationToggle = (event: Event) => this.openNavigationRequest(event,true);
+@@ -911,7 +925,6 @@
+       "--reader-center-control-background": "var(--ui-overlay)",
+     } as React.CSSProperties;
+     const renditionProps = {
+-      readerPaneLayout: paneLayout,
+       handleLeaveReader: this.handleLeaveReader,
+       handleEnterReader: this.handleEnterReader,
+       handleReadingSurfaceClick: this.handleReadingSurfaceClick,
+@@ -1028,15 +1041,15 @@
+           <span className="icon-grid panel-icon"></span>
+         </div>
+ 
+-        {leftPane && <aside className={readerSurface.leftDock} aria-label="章节目录面板" id="reader-contents-dock"
+-          {...(isReaderChromeBlocked ? {inert: '', 'aria-hidden':true} : {})}>
++        {canDock && <ReaderDock open={leftPane} blocked={isReaderChromeBlocked}
++          className={readerSurface.leftDock} aria-label="章节目录面板" id="reader-contents-dock">
+           <NavigationPanel embedded pane="contents" totalDuration={this.state.totalDuration}
+             requestedTab={this.state.contentsDocked ? this.state.contentsDockTab : this.state.readerNavigationTab}
+             searchRequest={this.state.readerSearchRequest}
+             onTabChange={(tab: string) => this.setState({contentsDocked: true, contentsDockTab: tab})}/>
+-        </aside>}
+-        {rightPane && <aside className={readerSurface.rightDock} data-reader-inspector="" aria-label={this.state.activeReadingMenuItem === 'ai' ? 'AI 问书面板' : '读书笔记面板'} id="reader-context-dock"
+-          {...(isReaderChromeBlocked ? {inert: '', 'aria-hidden':true} : {})}>
++        </ReaderDock>}
++        {canDock && <ReaderDock open={rightPane} blocked={isReaderChromeBlocked}
++          className={readerSurface.rightDock} data-reader-inspector="" aria-label={this.state.activeReadingMenuItem === 'ai' ? 'AI 问书面板' : '读书笔记面板'} id="reader-context-dock">
+           <NavigationPanel embedded pane="notes" totalDuration={this.state.totalDuration}
+             requestedTab={this.state.activeReadingMenuItem === 'ai' ? 'ask' : ['notes', 'highlights', 'info'].includes(this.state.readerNavigationTab) ? this.state.readerNavigationTab : 'notes'}
+             ask={this.state.activeReadingMenuItem === 'ai' ? this.renderContextPanelContent() : null}
+@@ -1044,7 +1057,7 @@
+               if (tab === 'ask') void this.openReaderAiPanel();
+               else this.setState({...getReaderChromeStateForMenuItem('notes'), readerNavigationTab: tab});
+             }}/>
+-        </aside>}
++        </ReaderDock>}
+         <ReaderPanel open={!isReaderChromeBlocked && !rightPane && !(leftPane && this.state.activeReadingMenuItem === 'contents') && !!this.state.activeReadingMenuItem && ["contents","notes","appearance","ai","more"].includes(this.state.activeReadingMenuItem)}
+           label={this.getContextPanelTitle()}
+           wide={this.state.activeReadingMenuItem === "ai"} style={readerShellStyle}
+diff --git a/src/containers/viewer/component.tsx b/src/containers/viewer/component.tsx
+--- a/src/containers/viewer/component.tsx
++++ b/src/containers/viewer/component.tsx
+@@ -129,17 +129,6 @@
+       }, 500);
+     };
+     window.addEventListener("resize", this.resizeHandler);
+-  }
+-  getSnapshotBeforeUpdate(previous: ViewerProps) {
+-    if (previous.readerPaneLayout === this.props.readerPaneLayout ||
+-        previous.currentBook.key !== this.props.currentBook.key ||
+-        this.props.htmlBook?.key !== this.props.currentBook.key) return null;
+-    return this.props.htmlBook.rendition?.getPosition?.() || null;
+-  }
+-  componentDidUpdate(previous: ViewerProps, _state: ViewerState, position: unknown) {
+-    if (previous.readerPaneLayout === this.props.readerPaneLayout) return;
+-    if (position) ConfigService.setObjectConfig(this.props.currentBook.key, position, "recordLocation");
+-    this.resizeHandler?.();
+   }
+   componentWillUnmount() {
+     this.weReadMounted=false;if(this.weReadTimer)clearInterval(this.weReadTimer);window.removeEventListener("focus",this.weReadFocus);window.removeEventListener("reader-os:sync-weread",this.weReadManual);
+diff --git a/src/containers/viewer/interface.tsx b/src/containers/viewer/interface.tsx
+--- a/src/containers/viewer/interface.tsx
++++ b/src/containers/viewer/interface.tsx
+@@ -10,7 +10,6 @@
+   htmlBook: HtmlBook;
+   isShow: boolean;
+   readerMode: string;
+-  readerPaneLayout?: string;
+   isOpenMenu: boolean;
+   isAuthed: boolean;
+   isNavLocked: boolean;
+diff --git a/src/reader-ui/reader/ReaderSurface.module.css b/src/reader-ui/reader/ReaderSurface.module.css
+--- a/src/reader-ui/reader/ReaderSurface.module.css
++++ b/src/reader-ui/reader/ReaderSurface.module.css
+@@ -15,27 +15,6 @@
+ .surface :global(.jump-return-button-container){left:calc(var(--reader-center-shell-margin,72px) + 32px);bottom:calc(var(--reader-center-shell-bottom,40px) + 15px);transform:none;height:44px;display:flex;align-items:center;z-index:43;}
+ .surface :global(.jump-return-button){background:var(--ui-subtle);color:var(--ui-secondary);border:1px solid var(--ui-border-subtle);opacity:1;}
+ 
+-.surface[data-reader-split] {
+- --reader-left-column: clamp(204px, 17vw, 272px);
+- --reader-right-column: clamp(280px, 23vw, 352px);
+- --reader-stage-left: var(--reader-center-shell-margin);
+- --reader-stage-right: var(--reader-center-shell-margin);
+-}
+-.surface:is([data-reader-split=left], [data-reader-split=both]) {
+- --reader-stage-left: calc(var(--reader-left-column) + 18px);
+-}
+-.surface:is([data-reader-split=right], [data-reader-split=both]) {
+- --reader-stage-right: calc(var(--reader-right-column) + 18px);
+-}
+-.surface[data-reader-split]:not([data-reader-split=ready]) :global(#page-area.html-viewer-page) {
+- left: calc(var(--reader-stage-left) + var(--reader-center-page-inline-inset)) !important;
+- right: calc(var(--reader-stage-right) + var(--reader-center-page-inline-inset)) !important;
+- width: auto !important;
+-}
+-.surface[data-reader-split]:not([data-reader-split=ready]) :global(.background-box1) {
+- left: var(--reader-stage-left) !important;
+- right: var(--reader-stage-right) !important;
+-}
+ .surface[data-reader-split] :global(.jump-return-button-container) {
+  left: calc(var(--reader-stage-left) + 32px);
+ }
+@@ -67,13 +46,13 @@
+ .surface[data-reader-split] {
+  --reader-left-column:clamp(206px, 17vw, 280px);
+  --reader-right-column:clamp(288px, 24vw, 376px);
+- --reader-stage-left:20px;
+- --reader-stage-right:20px;
++ /* Keep the reading area the same size and centered as the docks open and close. */
++ --reader-dock-gutter:calc(max(var(--reader-left-column), var(--reader-right-column)) + 14px);
++ --reader-stage-left:var(--reader-dock-gutter);
++ --reader-stage-right:var(--reader-dock-gutter);
+  --reader-rule:color-mix(in srgb, var(--ui-text) 11%, var(--ui-canvas));
+  background:var(--reader-center-page-background, var(--ui-canvas));
+ }
+-.surface:is([data-reader-split=left], [data-reader-split=both]) { --reader-stage-left:calc(var(--reader-left-column) + 20px); }
+-.surface:is([data-reader-split=right], [data-reader-split=both]) { --reader-stage-right:calc(var(--reader-right-column) + 20px); }
+ .surface[data-reader-split] :global(.background-box1) { display:none; }
+ .surface[data-reader-split][data-reader-split] :global(#page-area.html-viewer-page) {
+  left:var(--reader-stage-left) !important;
+@@ -114,9 +93,23 @@
+  scrollbar-width:thin;
+ }
+ 
++/* Closed docks stay inert while their visual exit finishes. */
++.leftDock { --reader-dock-offset:-14px; }
++.rightDock { --reader-dock-offset:14px; }
++.leftDock[data-open="false"], .rightDock[data-open="false"] {
++ visibility:hidden;
++ opacity:0;
++ translate:var(--reader-dock-offset) 0;
++ pointer-events:none;
++}
++.leftDock[data-open="true"], .rightDock[data-open="true"] {
++ visibility:visible;
++ opacity:1;
++ translate:0 0;
++}
+ @media (prefers-reduced-motion: no-preference) {
+- .leftDock { animation: reader-contents-in 155ms cubic-bezier(.2,.75,.25,1); }
+- .rightDock { animation: reader-inspector-in 155ms cubic-bezier(.2,.75,.25,1); }
++ .leftDock, .rightDock {
++  transition:translate 180ms cubic-bezier(.2,.75,.25,1), opacity 140ms ease-out, visibility 0s;
++ }
++ .leftDock[data-open="false"], .rightDock[data-open="false"] { transition-delay:0s, 0s, 180ms; }
+ }
+-@keyframes reader-contents-in { from { opacity:.45; translate:-5px 0; } to { opacity:1; translate:0 0; } }
+-@keyframes reader-inspector-in { from { opacity:.45; translate:5px 0; } to { opacity:1; translate:0 0; } }

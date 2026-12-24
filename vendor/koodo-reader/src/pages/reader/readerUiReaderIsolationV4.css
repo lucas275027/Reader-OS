@@ -1,0 +1,297 @@
+/* Reader OS UI Isolation V4 · Reader chrome only.
+ * Do not style .ebook-viewer/rendition/page contents here.
+ */
+
+.viewer {
+  --ros-reader-ui-bg: #f5f2ec;
+  --ros-reader-ui-surface: #fffdf9;
+  --ros-reader-ui-surface-secondary: #fbf8f2;
+  --ros-reader-ui-text: #171411;
+  --ros-reader-ui-text-secondary: #746d65;
+  --ros-reader-ui-line: rgba(86, 70, 52, 0.12);
+  --ros-reader-ui-brand: #c72b23;
+  --ros-reader-ui-brand-soft: rgba(199, 43, 35, 0.08);
+  --ros-reader-ui-focus: rgba(199, 43, 35, 0.30);
+  --ros-reader-ui-shadow: 0 18px 52px rgba(68, 53, 38, 0.16);
+}
+
+.viewer[data-reader-ui-theme="dark"] {
+  --ros-reader-ui-bg: #191817;
+  --ros-reader-ui-surface: #242321;
+  --ros-reader-ui-surface-secondary: #292725;
+  --ros-reader-ui-text: #f3f0eb;
+  --ros-reader-ui-text-secondary: #b1aaa1;
+  --ros-reader-ui-line: rgba(246, 238, 228, 0.09);
+  --ros-reader-ui-brand: #d85b53;
+  --ros-reader-ui-brand-soft: rgba(216, 91, 83, 0.11);
+  --ros-reader-ui-focus: rgba(216, 91, 83, 0.36);
+  --ros-reader-ui-shadow: 0 22px 58px rgba(0, 0, 0, 0.46);
+  color-scheme: dark;
+}
+
+.viewer .reader-center-reading-header,
+.viewer .reader-center-quick-menu,
+.viewer .reader-center-context-panel,
+.viewer .reader-center-passive-progress,
+.viewer .reader-center-progress-popover,
+.viewer .reader-center-chapter-label,
+.viewer .previous-chapter-single-container,
+.viewer .next-chapter-single-container {
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif !important;
+  color: var(--ros-reader-ui-text) !important;
+}
+
+.viewer .reader-center-reading-header {
+  color: var(--ros-reader-ui-text-secondary) !important;
+}
+
+.viewer .reader-center-library-button,
+.viewer .reader-center-reading-header-actions button,
+.viewer .reader-center-quick-menu-item,
+.viewer .reader-center-context-panel button {
+  color: var(--ros-reader-ui-text-secondary) !important;
+  border-color: var(--ros-reader-ui-line) !important;
+  background: var(--ros-reader-ui-surface) !important;
+  box-shadow: none !important;
+}
+
+.viewer .reader-center-library-button:hover,
+.viewer .reader-center-reading-header-actions button:hover,
+.viewer .reader-center-quick-menu-item:hover,
+.viewer .reader-center-context-panel button:hover,
+.viewer .reader-center-quick-menu-item.is-active {
+  color: var(--ros-reader-ui-text) !important;
+  border-color: color-mix(in srgb, var(--ros-reader-ui-brand) 22%, var(--ros-reader-ui-line)) !important;
+  background: var(--ros-reader-ui-surface-secondary) !important;
+}
+
+.viewer .reader-center-quick-menu,
+.viewer .reader-center-context-panel,
+.viewer .reader-center-progress-popover {
+  border: 1px solid var(--ros-reader-ui-line) !important;
+  background: var(--ros-reader-ui-surface) !important;
+  box-shadow: var(--ros-reader-ui-shadow) !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+.viewer .reader-center-passive-progress {
+  border: 1px solid var(--ros-reader-ui-line) !important;
+  background: var(--ros-reader-ui-surface) !important;
+  color: var(--ros-reader-ui-text-secondary) !important;
+  box-shadow: none !important;
+}
+
+.viewer .reader-center-context-panel input,
+.viewer .reader-center-context-panel select,
+.viewer .reader-center-context-panel textarea {
+  border: 1px solid var(--ros-reader-ui-line) !important;
+  background: var(--ros-reader-ui-surface-secondary) !important;
+  color: var(--ros-reader-ui-text) !important;
+  box-shadow: none !important;
+  font: inherit !important;
+}
+
+.viewer :where(
+  .reader-center-library-button,
+  .reader-center-reading-header-actions button,
+  .reader-center-quick-menu-item,
+  .reader-center-context-panel button,
+  .reader-center-context-panel input,
+  .reader-center-context-panel select,
+  .reader-center-context-panel textarea,
+  .reader-center-passive-progress
+):focus-visible {
+  outline: none !important;
+  box-shadow: 0 0 0 3px var(--ros-reader-ui-focus) !important;
+}
+
+
+.viewer .reader-center-chapter-label {
+  color: var(--ros-reader-ui-text-secondary) !important;
+}
+
+.viewer .previous-chapter-single-container,
+.viewer .next-chapter-single-container {
+  border-color: var(--ros-reader-ui-line) !important;
+  background: var(--ros-reader-ui-surface) !important;
+  color: var(--ros-reader-ui-text-secondary) !important;
+  box-shadow: none !important;
+}
+
+.viewer .previous-chapter-single-container:hover,
+.viewer .next-chapter-single-container:hover {
+  color: var(--ros-reader-ui-text) !important;
+  background: var(--ros-reader-ui-surface-secondary) !important;
+}
+
+/* Reader OS 0110 · Real-host Appearance acceptance.
+ * Overlay-only: this never participates in rendition layout.
+ */
+
+.viewer .reader-center-context-panel--appearance {
+  top: 64px !important;
+  right: 164px !important;
+  bottom: auto !important;
+  width: min(360px, calc(100vw - 212px)) !important;
+  max-width: 360px !important;
+  height: min(548px, calc(100vh - 128px)) !important;
+  max-height: calc(100vh - 128px) !important;
+  display: flex !important;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden !important;
+}
+
+.viewer .reader-center-context-panel--appearance .reader-center-context-panel-header {
+  flex: 0 0 auto;
+}
+
+.viewer .reader-center-context-panel--appearance .reader-center-context-panel-body {
+  flex: 1 1 auto;
+  width: 100%;
+  height: auto !important;
+  min-height: 0 !important;
+  max-height: none !important;
+  overflow-x: hidden !important;
+  overflow-y: auto !important;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  padding-bottom: 18px !important;
+}
+
+/* Follow Reader OS must read as a real selected state, not an ambiguous row. */
+.viewer .reader-follow-theme-control {
+  position: relative;
+  padding-right: 42px !important;
+}
+
+.viewer .reader-follow-theme-control[aria-pressed="true"] {
+  border-color: color-mix(in srgb, var(--ros-reader-ui-brand) 36%, var(--ros-reader-ui-line)) !important;
+  background: var(--ros-reader-ui-brand-soft) !important;
+  color: var(--ros-reader-ui-text) !important;
+  font-weight: 650;
+}
+
+.viewer .reader-follow-theme-control[aria-pressed="true"]::after {
+  content: "✓";
+  position: absolute;
+  right: 12px;
+  top: 50%;
+  width: 20px;
+  height: 20px;
+  display: grid;
+  place-items: center;
+  transform: translateY(-50%);
+  border-radius: 50%;
+  background: var(--ros-reader-ui-brand);
+  color: #fffdf9;
+  font-size: 12px;
+  line-height: 1;
+  font-weight: 800;
+}
+
+.viewer .reader-font-size-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.viewer .reader-font-size-heading output {
+  min-width: 38px;
+  padding: 2px 8px;
+  border: 1px solid var(--ros-reader-ui-line);
+  border-radius: 999px;
+  background: var(--ros-reader-ui-surface-secondary);
+  color: var(--ros-reader-ui-text-secondary);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.viewer :where(.reader-font-size-track, .reader-compact-range-track) {
+  display: grid !important;
+  grid-template-columns: 24px minmax(0, 1fr) 34px;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.viewer :where(
+  .reader-font-size-track input[type="range"],
+  .reader-compact-range-track input[type="range"]
+) {
+  -webkit-appearance: none !important;
+  appearance: none !important;
+  width: 100% !important;
+  height: 22px !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  cursor: pointer;
+}
+
+.viewer :where(
+  .reader-font-size-track input[type="range"],
+  .reader-compact-range-track input[type="range"]
+)::-webkit-slider-runnable-track {
+  height: 5px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ros-reader-ui-text-secondary) 24%, transparent);
+}
+
+.viewer :where(
+  .reader-font-size-track input[type="range"],
+  .reader-compact-range-track input[type="range"]
+)::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 18px;
+  height: 18px;
+  margin-top: -6.5px;
+  border: 3px solid var(--ros-reader-ui-surface);
+  border-radius: 50%;
+  background: var(--ros-reader-ui-brand);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--ros-reader-ui-brand) 40%, transparent),
+    0 2px 6px rgba(0, 0, 0, 0.16) !important;
+}
+
+.viewer :where(
+  .reader-font-size-track input[type="range"],
+  .reader-compact-range-track input[type="range"]
+):focus-visible::-webkit-slider-thumb {
+  box-shadow: 0 0 0 4px var(--ros-reader-ui-focus) !important;
+}
+
+.viewer :where(
+  .reader-font-size-track input[type="range"],
+  .reader-compact-range-track input[type="range"]
+)::-moz-range-track {
+  height: 5px;
+  border: 0;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ros-reader-ui-text-secondary) 24%, transparent);
+}
+
+.viewer :where(
+  .reader-font-size-track input[type="range"],
+  .reader-compact-range-track input[type="range"]
+)::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border: 3px solid var(--ros-reader-ui-surface);
+  border-radius: 50%;
+  background: var(--ros-reader-ui-brand);
+}
+
+@media (max-width: 880px) {
+  .viewer .reader-center-context-panel--appearance {
+    top: 48px !important;
+    right: 84px !important;
+    width: min(360px, calc(100vw - 112px)) !important;
+    height: min(520px, calc(100vh - 96px)) !important;
+    max-height: calc(100vh - 96px) !important;
+  }
+}

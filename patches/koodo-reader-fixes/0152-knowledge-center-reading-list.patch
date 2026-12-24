@@ -1,0 +1,273 @@
+diff --git a/src/reader-ui/knowledge/KnowledgeWorkspace.tsx b/src/reader-ui/knowledge/KnowledgeWorkspace.tsx
+--- a/src/reader-ui/knowledge/KnowledgeWorkspace.tsx
++++ b/src/reader-ui/knowledge/KnowledgeWorkspace.tsx
+@@ -3,6 +3,7 @@
+ import { KnowledgeSearchContext } from '../../components/readerKnowledgeCenter/KnowledgeSearchContext';
+ import type { ReaderKnowledgeLayout, ReaderKnowledgeSubview } from '../../components/readerKnowledgeCenter/types';
+ import { Button, Input, Select } from '../primitives/Controls';
++import { ReaderIcon } from '../primitives/ReaderIcon';
+ import css from './KnowledgeWorkspace.module.css';
+ export interface KnowledgeCardFilters {
+   type: string;
+@@ -41,7 +42,24 @@
+ }];
+ export function KnowledgeWorkspace(p: Props) {
+   const [filterOpen, setFilterOpen] = React.useState(false);
+-  return <section className={css.workspace} aria-label="知识中心"><header className={css.heading}><div><h1>知识中心</h1><p>整理阅读中的摘录、想法与可复用知识。</p></div><Input className={css.search} type="search" aria-label="搜索知识中心" placeholder="搜索摘录、笔记与知识卡" value={p.searchQuery} onChange={e => p.onSearchChange(e.currentTarget.value)} /></header><Tabs.Root variant="soft" value={p.activeSubview} onValueChange={v => p.onSubviewChange((v as ReaderKnowledgeSubview))} className={css.tabs}><div className={css.toolbar}><Tabs.List aria-label="知识中心分类">{views.map(v => <Tabs.Trigger value={v.value} key={v.value}>{v.label}</Tabs.Trigger>)}</Tabs.List><div className={css.row}><div id="reader-center-knowledge-context-actions" aria-label="当前知识视图筛选" />{p.activeSubview === 'card' && <><Button aria-expanded={filterOpen} onClick={() => setFilterOpen(old => !old)}>筛选知识卡</Button><div role="group" aria-label="知识卡布局" className={css.tags}><Button aria-pressed={p.layout === 'grid'} onClick={() => p.onLayoutChange('grid')}>画廊</Button><Button aria-pressed={p.layout === 'list'} onClick={() => p.onLayoutChange('list')}>列表</Button></div></>}</div></div>{p.activeSubview === 'card' && filterOpen && <div className={css.filters}><Select label="知识类型" value={p.filters.type || 'all'} onChange={v => p.onFilterChange('type', v === 'all' ? '' : v)} options={['', '观点', '概念', '方法', '模型', '案例', '数据', '金句', '问题'].map(v => ({
++  return <section className={css.workspace} aria-label="知识中心">
++    <Tabs.Root variant="soft" value={p.activeSubview} onValueChange={v => p.onSubviewChange(v as ReaderKnowledgeSubview)} className={css.tabs}>
++      <header className={css.heading}>
++        <h1>知识中心</h1>
++        <Tabs.List aria-label="知识中心分类">{views.map(v => <Tabs.Trigger value={v.value} key={v.value}>{v.label}</Tabs.Trigger>)}</Tabs.List>
++        <Input className={css.search} startAdornment={<ReaderIcon name="search"/>} type="search"
++          aria-label="搜索知识中心" placeholder="搜索知识中心" value={p.searchQuery}
++          onChange={e => p.onSearchChange(e.currentTarget.value)}/>
++      </header>
++      {p.activeSubview === 'card'&&<div className={css.cardTools}>
++        <Button size="sm" variant="ghost" tone="neutral" aria-expanded={filterOpen} onClick={() => setFilterOpen(old => !old)}>筛选</Button>
++        <div role="group" aria-label="知识卡布局" className={css.tags}>
++          <Button size="sm" variant="ghost" tone="neutral" aria-pressed={p.layout==='grid'} onClick={() => p.onLayoutChange('grid')}>画廊</Button>
++          <Button size="sm" variant="ghost" tone="neutral" aria-pressed={p.layout==='list'} onClick={() => p.onLayoutChange('list')}>列表</Button>
++        </div>
++      </div>}
++      <div id="reader-center-knowledge-context-actions" className={css.contextActions} aria-label="当前知识视图工具"/>
++      {p.activeSubview === 'card' && filterOpen && <div className={css.filters}><Select label="知识类型" value={p.filters.type || 'all'} onChange={v => p.onFilterChange('type', v === 'all' ? '' : v)} options={['', '观点', '概念', '方法', '模型', '案例', '数据', '金句', '问题'].map(v => ({
+           value: v || 'all',
+           label: v || '全部类型'
+         }))} /><Select label="知识来源" value={p.filters.source || 'all'} onChange={v => p.onFilterChange('source', v === 'all' ? '' : v)} options={[{
+diff --git a/src/reader-ui/knowledge/AnnotationWorkspace.tsx b/src/reader-ui/knowledge/AnnotationWorkspace.tsx
+--- a/src/reader-ui/knowledge/AnnotationWorkspace.tsx
++++ b/src/reader-ui/knowledge/AnnotationWorkspace.tsx
+@@ -51,11 +51,28 @@
+   }));
+   const globalSearch = p.isSearch ? new Set((p.searchResults as unknown[]).map(item => typeof item === 'object' && item ? (item as any).key : item)) : null;
+   const cards = records.filter((note, index) => (book === 'all' || note.bookKey === book) && tags.every(tag => (note.tag || []).includes(tag)) && matchesKnowledgeSearch(search, note, names[note.bookKey]) && (!globalSearch || globalSearch.has(note.key) || globalSearch.has(index)));
+-  return <div className={css.content}><div className={css.toolbar}><div className={css.filterControl}><Select label="筛选来源图书" value={book} onChange={setBook} options={[{
+-          value: 'all',
+-          label: '全部图书'
+-        }, ...bookOptions]} /></div><>{p.handleSortDisplay && <Button onClick={() => p.handleSortDisplay?.(true)}>排序</Button>}</><Button aria-expanded={tagOpen} onClick={() => setTagOpen(old => !old)}>标签筛选{tags.length ? `（${tags.length}）` : ''}</Button>{(tags.length > 0 || book !== 'all') && <Button onClick={() => {
+-        setBook('all');
+-        setTags([]);
+-      }}>清除筛选</Button>}</div>{tagOpen && <div className={css.tagFilter} aria-label="筛选标签">{availableTags.length ? availableTags.map(tag => <Button key={tag} aria-pressed={tags.includes(tag)} onClick={() => setTags(old => old.includes(tag) ? old.filter(t => t !== tag) : [...old, tag])}>#{tag}</Button>) : <p className={css.metadata}>暂无标签。编辑摘录或笔记时可以添加。</p>}</div>}{bookError && <><Message error>{bookError}</Message><Button onClick={() => setRetry(old => old + 1)}>重试读取图书</Button></>}{loadingBooks ? <Message>正在读取来源图书信息…</Message> : <AnnotationStream cards={(cards as Note[])} bookNamesMap={names} books={books} t={p.t} handleNoteKey={p.handleNoteKey} handleShowPopupNote={p.handleShowPopupNote} mode={p.tabMode} />}</div>;
++  return <div className={`${css.content} ${css.annotationContent}`}>
++    <div className={css.annotationToolbar} role="group" aria-label="摘录与笔记筛选">
++      <div className={css.filterControl}>
++        <Select hideLabel label="筛选来源图书" value={book} onChange={setBook}
++          options={[{value:'all',label:'全部图书'},...bookOptions]}/>
++      </div>
++      <Button size="sm" variant="ghost" tone="neutral" aria-expanded={tagOpen}
++        onClick={() => setTagOpen(old => !old)}>标签{tags.length ? `（${tags.length}）` : ''}</Button>
++      {p.handleSortDisplay&&<Button size="sm" variant="ghost" tone="neutral" onClick={() => p.handleSortDisplay?.(true)}>排序</Button>}
++      {(tags.length>0||book!=='all')&&<Button size="sm" variant="ghost" tone="neutral"
++        onClick={() => {setBook('all');setTags([]);}}>清除筛选</Button>}
++      {!loadingBooks&&<span className={css.annotationCount} role="status">{cards.length} 条</span>}
++    </div>
++    {tagOpen&&<div className={css.tagFilter} role="group" aria-label="筛选标签">
++      {availableTags.length ? availableTags.map(tag => (
++        <Button key={tag} size="sm" variant="ghost" tone="neutral" aria-pressed={tags.includes(tag)}
++          onClick={() => setTags(old => old.includes(tag) ? old.filter(t => t!==tag) : [...old,tag])}>#{tag}</Button>
++      )) : <p className={css.metadata}>暂无标签。编辑摘录或笔记时可以添加。</p>}
++    </div>}
++    {bookError&&<><Message error>{bookError}</Message><Button onClick={() => setRetry(old => old+1)}>重试读取图书</Button></>}
++    {loadingBooks ? <Message>正在读取来源图书信息…</Message> : <AnnotationStream
++      cards={cards as Note[]} bookNamesMap={names} books={books} t={p.t}
++      handleNoteKey={p.handleNoteKey} handleShowPopupNote={p.handleShowPopupNote} mode={p.tabMode}/>}
++  </div>;
+ }
+diff --git a/src/reader-ui/knowledge/AnnotationStream.tsx b/src/reader-ui/knowledge/AnnotationStream.tsx
+--- a/src/reader-ui/knowledge/AnnotationStream.tsx
++++ b/src/reader-ui/knowledge/AnnotationStream.tsx
+@@ -10,6 +10,8 @@
+ import { ConfigService } from '../../assets/lib/kookit-extra-browser.min';
+ import BookUtil from '../../utils/file/bookUtil';
+ import { Button, Message } from '../primitives/Controls';
++import { Menu } from '../overlays/Menu';
++import { ReaderIcon } from '../primitives/ReaderIcon';
+ import css from './KnowledgeWorkspace.module.css';
+ export interface AnnotationStreamProps {
+   cards: Note[];
+@@ -70,15 +72,57 @@
+     try {
+       if (!navigator.clipboard?.writeText) throw new Error('当前环境无法访问剪贴板');
+       await navigator.clipboard.writeText(`koodo-reader://open-note?noteKey=${note.key}`);
+-      setStatus('摘录链接已复制');
++      setStatus(p.mode==='note'?'笔记链接已复制':'摘录链接已复制');
+     } catch (reason) {
+       setError(reason instanceof Error ? reason.message : '复制失败');
+     }
+   };
+-  return <div className={css.list}>{error && <Message error>{error}</Message>}{status && <Message>{status}</Message>}{!p.cards.length && <p className={css.empty} role="status">暂无符合条件的{p.mode === 'note' ? '笔记' : '摘录'}。</p>}{p.cards.slice(0, limit).map(item => <article className={css.card} key={item.key}>{p.mode === 'note' && item.notes && item.notes !== 'annotation' && <p className={css.statement}>{item.notes}</p>}<blockquote>{item.text}</blockquote>{p.mode !== 'note' && item.notes && item.notes !== 'annotation' && <p>{item.notes}</p>}<div className={css.tags}>{(item.tag || []).map(tag => <span className={css.tag} key={tag}>#{tag}</span>)}</div><div className={css.metadata}>《{p.bookNamesMap[item.bookKey] || p.books.find(book => book.key === item.bookKey)?.name || '来源图书不可用'}》 · {item.chapter || '未标章节'} {formatReadingPercentage(item.percentage) || ''} · {annotationDateLabel(item)}</div><div className={css.tags}><Button onClick={() => {
+-          p.handleNoteKey(item.key);
+-          p.handleShowPopupNote(true);
+-        }}>编辑{p.mode === 'note' ? '笔记' : '摘录'}</Button><Button onClick={() => setSelected(item)}>制成知识卡</Button><Button disabled={!item.cfi || !p.books.some(book => book.key === item.bookKey)} onClick={() => jump(item)}>回到原文</Button><Button onClick={() => copy(item)}>复制摘录链接</Button>{knowledgeCards.some(card => card.sourceAnnotationIds.includes(item.key)) && <span className={css.tag}>已制卡</span>}</div></article>)}{limit < p.cards.length && <Button onClick={() => setLimit(old => old + 24)}>加载更多（剩余 {p.cards.length - limit}）</Button>}{selected && <CreateCardPanel source={selected} bookName={p.bookNamesMap[selected.bookKey] || p.books.find(book => book.key === selected.bookKey)?.name || '来源图书不可用'} relatedCards={knowledgeCards} onClose={() => setSelected(null)} onSaved={() => {
+-      setRetry(old => old + 1);
+-    }} />}</div>;
++  const isNote = p.mode==='note';
++  const itemType = isNote?'笔记':'摘录';
++  return <div className={css.annotationList}>
++    {error&&<Message error>{error}</Message>}
++    {status&&<Message>{status}</Message>}
++    {!p.cards.length&&<p className={css.empty} role="status">暂无符合条件的{itemType}。</p>}
++    {p.cards.slice(0,limit).map(item => {
++      const bookName=p.bookNamesMap[item.bookKey]||p.books.find(book=>book.key===item.bookKey)?.name||'来源图书不可用';
++      const canJump=!!item.cfi&&p.books.some(book=>book.key===item.bookKey);
++      const alreadyMade=knowledgeCards.some(card=>card.sourceAnnotationIds.includes(item.key));
++      const thought=item.notes&&item.notes!=='annotation'?item.notes:'';
++      const context=[item.chapter,formatReadingPercentage(item.percentage),annotationDateLabel(item)].filter(Boolean).join(' · ');
++      return <article className={css.annotationItem} key={item.key}>
++        <header className={css.annotationIdentity}>
++          <div className={css.annotationSource}>
++            <strong title={bookName}>{bookName}</strong>
++            {context&&<p className={css.metadata}>{context}</p>}
++          </div>
++          <div className={css.annotationActions}>
++            <Menu glass trigger={
++              <Button size="sm" variant="ghost" tone="neutral" aria-label={`${itemType}更多操作`} title="更多操作">
++                <ReaderIcon name="more"/>
++              </Button>
++            } actions={[
++              {id:'edit',label:`编辑${itemType}`,onSelect:()=>{p.handleNoteKey(item.key);p.handleShowPopupNote(true);}},
++              {id:'card',label:'制成知识卡',onSelect:()=>setSelected(item)},
++              {id:'copy',label:`复制${itemType}链接`,onSelect:()=>void copy(item)},
++            ]}/>
++          </div>
++        </header>
++        {isNote&&thought&&<p className={css.annotationThought}>{thought}</p>}
++        {item.text&&<blockquote className={isNote&&thought?css.annotationQuoteContext:css.annotationQuote}>{item.text}</blockquote>}
++        {!isNote&&thought&&<p className={css.annotationThought}>{thought}</p>}
++        {((item.tag||[]).length>0||alreadyMade||canJump)&&<footer className={css.annotationFoot}>
++          <div className={css.tags}>
++            {(item.tag||[]).map(tag=><span className={css.tag} key={tag}>#{tag}</span>)}
++            {alreadyMade&&<span className={css.tag}>已制卡</span>}
++          </div>
++          {canJump&&<Button size="sm" variant="ghost" tone="neutral" onClick={()=>void jump(item)}>回到原文<ReaderIcon name="next"/></Button>}
++        </footer>}
++      </article>;
++    })}
++    {limit<p.cards.length&&<Button className={css.annotationMore} variant="ghost" onClick={()=>setLimit(old=>old+24)}>
++      加载更多（剩余 {p.cards.length-limit}）
++    </Button>}
++    {selected&&<CreateCardPanel source={selected} bookName={p.bookNamesMap[selected.bookKey]||p.books.find(book=>book.key===selected.bookKey)?.name||'来源图书不可用'}
++      relatedCards={knowledgeCards} onClose={()=>setSelected(null)} onSaved={()=>setRetry(old=>old+1)}/>}
++  </div>;
+ }
+diff --git a/src/reader-ui/knowledge/KnowledgeWorkspace.module.css b/src/reader-ui/knowledge/KnowledgeWorkspace.module.css
+--- a/src/reader-ui/knowledge/KnowledgeWorkspace.module.css
++++ b/src/reader-ui/knowledge/KnowledgeWorkspace.module.css
+@@ -16,3 +16,105 @@
+ .heading h1 { font-size: var(--reader-page-title); line-height: 1.3; }
+ .search { --brick-input-background: var(--ui-subtle); }
+ .card, .source { border-radius: var(--reader-ui-radius); }
++
++/* The shell shares the bookshelf's quiet header. Annotation text keeps a readable measure. */
++.tabs { gap:8px; }
++.heading { align-items:center; gap:8px 12px; min-inline-size:0; }
++.heading h1 { margin:0; white-space:nowrap; }
++.heading > [role="tablist"] {
++ flex:0 1 auto;
++ display:flex;
++ flex-wrap:wrap;
++ gap:2px;
++ min-inline-size:0;
++ padding:3px;
++ background:var(--ui-subtle);
++ border-radius:9px;
++}
++.heading > [role="tablist"] button {
++ min-block-size:30px;
++ padding-inline:9px;
++ border:0;
++ border-radius:6px;
++ box-shadow:none;
++ font-size:.8125rem;
++ white-space:nowrap;
++}
++.heading > [role="tablist"] button[aria-selected="true"] {
++ background:var(--ui-overlay);
++ color:var(--ui-text);
++ font-weight:600;
++}
++.heading .search {
++ flex:0 1 220px;
++ min-inline-size:min(100%, 160px);
++ margin-inline-start:auto;
++ --brick-input-min-block-size:32px;
++ --brick-input-border:transparent;
++ --brick-input-hover-border:var(--ui-border-subtle);
++ --brick-input-font-size:.8125rem;
++ --brick-input-font-weight:400;
++}
++.contextActions:empty { display:none; }
++.cardTools { display:flex; align-items:center; gap:8px; justify-content:flex-end; }
++.cardTools button[aria-pressed="true"], .annotationContent button:is([aria-expanded="true"],[aria-pressed="true"]) {
++ background:var(--ui-accent-soft);
++ color:var(--ui-accent-text);
++}
++.annotationContent { inline-size:min(100%, 860px); gap:8px; }
++.annotationToolbar {
++ display:flex;
++ align-items:center;
++ flex-wrap:wrap;
++ gap:4px;
++ padding-block:2px 6px;
++ border-block-end:1px solid var(--ui-border-subtle);
++}
++.annotationToolbar .filterControl { inline-size:min(210px, 100%); }
++.annotationToolbar .filterControl button {
++ --brick-select-trigger-background:var(--ui-subtle);
++ --brick-select-trigger-border:transparent;
++ min-block-size:32px;
++ font-size:.8125rem;
++}
++.annotationToolbar > button { font-size:.8125rem; }
++.annotationCount { color:var(--ui-muted); margin-inline-start:auto; font-size:.75rem; white-space:nowrap; }
++.annotationList { display:grid; min-inline-size:0; }
++.annotationItem {
++ display:grid;
++ gap:8px;
++ padding:14px 0;
++ border-block-end:1px solid var(--ui-border-subtle);
++ min-inline-size:0;
++}
++.annotationIdentity { display:flex; align-items:flex-start; justify-content:space-between; gap:8px; }
++.annotationSource { min-inline-size:0; overflow-wrap:anywhere; }
++.annotationSource strong { font-size:.8125rem; font-weight:600; }
++.annotationSource p { font-size:.75rem; line-height:1.45; }
++.annotationActions { flex:none; }
++.annotationActions svg, .annotationFoot svg { inline-size:15px; block-size:15px; }
++.annotationItem .annotationThought,
++.annotationItem blockquote {
++ margin:0;
++ max-inline-size:76ch;
++ white-space:pre-wrap;
++ overflow-wrap:anywhere;
++ font-size:.9375rem;
++ line-height:1.75;
++}
++.annotationItem .annotationQuoteContext {
++ border-inline-start:2px solid var(--ui-border-subtle);
++ padding-inline-start:10px;
++ color:var(--ui-secondary);
++ font-size:.8125rem;
++}
++.annotationItem .annotationThought { font-weight:550; }
++.annotationFoot { display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; }
++.annotationFoot button { color:var(--ui-accent-text); font-size:.8125rem; }
++.annotationMore { justify-self:start; margin-block-start:10px; }
++.card { border-color:var(--ui-border-subtle); }
++@media (max-width:700px) {
++ .heading .search { flex-basis:100%; min-inline-size:0; max-inline-size:none; margin-inline-start:0; }
++ .annotationToolbar .filterControl { flex:1 1 135px; min-inline-size:0; }
++ .annotationToolbar .filterControl button, .annotationActions button, .annotationFoot button { min-block-size:44px; }
++}
+diff --git a/src/reader-ui/knowledge/KnowledgeCards.tsx b/src/reader-ui/knowledge/KnowledgeCards.tsx
+--- a/src/reader-ui/knowledge/KnowledgeCards.tsx
++++ b/src/reader-ui/knowledge/KnowledgeCards.tsx
+@@ -20,6 +20,6 @@
+   return <div className={layout === 'grid' ? css.grid : css.list} aria-label={layout === 'grid' ? '知识卡画廊' : '知识卡列表'}>{cards.map(card => {
+       const source = card.sourceBookKeys.map(key => sourceBookNames[key]).filter(Boolean).slice(0, 2).join(' · ');
+       const date = safeKnowledgeDate(card.updatedAt);
+-      return <article className={css.card} key={card.id} aria-current={selectedCardId === card.id ? 'true' : undefined}><div className={css.row}><span className={css.tag}>{formatKnowledgeType(card.cardType)}</span><time className={css.metadata} dateTime={date?.iso}>{date?.label || '日期未知'}</time></div><h2>{card.title}</h2><p className={css.cardSummary}>{card.statement}</p><div className={css.tags}>{card.tags.slice(0, 3).map(tag => <span key={tag} className={css.tag}>#{tag}</span>)}</div><p className={css.metadata}>{source ? `来源 · ${source}` : card.sourceAnnotationIds.length ? `${card.sourceAnnotationIds.length} 条关联摘录` : '未关联来源'}</p><Button onClick={event => onOpenCard(card.id, event.currentTarget)} aria-label={`打开知识卡：${card.title}`}>打开知识卡</Button></article>;
++      return <article className={css.card} key={card.id} aria-current={selectedCardId === card.id ? 'true' : undefined}><div className={css.row}><span className={css.tag}>{formatKnowledgeType(card.cardType)}</span><time className={css.metadata} dateTime={date?.iso}>{date?.label || '日期未知'}</time></div><h2>{card.title}</h2><p className={css.cardSummary}>{card.statement}</p><div className={css.tags}>{card.tags.slice(0, 3).map(tag => <span key={tag} className={css.tag}>#{tag}</span>)}</div><p className={css.metadata}>{source ? `来源 · ${source}` : card.sourceAnnotationIds.length ? `${card.sourceAnnotationIds.length} 条关联摘录` : '未关联来源'}</p><Button size="sm" variant="ghost" tone="neutral" onClick={event => onOpenCard(card.id, event.currentTarget)} aria-label={`打开知识卡：${card.title}`}>打开知识卡</Button></article>;
+     })}</div>;
+ }

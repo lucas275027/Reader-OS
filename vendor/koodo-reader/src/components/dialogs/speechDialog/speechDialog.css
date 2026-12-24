@@ -1,0 +1,44 @@
+.speech-dialog-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 0px;
+  padding-top: 5px;
+}
+.speech-dialog-title {
+  font-size: 15px;
+  font-weight: 600;
+}
+.speech-dialog-close {
+  font-size: 18px;
+  cursor: pointer;
+  opacity: 0.6;
+  transition: opacity 0.15s;
+}
+.speech-dialog-close:hover {
+  opacity: 1;
+}
+.icon-export-all {
+  line-height: 18px;
+  display: inline-block;
+  transform: rotate(-90deg) scale(0.7);
+}
+
+.reader-center-speech-dialog-compact {
+  padding: 0 !important;
+  border-radius: 14px !important;
+  box-shadow: 0 8px 26px rgba(0, 0, 0, 0.14);
+}
+.reader-center-speech-dialog-expanded {
+  border-radius: 12px !important;
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+}
+.reader-center-speech-dialog-expanded:hover {
+  scrollbar-color: rgba(127, 127, 127, 0.36) transparent;
+}
+
+.reader-center-speech-dialog-embedded {
+  width: 100%;
+  color: inherit;
+}

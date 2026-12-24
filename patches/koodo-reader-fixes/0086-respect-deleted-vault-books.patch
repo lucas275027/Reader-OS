@@ -1,0 +1,312 @@
+From 9abaee3e6900107725ad193119ce08c6f567a353 Mon Sep 17 00:00:00 2001
+From: lucas275027 <lucas.yelei@icloud.com>
+Date: Thu, 22 Oct 2026 20:07:27 +0800
+Subject: [PATCH] Respect explicit book deletions during automatic Vault import
+
+---
+ src/components/importLocal/component.test.tsx | 16 +++++++++++++-
+ src/components/importLocal/component.tsx      | 17 +++++++++++----
+ .../adapters/bookRemovalServices.test.ts      | 21 +++++++++++++++++++
+ src/reader-ui/adapters/bookRemovalServices.ts |  3 +++
+ src/reader-ui/adapters/importCommands.test.ts |  7 +++++++
+ src/reader-ui/adapters/importCommands.ts      |  3 +++
+ src/reader-ui/library/BookRemovalPanel.tsx    |  2 +-
+ src/utils/reader/vaultBookExclusions.test.ts  | 12 +++++++++++
+ src/utils/reader/vaultBookExclusions.ts       | 15 +++++++++++++
+ src/utils/reader/vaultInventory.test.ts       | 10 +++++++++
+ src/utils/reader/vaultInventory.ts            | 12 ++++++-----
+ 11 files changed, 107 insertions(+), 11 deletions(-)
+ create mode 100644 src/reader-ui/adapters/bookRemovalServices.test.ts
+ create mode 100644 src/utils/reader/vaultBookExclusions.test.ts
+ create mode 100644 src/utils/reader/vaultBookExclusions.ts
+
+diff --git a/src/components/importLocal/component.test.tsx b/src/components/importLocal/component.test.tsx
+index 4c6d4be..48bdb03 100644
+--- a/src/components/importLocal/component.test.tsx
++++ b/src/components/importLocal/component.test.tsx
+@@ -46,7 +46,7 @@ jest.mock("../../utils/file/coverUtil", () => ({
+ }));
+ jest.mock("../../utils/storage/databaseService", () => ({
+   __esModule: true,
+-  default: { saveRecord: jest.fn(), getAllRecords: jest.fn() },
++  default: { saveRecord: jest.fn(), getAllRecords: jest.fn(), deleteRecord: jest.fn() },
+ }));
+ jest.mock("react-hot-toast", () => ({
+   __esModule: true,
+@@ -304,3 +304,17 @@ describe('optional import pre-cache', () => {
+     } finally { config.mockRestore(); }
+   });
+ });
++
++it('ignores a late automatic import of a deleted hash and never acknowledges it as a failed import',async()=>{
++ const hash='a'.repeat(32),config=jest.spyOn(ConfigService,'getItem').mockImplementation((key:string)=>key==='readerCenterExcludedBookHashes'?JSON.stringify([hash]):'');
++ (calculateFileMD5 as any).mockResolvedValue(hash);(BookUtil.getBookByMd5 as any).mockResolvedValue(null);
++ const importer=makeImporter();(DatabaseService.saveRecord as any).mockClear();
++ try{await importer.getMd5WithBrowser(makeFile(true));expect(DatabaseService.saveRecord).not.toHaveBeenCalled();}finally{config.mockRestore();}
++});
++it('does not publish an automatic import if deletion happens while its record is being saved',async()=>{
++ const hash='b'.repeat(32);let excluded=false;
++ const config=jest.spyOn(ConfigService,'getItem').mockImplementation((key:string)=>key==='readerCenterExcludedBookHashes'&&excluded?JSON.stringify([hash]):'');
++ const importer=makeImporter();(DatabaseService.deleteRecord as any).mockClear();
++ (DatabaseService.saveRecord as any).mockImplementationOnce(async()=>{excluded=true;});
++ try{await importer.handleAddBook({...book,key:'late-import',md5:hash},new ArrayBuffer(3),true);expect(DatabaseService.deleteRecord).toHaveBeenCalledWith('late-import','books');}finally{config.mockRestore();}
++});
+diff --git a/src/components/importLocal/component.tsx b/src/components/importLocal/component.tsx
+index 1db8743..f6698d0 100644
+--- a/src/components/importLocal/component.tsx
++++ b/src/components/importLocal/component.tsx
+@@ -1,3 +1,4 @@
++import {readVaultExcludedHashes,allowVaultBook} from '../../utils/reader/vaultBookExclusions';
+ import {runImportStage, type ImportProgress} from '../../reader-ui/adapters/importStage';
+ import {applyMetadataSnapshot,withMetadataLock} from '../../utils/reader/bookMetadataSync';
+ import React from "react";
+@@ -73,7 +74,8 @@ export class ImportLocal extends React.Component<ImportLocalProps, ImportLocalSt
+           result = {
+             needed: planVaultImports(
+               await DatabaseService.getAllRecords("books"),
+-              data.entries
++              data.entries,
++              readVaultExcludedHashes(ConfigService)
+             ),
+           };
+           this.vaultPlan = JSON.stringify(data.entries);
+@@ -92,7 +94,7 @@ export class ImportLocal extends React.Component<ImportLocalProps, ImportLocalSt
+             );
+             await this.getMd5WithBrowser(file);
+             const hash = await calculateFileMD5(file);
+-            if (!(await BookUtil.getBookByMd5(hash)))
++            if (!(await BookUtil.getBookByMd5(hash)) && !readVaultExcludedHashes(ConfigService).includes(hash))
+               throw new Error("图书导入失败，保留原书架：" + payload.name);
+           }
+         } else if (
+@@ -101,7 +103,8 @@ export class ImportLocal extends React.Component<ImportLocalProps, ImportLocalSt
+         ) {
+           const missing = reconcileVaultInventory(
+             await DatabaseService.getAllRecords("books"),
+-            data.entries
++            data.entries,
++            readVaultExcludedHashes(ConfigService)
+           );
+           if (!this.vaultMounted)
+             throw new Error("Bookshelf closed; refresh deferred");
+@@ -197,9 +200,14 @@ export class ImportLocal extends React.Component<ImportLocalProps, ImportLocalSt
+   };
+   handleAddBook = async (book: BookModel, buffer: ArrayBuffer, automatic = false) => {
+     if (automatic) {
++      if(readVaultExcludedHashes(ConfigService).includes(book.md5))return;
+       await BookUtil.addBook(book.key, book.format.toLowerCase(), buffer);
+       await CoverUtil.addCover(book);
++      if(readVaultExcludedHashes(ConfigService).includes(book.md5))return;
+       await DatabaseService.saveRecord(book, "books");
++      if(readVaultExcludedHashes(ConfigService).includes(book.md5)){
++        await DatabaseService.deleteRecord(book.key,"books");
++      }
+       this.props.handleFetchBooks();
+       return;
+     }
+@@ -238,6 +246,7 @@ export class ImportLocal extends React.Component<ImportLocalProps, ImportLocalSt
+       if (!md5) {
+         throw new Error(this.props.t("Import failed") + ": " + file.name);
+       }
++      if(file.readerCenterImportSource === "vault-sync" && readVaultExcludedHashes(ConfigService).includes(md5))return;
+       await this.handleBook(file, md5);
+     } catch (error) {
+       // The host must receive failure, not a false successful acknowledgement.
+@@ -694,7 +703,7 @@ export class ImportLocal extends React.Component<ImportLocalProps, ImportLocalSt
+   };
+   importUiFile = async (file:File, onProgress?:ImportProgress) => {
+     const content=isElectron?await materializeNativeImportFile(file,path=>window.require('fs').promises.readFile(path)):file;
+-    return importUiFile(content,{formats:supportedFormats,onProgress,run:this.getMd5WithBrowser,hash:calculateFileMD5,find:BookUtil.getBookByMd5});
++    return importUiFile(content,{formats:supportedFormats,onProgress,run:this.getMd5WithBrowser,hash:calculateFileMD5,find:BookUtil.getBookByMd5,onImported:hash=>allowVaultBook(ConfigService,hash)});
+   };
+   pickNativeFiles = (folder:boolean):Promise<File[]> => {
+     const {ipcRenderer}=window.require('electron');
+diff --git a/src/reader-ui/adapters/bookRemovalServices.test.ts b/src/reader-ui/adapters/bookRemovalServices.test.ts
+new file mode 100644
+index 0000000..e9d7703
+--- /dev/null
++++ b/src/reader-ui/adapters/bookRemovalServices.test.ts
+@@ -0,0 +1,21 @@
++import {it,expect,beforeEach} from '@jest/globals';
++jest.mock('../../utils/file/bookUtil',()=>({__esModule:true,default:{deleteBook:jest.fn(async()=>{})}}));
++jest.mock('../../utils/file/coverUtil',()=>({__esModule:true,default:{deleteCover:jest.fn(async()=>{})}}));
++jest.mock('../../utils/storage/databaseService',()=>({__esModule:true,default:{getRecord:jest.fn(async()=>({key:'book',format:'EPUB',md5:'a'.repeat(32)})),deleteRecord:jest.fn(async()=>{}),deleteRecordsByBookKey:jest.fn(async()=>{})}}));
++jest.mock('../../assets/lib/kookit-extra-browser.min',()=>({ConfigService:{getItem:jest.fn(),setItem:jest.fn(),getReaderConfig:()=>'',deleteListConfig:jest.fn(),deleteFromAllMapConfig:jest.fn(),deleteObjectConfig:jest.fn()}}));
++jest.mock('react-device-detect',()=>({isElectron:false}));
++import {bookRemovalServices} from './bookRemovalServices';
++import DatabaseService from '../../utils/storage/databaseService';
++import {ConfigService} from '../../assets/lib/kookit-extra-browser.min';
++import {VAULT_EXCLUDED_HASHES_KEY} from '../../utils/reader/vaultBookExclusions';
++beforeEach(()=>{jest.clearAllMocks();(DatabaseService.getRecord as any).mockResolvedValue({key:'book',format:'EPUB',md5:'a'.repeat(32)});});
++it('persists the hash exclusion before permanently removing the book record',async()=>{
++ await bookRemovalServices.purge('book');
++ expect(ConfigService.setItem).toHaveBeenCalledWith(VAULT_EXCLUDED_HASHES_KEY,JSON.stringify(['a'.repeat(32)]));
++ expect((ConfigService.setItem as any).mock.invocationCallOrder[0]).toBeLessThan((DatabaseService.deleteRecord as any).mock.invocationCallOrder[0]);
++});
++it('does not delete anything when retaining the deletion identity fails',async()=>{
++ (ConfigService.setItem as any).mockImplementationOnce(()=>{throw Error('storage full');});
++ await expect(bookRemovalServices.purge('book')).rejects.toThrow('storage full');
++ expect(DatabaseService.deleteRecord).not.toHaveBeenCalled();
++});
+diff --git a/src/reader-ui/adapters/bookRemovalServices.ts b/src/reader-ui/adapters/bookRemovalServices.ts
+index 6fe8f57..0abb883 100644
+--- a/src/reader-ui/adapters/bookRemovalServices.ts
++++ b/src/reader-ui/adapters/bookRemovalServices.ts
+@@ -1,3 +1,4 @@
++import {excludeVaultBook} from '../../utils/reader/vaultBookExclusions';
+ import BookUtil from '../../utils/file/bookUtil';
+ import CoverUtil from '../../utils/file/coverUtil';
+ import DatabaseService from '../../utils/storage/databaseService';
+@@ -12,6 +13,8 @@ export const bookRemovalServices = {
+   },
+   purge: async (key: string) => {
+     const book = await DatabaseService.getRecord(key, 'books');
++    // Persist before deleting the record so an overlapping scan cannot re-add it.
++    excludeVaultBook(ConfigService,book?.md5);
+     if (ConfigService.getReaderConfig('isDeleteOriginal') === 'yes' && isElectron && book?.path) {
+       const fs = window.require('fs');
+       if (fs.existsSync(book.path)) fs.unlinkSync(book.path);
+diff --git a/src/reader-ui/adapters/importCommands.test.ts b/src/reader-ui/adapters/importCommands.test.ts
+index e408e30..be274eb 100644
+--- a/src/reader-ui/adapters/importCommands.test.ts
++++ b/src/reader-ui/adapters/importCommands.test.ts
+@@ -59,3 +59,10 @@ it('does not create a local shelf entry if the Vault original write fails',async
+  await expect(importUiFile(new File(['abc'],'book.epub'),services)).rejects.toThrow('磁盘已满');
+  expect(services.run).not.toHaveBeenCalled();persist.mockRestore();
+ });
++
++it('clears a deletion exclusion only after an explicit import is verified in the store',async()=>{
++ const services={formats:['.epub'],run:jest.fn(async()=>{}),hash:jest.fn(async()=>'a'.repeat(32)),find:jest.fn().mockResolvedValueOnce(null).mockResolvedValueOnce({key:'restored'}),onImported:jest.fn()};
++ const file=new File(['abc'],'book.epub');
++ await expect(importUiFile(file,services)).rejects.toThrow('尚未成功入库');expect(services.onImported).not.toHaveBeenCalled();
++ await importUiFile(file,services);expect(services.onImported).toHaveBeenCalledWith('a'.repeat(32));
++});
+diff --git a/src/reader-ui/adapters/importCommands.ts b/src/reader-ui/adapters/importCommands.ts
+index 99bd079..49efa97 100644
+--- a/src/reader-ui/adapters/importCommands.ts
++++ b/src/reader-ui/adapters/importCommands.ts
+@@ -24,6 +24,7 @@ export async function importUiFile(file: File, services: {
+   run: (file: File) => Promise<unknown>;
+   hash: (file: File) => Promise<string>;
+   find: (hash: string) => Promise<unknown>;
++  onImported?: (hash: string) => unknown;
+ }) {
+   if (!services.formats.some(extension => file.name.toLowerCase().endsWith(extension))) throw new Error('不支持此文件格式：' + file.name);
+   Object.defineProperty(file, 'readerCenterImportSource', {
+@@ -36,4 +37,6 @@ export async function importUiFile(file: File, services: {
+   await services.run(file);
+   const hash = await services.hash(file);
+   if (!(await services.find(hash))) throw new Error('图书尚未成功入库，请重试：' + file.name);
++  // Only an explicit successful user import reverses a previous exclusion.
++  await services.onImported?.(hash);
+ }
+diff --git a/src/reader-ui/library/BookRemovalPanel.tsx b/src/reader-ui/library/BookRemovalPanel.tsx
+index 7fd55b9..5ac6c04 100644
+--- a/src/reader-ui/library/BookRemovalPanel.tsx
++++ b/src/reader-ui/library/BookRemovalPanel.tsx
+@@ -32,5 +32,5 @@ export function BookRemovalPanel({
+   };
+   return <Dialog open label={label} description={`本次处理 ${plan.keys.length} 本图书`} onClose={() => {
+     if (!busy) onClose();
+-  }} footer={<><Button disabled={busy} onClick={onClose}>取消</Button><Button variant="solid" tone={permanent ? 'danger' : 'accent'} disabled={busy} onClick={submit}>{busy ? '正在处理…' : label}</Button></>}><p>{permanent ? '图书文件、批注与书签将永久删除，无法从回收站恢复。若已开启“删除原文件”，也会删除关联的本地原文件。' : plan.kind === 'shelf' ? `仅从“${plan.shelf}”移除，图书和阅读记录将保留。` : '图书及其阅读记录会保留，可随时从回收站恢复。'}</p>{error && <Message error>{error}</Message>}</Dialog>;
++  }} footer={<><Button disabled={busy} onClick={onClose}>取消</Button><Button variant="solid" tone={permanent ? 'danger' : 'accent'} disabled={busy} onClick={submit}>{busy ? '正在处理…' : label}</Button></>}><p>{permanent ? '图书文件、批注与书签将永久删除，无法从回收站恢复。若已开启“删除原文件”，也会删除关联的本地原文件。保留在 Vault 中的原书不会被自动重新加回书架。' : plan.kind === 'shelf' ? `仅从“${plan.shelf}”移除，图书和阅读记录将保留。` : '图书及其阅读记录会保留，可随时从回收站恢复。'}</p>{error && <Message error>{error}</Message>}</Dialog>;
+ }
+diff --git a/src/utils/reader/vaultBookExclusions.test.ts b/src/utils/reader/vaultBookExclusions.test.ts
+new file mode 100644
+index 0000000..69187a7
+--- /dev/null
++++ b/src/utils/reader/vaultBookExclusions.test.ts
+@@ -0,0 +1,12 @@
++import {excludeVaultBook,allowVaultBook,readVaultExcludedHashes,VAULT_EXCLUDED_HASHES_KEY} from './vaultBookExclusions';
++import {planVaultImports,reconcileVaultInventory} from './vaultInventory';
++import {it,expect} from '@jest/globals';
++it('retains deletion across config reloads and repeated scans, but permits explicit reimport',()=>{
++ const data=new Map<string,string>(),config={getItem:(key:string)=>data.get(key)||null,setItem:(key:string,value:string)=>data.set(key,value)},hash='a'.repeat(32),entries=[{path:'Reader Center/book/book.epub',name:'book.epub',size:3,md5:hash}];
++ excludeVaultBook(config,hash);excludeVaultBook(config,hash);
++ const reloaded={...config};expect(readVaultExcludedHashes(reloaded)).toEqual([hash]);
++ expect(planVaultImports([],entries,readVaultExcludedHashes(reloaded))).toEqual([]);
++ expect(reconcileVaultInventory([],entries,readVaultExcludedHashes(reloaded))).toEqual([]);
++ allowVaultBook(config,hash);expect(planVaultImports([],entries,readVaultExcludedHashes(config))).toEqual([hash]);
++ data.set(VAULT_EXCLUDED_HASHES_KEY,'broken');expect(()=>readVaultExcludedHashes(config)).toThrow('暂停自动导入');
++});
+diff --git a/src/utils/reader/vaultBookExclusions.ts b/src/utils/reader/vaultBookExclusions.ts
+new file mode 100644
+index 0000000..09ff9f7
+--- /dev/null
++++ b/src/utils/reader/vaultBookExclusions.ts
+@@ -0,0 +1,15 @@
++export const VAULT_EXCLUDED_HASHES_KEY='readerCenterExcludedBookHashes';
++interface Config {getItem:(key:string)=>string|null;setItem:(key:string,value:string)=>unknown;}
++const valid=(hash:string)=>/^[a-f0-9]{32}$/.test(hash);
++/** A retained Vault original is not permission to undo an explicit local deletion. */
++export function readVaultExcludedHashes(config:Pick<Config,'getItem'>):string[] {
++ const raw=config.getItem(VAULT_EXCLUDED_HASHES_KEY);if(!raw)return [];
++ try{const values=JSON.parse(raw);if(Array.isArray(values)&&values.every(v=>typeof v==='string'&&valid(v)))return [...new Set<string>(values)];}catch{}
++ throw Error('图书删除记录读取失败，已暂停自动导入');
++}
++export function excludeVaultBook(config:Config,hash:string|undefined):void {
++ if(hash&&valid(hash))config.setItem(VAULT_EXCLUDED_HASHES_KEY,JSON.stringify([...new Set([...readVaultExcludedHashes(config),hash])]));
++}
++export function allowVaultBook(config:Config,hash:string):void {
++ const hashes=readVaultExcludedHashes(config);if(hashes.includes(hash))config.setItem(VAULT_EXCLUDED_HASHES_KEY,JSON.stringify(hashes.filter(value=>value!==hash)));
++}
+diff --git a/src/utils/reader/vaultInventory.test.ts b/src/utils/reader/vaultInventory.test.ts
+index 4f8f320..9cfcc00 100644
+--- a/src/utils/reader/vaultInventory.test.ts
++++ b/src/utils/reader/vaultInventory.test.ts
+@@ -59,3 +59,13 @@ describe("vault bookshelf reconciliation", () => {
+     expect(books).toHaveLength(3);
+   });
+ });
++it('does not reimport a purged book while its original is still in the watched folder',()=>{
++ expect(planVaultImports([],entries,[hashA])).toEqual([]);
++ expect(reconcileVaultInventory([],entries,[hashA])).toEqual([]);
++ expect(planVaultImports([],entries,[])).toEqual([hashA]);
++});
++it('recognizes the existing lowercase book folder with the same deletion identity',()=>{
++ const lower=[{...entries[0],path:'Reader Center/book/renamed.epub'}];
++ expect(planVaultImports([],lower,[hashA])).toEqual([]);
++ expect(()=>planVaultImports([],[{...entries[0],path:'Reader Center/book/../outside.epub'}])).toThrow(/Invalid/);
++});
+diff --git a/src/utils/reader/vaultInventory.ts b/src/utils/reader/vaultInventory.ts
+index 27beb27..9f9433f 100644
+--- a/src/utils/reader/vaultInventory.ts
++++ b/src/utils/reader/vaultInventory.ts
+@@ -23,7 +23,7 @@ function validate(entries: VaultEntry[]) {
+       (e) =>
+         !e ||
+         typeof e.path !== "string" ||
+-        !e.path.startsWith("Reader Center/Books/") ||
++        !(e.path.startsWith("Reader Center/Books/") || e.path.startsWith("Reader Center/book/")) ||
+         e.path.split(/[\\/]/).some((p) => p === ".." || p === ".") ||
+         !/^[a-f0-9]{32}$/.test(e.md5) ||
+         !Number.isFinite(e.size) ||
+@@ -34,19 +34,21 @@ function validate(entries: VaultEntry[]) {
+ }
+ export function planVaultImports(
+   books: StoredBook[],
+-  entries: VaultEntry[]
++  entries: VaultEntry[],
++  excludedHashes: string[] = []
+ ): string[] {
+   validate(entries);
+-  const known = new Set(books.map((b) => b.md5));
++  const known = new Set([...books.map((b) => b.md5),...excludedHashes]);
+   return Array.from(
+     new Set(entries.filter((e) => !known.has(e.md5)).map((e) => e.md5))
+   );
+ }
+ export function reconcileVaultInventory(
+   books: StoredBook[],
+-  entries: VaultEntry[]
++  entries: VaultEntry[],
++  excludedHashes: string[] = []
+ ): string[] {
+-  if (planVaultImports(books, entries).length)
++  if (planVaultImports(books, entries, excludedHashes).length)
+     throw new Error("Vault import incomplete; previous inventory retained");
+   const present = new Set(entries.map((e) => e.md5));
+   // Legacy local imports had no path provenance. Keep their records and bytes,
+-- 
+2.50.1 (Apple Git-155)
+

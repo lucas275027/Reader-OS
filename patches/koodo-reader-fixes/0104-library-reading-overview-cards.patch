@@ -1,0 +1,133 @@
+From 62d460ecc069b445e465e03814e302f839414fe5 Mon Sep 17 00:00:00 2001
+From: lucas275027 <lucas.yelei@icloud.com>
+Date: Tue, 27 Oct 2026 22:45:01 +0800
+Subject: [PATCH] Add responsive reading overview cards to library
+
+---
+ .../library/LibraryWorkspace.test.tsx         |  1 +
+ src/reader-ui/library/LibraryWorkspace.tsx    |  3 ++-
+ .../library/ReadingOverview.module.css        |  4 +++
+ src/reader-ui/library/ReadingOverview.tsx     | 25 +++++++++++++++++++
+ src/reader-ui/library/overviewModel.ts        | 16 ++++++++++++
+ src/reader-ui/library/readingOverview.test.ts | 13 ++++++++++
+ 6 files changed, 61 insertions(+), 1 deletion(-)
+ create mode 100644 src/reader-ui/library/ReadingOverview.module.css
+ create mode 100644 src/reader-ui/library/ReadingOverview.tsx
+ create mode 100644 src/reader-ui/library/overviewModel.ts
+ create mode 100644 src/reader-ui/library/readingOverview.test.ts
+
+diff --git a/src/reader-ui/library/LibraryWorkspace.test.tsx b/src/reader-ui/library/LibraryWorkspace.test.tsx
+index e19646c..35a6b76 100644
+--- a/src/reader-ui/library/LibraryWorkspace.test.tsx
++++ b/src/reader-ui/library/LibraryWorkspace.test.tsx
+@@ -15,6 +15,7 @@ const mockMaps: any = {
+     }
+   }
+ };
++jest.mock('./ReadingOverview',()=>({ReadingOverview:()=>null}));
+ jest.mock('./BookClassificationDialog',()=>({BookClassificationDialog:()=>null}));
+ jest.mock('../../assets/lib/kookit-extra-browser.min', () => ({
+   ConfigService: {
+diff --git a/src/reader-ui/library/LibraryWorkspace.tsx b/src/reader-ui/library/LibraryWorkspace.tsx
+index 76b24df..6336aee 100644
+--- a/src/reader-ui/library/LibraryWorkspace.tsx
++++ b/src/reader-ui/library/LibraryWorkspace.tsx
+@@ -1,3 +1,4 @@
++import {ReadingOverview} from './ReadingOverview';
+ import {STATE_STATUS,getReaderStateStatus} from '../../utils/reader/readerStateSync';
+ import {planBookKeys,prioritizePlanBooks,PLAN_CHANGED} from '../planning/readingPlan';
+ import {BookCategoryFilter} from './BookCategoryFilter';
+@@ -150,7 +151,7 @@ export function LibraryWorkspace(p: LibraryWorkspaceProps) {
+             if (v) setFilter((v as ReadingFilter));
+           }} aria-label="阅读状态" attached variant="solid" shape="pill"><ToggleGroup.Item value="all">全部</ToggleGroup.Item><ToggleGroup.Item value="reading">在读</ToggleGroup.Item><ToggleGroup.Item value="finished">已读</ToggleGroup.Item></ToggleGroup.Root><div className={css.viewActions}><Button onClick={()=>setClassificationOpen(true)}>AI 分类</Button><Button onClick={()=>{p.handleSelectedBooks([]);p.handleSelectBook(true);}}>多选</Button><Button onClick={p.onSort} disabled={p.section === 'recent'}>排序</Button><ToggleGroup.Root type="single" value={view} onValueChange={v => {
+             if (v) setView(v);
+-          }} aria-label="书库视图" className={css.viewSwitch} size="sm" variant="ghost" tone="neutral"><ToggleGroup.Item iconOnly value="grid" aria-label="网格视图"><ReaderIcon name="grid" /></ToggleGroup.Item><ToggleGroup.Item iconOnly value="list" aria-label="列表视图"><ReaderIcon name="list" /></ToggleGroup.Item></ToggleGroup.Root></div></>}</div>{!p.isSelectBook&&<BookCategoryFilter books={baseItems} value={category} onChange={setCategory}/>}<div className={css.libraryScroll} data-reader-library-scroll="">{loading ? <p className={css.empty} role="status">正在读取书库…</p> : error ? <div className={css.empty}><Message error>{error}</Message><Button onClick={() => reload(old => old + 1)}>重试读取</Button></div> : <><div className={view === 'grid' ? css.books : css.bookList}>{items.map(book => {
++          }} aria-label="书库视图" className={css.viewSwitch} size="sm" variant="ghost" tone="neutral"><ToggleGroup.Item iconOnly value="grid" aria-label="网格视图"><ReaderIcon name="grid" /></ToggleGroup.Item><ToggleGroup.Item iconOnly value="list" aria-label="列表视图"><ReaderIcon name="list" /></ToggleGroup.Item></ToggleGroup.Root></div></>}</div>{!p.isSelectBook&&<BookCategoryFilter books={baseItems} value={category} onChange={setCategory}/>}<div className={css.libraryScroll} data-reader-library-scroll="">{!loading&&!error&&!p.isSelectBook&&p.section==='library'&&!p.shelfTitle&&<ReadingOverview books={records} locations={locations} recent={recent} onRead={read}/>}{loading ? <p className={css.empty} role="status">正在读取书库…</p> : error ? <div className={css.empty}><Message error>{error}</Message><Button onClick={() => reload(old => old + 1)}>重试读取</Button></div> : <><div className={view === 'grid' ? css.books : css.bookList}>{items.map(book => {
+               const active = p.isSelectBook ? p.selectedBooks.includes(book.key) : selected?.key === book.key;
+               return <article className={`${css.book}${active ? ' ' + css.selected : ''}`} key={book.key}><Button asChild variant="ghost" className={css.bookSelect}><button type="button" aria-label={`${p.isSelectBook ? '选择图书' : '查看详情'}：${book.name}`} aria-pressed={active} onClick={event => {
+                     if (p.isSelectBook) p.handleSelectedBooks(toggleNativeSelection(p.selectedBooks, book.key));else {
+diff --git a/src/reader-ui/library/ReadingOverview.module.css b/src/reader-ui/library/ReadingOverview.module.css
+new file mode 100644
+index 0000000..84c8ca7
+--- /dev/null
++++ b/src/reader-ui/library/ReadingOverview.module.css
+@@ -0,0 +1,4 @@
++.overview{display:grid;grid-template-columns:minmax(140px,.85fr) minmax(190px,1.35fr) minmax(145px,.9fr) minmax(190px,1.2fr) minmax(170px,1.1fr);gap:12px;margin:0 8px 28px 0;min-width:0;align-items:stretch}.overview>*{min-width:0}.title{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600;line-height:1.5;white-space:nowrap}.title svg{width:16px;height:16px;color:var(--ui-accent)}.metric{font-size:38px;line-height:1.4;font-weight:650;font-variant-numeric:tabular-nums;letter-spacing:-.04em}.metric small{font-size:13px;font-weight:400;margin-left:8px;color:var(--ui-secondary)}.caption{font-size:12px;line-height:1.7;color:var(--ui-secondary);margin:10px 0 0}.week{display:flex;gap:7px;margin-top:10px}.week span{width:9px;height:9px;border-radius:50%;background:var(--ui-border-subtle)}.week span[data-active]{background:var(--ui-accent)}.current{display:flex;gap:10px;align-items:center;margin-bottom:12px;min-width:0}.current:last-child{margin-bottom:0}.cover{position:relative;width:32px;height:46px;flex:none}.bookInfo{flex:1;min-width:0}.bookInfo button{max-width:100%;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:start;padding-inline:0;font-size:12px}.bookInfo meter{min-width:0}.goal{position:relative;width:104px;height:104px;margin:auto}.goal svg{width:100%;height:100%;fill:none;stroke:var(--ui-border-subtle);stroke-width:7}.goal circle:last-child{stroke:var(--ui-accent);stroke-linecap:round}.goal>div{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center}.goal strong{font-size:27px;font-weight:650;font-variant-numeric:tabular-nums}.goal span{font-size:11px;color:var(--ui-secondary)}.profile{font-size:17px;font-weight:600;margin:0 0 14px}.category{display:grid;grid-template-columns:65px minmax(24px,1fr) 16px;gap:8px;align-items:center;margin:8px 0;font-size:11px;color:var(--ui-secondary)}.category meter{width:100%;height:6px;accent-color:var(--ui-accent)}.category meter::-webkit-meter-bar{background:var(--ui-border-subtle);border:0}.category meter::-webkit-meter-optimum-value{background:var(--ui-accent)}.planGoal{font-size:14px;line-height:1.7;font-weight:600;margin:0;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}.empty{font-size:13px;line-height:1.8;color:var(--ui-secondary);margin:0}.overview a{margin-top:10px;min-height:44px}
++@media(max-width:1600px){.overview{grid-template-columns:repeat(3,minmax(0,1fr))}.overview>:nth-child(4){grid-column:span 2}}
++@media(max-width:760px){.overview{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-bottom:20px}.overview>:nth-child(4){grid-column:auto}.overview>:last-child{grid-column:1/-1}.title{font-size:12px;gap:5px}.category{grid-template-columns:60px minmax(12px,1fr) 12px;gap:4px}.metric{font-size:32px}}
++@media(max-width:380px){.overview{grid-template-columns:minmax(0,1fr)}.overview>:last-child{grid-column:auto}}
+diff --git a/src/reader-ui/library/ReadingOverview.tsx b/src/reader-ui/library/ReadingOverview.tsx
+new file mode 100644
+index 0000000..9771df9
+--- /dev/null
++++ b/src/reader-ui/library/ReadingOverview.tsx
+@@ -0,0 +1,25 @@
++import React from 'react';
++import {Card} from '@flowstack-ui/brick';
++import type Book from '../../models/Book';
++import {ConfigService,ReadingTimeUtil} from '../../assets/lib/kookit-extra-browser.min';
++import type {ReadingPlan} from '../planning/readingPlan';
++import {readPlan} from '../planning/readingPlan';
++import {readingOverview} from './overviewModel';
++import {BookCover,BookProgress} from './BookInspector';
++import {Button} from '../primitives/Controls';
++import {ReaderIcon} from '../primitives/ReaderIcon';
++import css from './ReadingOverview.module.css';
++export function ReadingOverview({books,locations,recent,onRead}:{books:Book[];locations:Record<string,any>;recent:string[];onRead:(book:Book)=>void}){
++ let plan:ReadingPlan|null=null;let planError=false;try{plan=readPlan();}catch{planError=true;}
++ const seconds:Record<string,number>={};let statsError=false;
++ try{const stats=new ReadingTimeUtil(ConfigService,{registerUnloadHandler:()=>()=>{}});for(const date of stats.getAllDates())seconds[date]=stats.getDayStats(date).reduce((sum,s)=>sum+(Number.isFinite(s.seconds)&&s.seconds>0?s.seconds:0),0);}catch{statsError=true;}
++ const data=readingOverview(books,locations,recent,seconds,plan),month=new Date().getMonth()+1;
++ const tile=(title:string,icon:string,content:React.ReactNode)=> <Card.Root size="sm" variant="outline"><Card.Header><Card.Title as="h2"><span className={css.title}><ReaderIcon name={icon}/>{title}</span></Card.Title></Card.Header><Card.Content>{content}</Card.Content></Card.Root>;
++ return <section className={css.overview} aria-label="阅读概览">
++ {tile('连续阅读','recent',<><div className={css.metric}>{statsError?'—':data.streak}<small>天</small></div><div className={css.week} aria-label="最近七天阅读记录">{data.days.map(d=><span key={d.date} data-active={d.active||undefined} title={`${d.date} ${d.active?'已阅读':'无阅读记录'}`} aria-label={`${d.date} ${d.active?'已阅读':'无阅读记录'}`}/>)}</div><p className={css.caption}>{statsError?'阅读记录暂不可用':'根据实际阅读时长统计'}</p></>)}
++ {tile('正在阅读','book',<>{data.reading.slice(0,2).map(b=><div className={css.current} key={b.key}><div className={css.cover}><BookCover book={b} fit="cover"/></div><div className={css.bookInfo}><Button variant="ghost" size="sm" onClick={()=>onRead(b)} title={b.name} aria-label={`继续阅读：${b.name}`}>{b.name}</Button><BookProgress value={locations[b.key]?.percentage} label={`${b.name} 阅读进度`}/></div></div>)}{!data.reading.length&&<p className={css.empty}>打开一本书，开始今天的阅读。</p>}</>)}
++ {tile('计划进度','spark',<><div className={css.goal} role="img" aria-label={plan?`阅读计划已完成 ${data.done} 天，共28天`:'尚未创建阅读计划'}><svg viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="42"/><circle cx="50" cy="50" r="42" pathLength="100" strokeDasharray={`${data.done/28*100} 100`} transform="rotate(-90 50 50)"/></svg><div><strong>{plan?data.done:'—'}</strong><span>{plan?'/ 28 天':'待开始'}</span></div></div><p className={css.caption}>{planError?'计划读取失败，请到阅读计划检查':plan?'按完成的每日任务统计':'建立一个适合自己的阅读节奏'}</p></>)}
++ {tile('阅读画像','grid',<><p className={css.profile}>{books.length?`${data.classified} 本已分类`:'从兴趣出发'}</p>{data.categories.map(c=><div className={css.category} key={c.name}><span>{c.name}</span><meter min="0" max={Math.max(1,books.length)} value={c.count} aria-label={`${c.name} ${c.count} 本`}/><span>{c.count}</span></div>)}<p className={css.caption}>按书库主分类统计</p></>)}
++ {tile(`${month}月计划`,'knowledge',<><p className={css.planGoal}>{plan?.goal||'给这个月留一点阅读时间'}</p><p className={css.caption}>{plan?`${data.monthDone} / ${data.monthTotal} 天任务完成 · 每天 ${plan.minutes} 分钟`:'选几本书，安排阅读与回顾。'}</p><Button asChild variant="ghost" size="sm"><a href="#/manager/plan">{plan?'查看阅读计划':'制定阅读计划'}<ReaderIcon name="next"/></a></Button></>)}
++ </section>;
++}
+diff --git a/src/reader-ui/library/overviewModel.ts b/src/reader-ui/library/overviewModel.ts
+new file mode 100644
+index 0000000..00f467b
+--- /dev/null
++++ b/src/reader-ui/library/overviewModel.ts
+@@ -0,0 +1,16 @@
++import type Book from '../../models/Book';
++import type {ReadingPlan} from '../planning/readingPlan';
++import {nativeReadingFraction} from '../../pages/manager/nativeLibraryModel';
++const dateKey=(d:Date)=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
++export function readingOverview(books:Book[],locations:Record<string,any>,recent:string[],seconds:Record<string,number>,plan:ReadingPlan|null,now=new Date()){
++ const days=Array.from({length:7},(_,i)=>{const d=new Date(now);d.setDate(d.getDate()-6+i);const date=dateKey(d);return {date,active:Number(seconds[date])>0};});
++ let streak=0;const cursor=new Date(now);if(!(Number(seconds[dateKey(cursor)])>0))cursor.setDate(cursor.getDate()-1);
++ // Calendar arithmetic avoids DST errors. Bound work by the number of recorded days.
++ for(let i=0;i<Object.keys(seconds).length;i++){if(!(Number(seconds[dateKey(cursor)])>0))break;streak++;cursor.setDate(cursor.getDate()-1);}
++ const reading=books.filter(b=>{const v=nativeReadingFraction(locations[b.key]?.percentage);return v!==null&&v>0&&v<1;}).sort((a,b)=>(recent.indexOf(a.key)<0?Infinity:recent.indexOf(a.key))-(recent.indexOf(b.key)<0?Infinity:recent.indexOf(b.key)));
++ const categories=['思维与战略','政治与制度','经济与商业'].map(name=>({name,count:books.filter(b=>b.primaryCategory===name).length}));
++ const classified=categories.reduce((sum,c)=>sum+c.count,0);
++ const done=plan?new Set(plan.done.filter(day=>{const d=new Date(plan.start+'T12:00:00');d.setDate(d.getDate()+day);return dateKey(d)<=dateKey(now);})):new Set<number>();
++ const monthDays=plan?Array.from({length:28},(_,i)=>{const d=new Date(plan.start+'T12:00:00');d.setDate(d.getDate()+i);return dateKey(d).slice(0,7)===dateKey(now).slice(0,7)?i:-1;}).filter(i=>i>=0):[];
++ return {days,streak,reading,categories,classified,done:done.size,monthTotal:monthDays.length,monthDone:monthDays.filter(i=>done.has(i)).length};
++}
+diff --git a/src/reader-ui/library/readingOverview.test.ts b/src/reader-ui/library/readingOverview.test.ts
+new file mode 100644
+index 0000000..b45abe5
+--- /dev/null
++++ b/src/reader-ui/library/readingOverview.test.ts
+@@ -0,0 +1,13 @@
++import {readingOverview} from './overviewModel';
++import {createPlan} from '../planning/readingPlan';
++declare const it:any,expect:any;
++const books:any[]=[{key:'a',name:'A',primaryCategory:'思维与战略'},{key:'b',name:'B',primaryCategory:'经济与商业'},{key:'c',name:'C'},{key:'d',name:'D'}];
++it('counts a streak through yesterday, valid in-progress books and all library categories',()=>{
++ const r=readingOverview(books,{a:{percentage:.2},b:{percentage:1},c:{percentage:'bad'},d:{percentage:.5}},['d','a'],{'2026-10-25':60,'2026-10-26':30,'2026-10-24':0},null,new Date(2026,9,27));
++ expect(r.streak).toBe(2);expect(r.reading.map(b=>b.key)).toEqual(['d','a']);expect(r.classified).toBe(2);expect(r.days.map(d=>d.active)).toEqual([false,false,false,false,true,true,false]);
++});
++it('deduplicates tasks and excludes future completions while limiting monthly totals across a month boundary',()=>{
++ const plan=createPlan({goal:'Test',minutes:30},[{key:'a',reason:'Reason',question:'Question'}],'2026-10-25');plan.done=[0,0,1,3,10];
++ const r=readingOverview(books,{},[],{},plan,new Date(2026,9,27));expect(r.done).toBe(2);expect(r.monthDone).toBe(2);expect(r.monthTotal).toBe(7);expect(r.streak).toBe(0);
++});
++it('has no fabricated goals or progress for an empty library',()=>{const r=readingOverview([],{},[],{},null);expect(r.done).toBe(0);expect(r.monthTotal).toBe(0);expect(r.reading).toEqual([]);expect(r.classified).toBe(0);});
+-- 
+2.50.1 (Apple Git-155)
+

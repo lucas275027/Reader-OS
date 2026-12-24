@@ -1,0 +1,184 @@
+From f9db5e9ff7f939cded3db5e2bd93c7f81437e678 Mon Sep 17 00:00:00 2001
+From: lucas275027 <lucas.yelei@icloud.com>
+Date: Thu, 29 Oct 2026 00:04:56 +0800
+Subject: [PATCH] Add per-plugin cover hover motion preference
+
+---
+ .../settings/appearanceSetting/component.tsx  |  3 ++-
+ src/reader-ui/motion/BookTilt.test.tsx        | 27 +++++++++++++++++++
+ src/reader-ui/motion/BookTilt.tsx             | 18 ++++++++-----
+ src/reader-ui/motion/coverMotionPreference.ts | 21 +++++++++++++++
+ .../settings/CoverMotionControl.test.tsx      | 25 +++++++++++++++++
+ src/reader-ui/settings/CoverMotionControl.tsx | 12 +++++++++
+ 6 files changed, 98 insertions(+), 8 deletions(-)
+ create mode 100644 src/reader-ui/motion/coverMotionPreference.ts
+ create mode 100644 src/reader-ui/settings/CoverMotionControl.test.tsx
+ create mode 100644 src/reader-ui/settings/CoverMotionControl.tsx
+
+diff --git a/src/containers/settings/appearanceSetting/component.tsx b/src/containers/settings/appearanceSetting/component.tsx
+index c36d4fb..c91b19e 100644
+--- a/src/containers/settings/appearanceSetting/component.tsx
++++ b/src/containers/settings/appearanceSetting/component.tsx
+@@ -1,4 +1,5 @@
+ import { SettingsSection } from "../../../reader-ui/settings/SettingsFields";
++import { CoverMotionControl } from "../../../reader-ui/settings/CoverMotionControl";
+ import { AppAppearanceControl } from "../../../reader-ui/settings/AppAppearanceControl";
+ import { HighlightPreference } from "../../../reader-ui/settings/HighlightPreference";
+ import { Select } from "../../../reader-ui/primitives/Controls";
+@@ -100,7 +101,7 @@ class AppearanceSetting extends React.Component<SettingInfoProps, SettingInfoSta
+         label: this.props.t(item.label)
+       }))} onStyle={tts ? this.handleTtsStyleType : this.handleSearchStyleType} onColor={tts ? this.handleTtsPresetColor : this.handleSearchPresetColor} preview={tts ? this.highlightUtil.buildTtsHighlightPreviewStyle(style, color) : this.highlightUtil.buildSearchHighlightPreviewStyle(style, color)} />;
+     };
+-    return <><SettingsSection title="应用主题"><AppAppearanceControl /><p className={css.help}>仅控制 Reader OS；阅读纸张配色在阅读页单独设置。</p></SettingsSection><SettingsSection title="界面字体"><Select hideLabel label={this.props.t("System font")} value={ConfigService.getReaderConfig("systemFont") || "Built-in font"} onChange={this.changeFont} options={[{value:"Built-in font",label:"内置字体"},...this.state.fontOptions.filter(item=>item.value!=="Built-in font").map(item=>({value:item.value,label:item.label}))]}/></SettingsSection><details className={css.optional}><summary>阅读高亮</summary><div>{highlight("tts")}{highlight("search")}</div></details></>;
++    return <><SettingsSection title="应用主题"><AppAppearanceControl /><p className={css.help}>仅控制 Reader OS；阅读纸张配色在阅读页单独设置。</p></SettingsSection><SettingsSection title="界面字体"><Select hideLabel label={this.props.t("System font")} value={ConfigService.getReaderConfig("systemFont") || "Built-in font"} onChange={this.changeFont} options={[{value:"Built-in font",label:"内置字体"},...this.state.fontOptions.filter(item=>item.value!=="Built-in font").map(item=>({value:item.value,label:item.label}))]}/></SettingsSection><SettingsSection title="交互效果"><CoverMotionControl /></SettingsSection><details className={css.optional}><summary>阅读高亮</summary><div>{highlight("tts")}{highlight("search")}</div></details></>;
+   }
+ }
+ export default AppearanceSetting;
+diff --git a/src/reader-ui/motion/BookTilt.test.tsx b/src/reader-ui/motion/BookTilt.test.tsx
+index 3b35b90..457c382 100644
+--- a/src/reader-ui/motion/BookTilt.test.tsx
++++ b/src/reader-ui/motion/BookTilt.test.tsx
+@@ -16,3 +16,30 @@ it('keeps covers static on touch/reduced motion and responds to preference chang
+   expect(host.textContent).toBe('Cover');
+  }finally{act(()=>root.unmount());host.remove();window.matchMedia=previous;}
+ });
++
++it('can override reduced motion for mouse covers without enabling touch or changing system preferences',()=>{
++ (globalThis as any).IS_REACT_ACT_ENVIRONMENT=true;
++ const previous=window.matchMedia;
++ localStorage.setItem('reader-os:cover-motion','on');
++ window.matchMedia=((query:string)=>({matches:!query.includes('prefers-reduced-motion'),addEventListener:()=>{},removeEventListener:()=>{}})) as any;
++ const host=document.createElement('div'),root=createRoot(host);
++ try{
++  act(()=>root.render(<BookTiltProvider><BookTilt enabled>Cover</BookTilt></BookTiltProvider>));
++  expect(host.querySelector('.reader-cover-tilt')).not.toBeNull();
++  act(()=>root.unmount());
++  window.matchMedia=(()=>({matches:false,addEventListener:()=>{},removeEventListener:()=>{}})) as any;
++  const touchRoot=createRoot(host);
++  act(()=>touchRoot.render(<BookTiltProvider><BookTilt enabled>Cover</BookTilt></BookTiltProvider>));
++  expect(host.querySelector('.reader-cover-tilt')).toBeNull();
++  act(()=>touchRoot.unmount());
++ }finally{localStorage.removeItem('reader-os:cover-motion');window.matchMedia=previous;}
++});
++it('keeps covers still when explicitly disabled even if system motion is allowed',()=>{
++ (globalThis as any).IS_REACT_ACT_ENVIRONMENT=true;
++ const previous=window.matchMedia;
++ localStorage.setItem('reader-os:cover-motion','off');
++ window.matchMedia=(()=>({matches:true,addEventListener:()=>{},removeEventListener:()=>{}})) as any;
++ const host=document.createElement('div'),root=createRoot(host);
++ try{act(()=>root.render(<BookTiltProvider><BookTilt enabled>Cover</BookTilt></BookTiltProvider>));expect(host.querySelector('.reader-cover-tilt')).toBeNull();}
++ finally{act(()=>root.unmount());localStorage.removeItem('reader-os:cover-motion');window.matchMedia=previous;}
++});
+diff --git a/src/reader-ui/motion/BookTilt.tsx b/src/reader-ui/motion/BookTilt.tsx
+index 2f5e86b..221b47b 100644
+--- a/src/reader-ui/motion/BookTilt.tsx
++++ b/src/reader-ui/motion/BookTilt.tsx
+@@ -1,18 +1,22 @@
+ import React from 'react';
+ import Tilt from 'react-parallax-tilt';
++import {useCoverMotionPreference} from './coverMotionPreference';
+ 
+-const query = '(hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference)';
++const pointerQuery = '(hover: hover) and (pointer: fine)';
++const motionQuery = '(prefers-reduced-motion: no-preference)';
+ const TiltAllowed = React.createContext(false);
+ /** One media listener for the library, never React state updates on pointer movement. */
+ export function BookTiltProvider({children}: {children: React.ReactNode}) {
+- const [allowed,setAllowed]=React.useState(()=>window.matchMedia?.(query).matches ?? false);
++ const preference=useCoverMotionPreference();
++ const [capabilities,setCapabilities]=React.useState(()=>({pointer:window.matchMedia?.(pointerQuery).matches ?? false,motion:window.matchMedia?.(motionQuery).matches ?? false}));
+  React.useEffect(()=>{
+-  const media=window.matchMedia?.(query);
+-  if(!media)return;
+-  const update=()=>setAllowed(media.matches);
+-  update();media.addEventListener?.('change',update);
+-  return ()=>media.removeEventListener?.('change',update);
++  const pointer=window.matchMedia?.(pointerQuery), motion=window.matchMedia?.(motionQuery);
++  if(!pointer || !motion)return;
++  const update=()=>setCapabilities({pointer:pointer.matches,motion:motion.matches});
++  update();pointer.addEventListener?.('change',update);motion.addEventListener?.('change',update);
++  return ()=>{pointer.removeEventListener?.('change',update);motion.removeEventListener?.('change',update);};
+  },[]);
++ const allowed=capabilities.pointer && preference!=='off' && (preference==='on' || capabilities.motion);
+  return <TiltAllowed.Provider value={allowed}>{children}</TiltAllowed.Provider>;
+ }
+ export function BookTilt({enabled,children}: {enabled:boolean;children:React.ReactNode}) {
+diff --git a/src/reader-ui/motion/coverMotionPreference.ts b/src/reader-ui/motion/coverMotionPreference.ts
+new file mode 100644
+index 0000000..3d9cd45
+--- /dev/null
++++ b/src/reader-ui/motion/coverMotionPreference.ts
+@@ -0,0 +1,21 @@
++import {useSyncExternalStore} from 'react';
++export type CoverMotionPreference = 'system' | 'on' | 'off';
++const key = 'reader-os:cover-motion';
++const change = 'reader-os:cover-motion-change';
++const valid = (value: string | null): CoverMotionPreference => value === 'on' || value === 'off' ? value : 'system';
++const read = (): CoverMotionPreference => {
++ try { return valid(localStorage.getItem(key)); } catch { return 'system'; }
++};
++function subscribe(listener: () => void) {
++ const storage = (event: StorageEvent) => {if (event.key === key || event.key === null) listener();};
++ window.addEventListener(change, listener);
++ window.addEventListener('storage', storage);
++ return () => {window.removeEventListener(change, listener);window.removeEventListener('storage', storage);};
++}
++export function setCoverMotionPreference(value: CoverMotionPreference) {
++ localStorage.setItem(key, valid(value));
++ window.dispatchEvent(new Event(change));
++}
++export function useCoverMotionPreference() {
++ return useSyncExternalStore(subscribe, read, () => 'system' as CoverMotionPreference);
++}
+diff --git a/src/reader-ui/settings/CoverMotionControl.test.tsx b/src/reader-ui/settings/CoverMotionControl.test.tsx
+new file mode 100644
+index 0000000..f515a6c
+--- /dev/null
++++ b/src/reader-ui/settings/CoverMotionControl.test.tsx
+@@ -0,0 +1,25 @@
++import React,{act} from 'react';
++import {createRoot} from 'react-dom/client';
++import {CoverMotionControl} from './CoverMotionControl';
++import {BookTilt,BookTiltProvider} from '../motion/BookTilt';
++declare const jest:any,it:any,expect:any;
++jest.mock('../primitives/Controls',()=>({Select:({label,value,onChange,options}:any)=><select aria-label={label} value={value} onChange={e=>onChange(e.currentTarget.value)}>{options.map((o:any)=><option key={o.value} value={o.value}>{o.label}</option>)}</select>,Message:({children}:any)=><p role="status">{children}</p>}));
++it('updates covers immediately and remembers the plugin-only override across remounts',()=>{
++ (globalThis as any).IS_REACT_ACT_ENVIRONMENT=true;
++ const previous=window.matchMedia;
++ localStorage.removeItem('reader-os:cover-motion');
++ window.matchMedia=((query:string)=>({matches:!query.includes('prefers-reduced-motion'),addEventListener:()=>{},removeEventListener:()=>{}})) as any;
++ const host=document.createElement('div');let root=createRoot(host);
++ const view=<BookTiltProvider><CoverMotionControl/><BookTilt enabled>Cover</BookTilt></BookTiltProvider>;
++ try{
++  act(()=>root.render(view));
++  const select=host.querySelector('select')!;
++  expect(select.value).toBe('system');expect(host.querySelector('.reader-cover-tilt')).toBeNull();
++  act(()=>{select.value='on';select.dispatchEvent(new Event('change',{bubbles:true}));});
++  expect(host.querySelector('.reader-cover-tilt')).not.toBeNull();expect(localStorage.getItem('reader-os:cover-motion')).toBe('on');
++  act(()=>root.unmount());root=createRoot(host);act(()=>root.render(view));
++  expect(host.querySelector('select')!.value).toBe('on');expect(host.querySelector('.reader-cover-tilt')).not.toBeNull();
++  act(()=>{const current=host.querySelector('select')!;current.value='off';current.dispatchEvent(new Event('change',{bubbles:true}));});
++  expect(host.querySelector('.reader-cover-tilt')).toBeNull();expect(localStorage.getItem('reader-os:cover-motion')).toBe('off');
++ }finally{act(()=>root.unmount());localStorage.removeItem('reader-os:cover-motion');window.matchMedia=previous;}
++});
+diff --git a/src/reader-ui/settings/CoverMotionControl.tsx b/src/reader-ui/settings/CoverMotionControl.tsx
+new file mode 100644
+index 0000000..cd893e4
+--- /dev/null
++++ b/src/reader-ui/settings/CoverMotionControl.tsx
+@@ -0,0 +1,12 @@
++import React from 'react';
++import {Select,Message} from '../primitives/Controls';
++import {CoverMotionPreference,setCoverMotionPreference,useCoverMotionPreference} from '../motion/coverMotionPreference';
++import css from './SettingsWorkspace.module.css';
++export function CoverMotionControl() {
++ const value=useCoverMotionPreference();
++ const [error,setError]=React.useState('');
++ return <><Select label="封面悬停效果" value={value} onChange={next=>{
++  try{setCoverMotionPreference(next as CoverMotionPreference);setError('');}
++  catch{setError('设置未能保存，请重试。');}
++ }} options={[{value:'system',label:'跟随系统'},{value:'on',label:'始终开启'},{value:'off',label:'关闭'}]}/><p className={css.help}>仅控制鼠标悬停书架封面时的 3D 浮动。“始终开启”可单独覆盖系统的减少动态效果设置。</p>{error&&<Message error>{error}</Message>}</>;
++}
+-- 
+2.50.1 (Apple Git-155)
+

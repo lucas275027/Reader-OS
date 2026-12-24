@@ -1,0 +1,48 @@
+From 21d677425a83454a6439555d4250495499836960 Mon Sep 17 00:00:00 2001
+From: lucas275027 <lucas.yelei@icloud.com>
+Date: Thu, 15 Oct 2026 21:15:34 +0800
+Subject: [PATCH] fix: discard rendering after its reader surface is removed
+
+---
+ src/containers/viewer/component.tsx | 8 ++++++--
+ 1 file changed, 6 insertions(+), 2 deletions(-)
+
+diff --git a/src/containers/viewer/component.tsx b/src/containers/viewer/component.tsx
+index d8aea6b..24ab8af 100644
+--- a/src/containers/viewer/component.tsx
++++ b/src/containers/viewer/component.tsx
+@@ -236,6 +236,8 @@ class Viewer extends React.Component<ViewerProps, ViewerState> {
+   };
+   handleRenderBook = async () => {
+     if (this.renderGate.deferIfLocked()) return;
++    const pageArea = document.getElementById("page-area");
++    if (!pageArea) return;
+     let { key, path, format, name } = this.props.currentBook;
+     if (ConfigService.getAllListConfig("seperateStyleBooks").includes(key)) {
+       window.currentBookKey = key;
+@@ -358,6 +360,8 @@ class Viewer extends React.Component<ViewerProps, ViewerState> {
+         },
+         Kookit
+       );
++      // Fetch/parse may finish after navigation has unmounted the reading surface.
++      if (!pageArea.isConnected || document.getElementById("page-area") !== pageArea) return;
+       if (this.props.currentBook.format === "TXT") {
+         let bookLocation = ConfigService.getObjectConfig(
+           this.props.currentBook.key,
+@@ -365,11 +369,11 @@ class Viewer extends React.Component<ViewerProps, ViewerState> {
+           {}
+         );
+         await rendition.renderTo(
+-          document.getElementById("page-area"),
++          pageArea,
+           bookLocation
+         );
+       } else {
+-        await rendition.renderTo(document.getElementById("page-area"));
++        await rendition.renderTo(pageArea);
+       }
+ 
+       await this.handleRest(rendition);
+-- 
+2.50.1 (Apple Git-155)
+

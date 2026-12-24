@@ -1,0 +1,1060 @@
+From f03990b05eee1f6a1e42831f7438d70dbd84b609 Mon Sep 17 00:00:00 2001
+From: lucas275027 <lucas.yelei@icloud.com>
+Date: Fri, 16 Oct 2026 15:00:44 +0800
+Subject: [PATCH] feat(reader-ui): replace library navigation details and batch
+ controls
+
+---
+ .../dialogs/addDialog/component.tsx           |   3 +
+ .../dialogs/sortShelfDialog/component.tsx     |  11 +-
+ .../dialogs/sortShelfDialog/index.tsx         |   2 +
+ .../dialogs/sortShelfDialog/interface.tsx     |   2 +
+ src/pages/manager/NativeLibrary.tsx           |  83 ++-------
+ src/pages/manager/component.tsx               |   5 +-
+ src/reader-ui/adapters/batchCommands.test.ts  |  52 ++++++
+ src/reader-ui/adapters/batchCommands.ts       |  33 ++++
+ src/reader-ui/library/BatchActions.tsx        | 106 +++++++++++
+ src/reader-ui/library/BookActions.test.tsx    |   8 +
+ src/reader-ui/library/BookActions.tsx         |   2 +-
+ src/reader-ui/library/BookExportPanel.tsx     |   5 +-
+ src/reader-ui/library/BookInspector.tsx       |  59 ++++++
+ src/reader-ui/library/LibrarySidebar.tsx      |  57 ++++++
+ .../library/LibraryWorkspace.module.css       |   1 +
+ .../library/LibraryWorkspace.test.tsx         | 169 ++++++++++++++++++
+ src/reader-ui/library/LibraryWorkspace.tsx    | 130 ++++++++++++++
+ src/reader-ui/library/ShelfPanel.tsx          |  31 +++-
+ src/reader-ui/overlays/Drawer.tsx             |  14 +-
+ src/reader-ui/primitives/ReaderIcon.tsx       |  21 +++
+ 20 files changed, 708 insertions(+), 86 deletions(-)
+ create mode 100644 src/reader-ui/adapters/batchCommands.test.ts
+ create mode 100644 src/reader-ui/adapters/batchCommands.ts
+ create mode 100644 src/reader-ui/library/BatchActions.tsx
+ create mode 100644 src/reader-ui/library/BookInspector.tsx
+ create mode 100644 src/reader-ui/library/LibrarySidebar.tsx
+ create mode 100644 src/reader-ui/library/LibraryWorkspace.module.css
+ create mode 100644 src/reader-ui/library/LibraryWorkspace.test.tsx
+ create mode 100644 src/reader-ui/library/LibraryWorkspace.tsx
+ create mode 100644 src/reader-ui/primitives/ReaderIcon.tsx
+
+diff --git a/src/components/dialogs/addDialog/component.tsx b/src/components/dialogs/addDialog/component.tsx
+index aa76b70..6d47414 100644
+--- a/src/components/dialogs/addDialog/component.tsx
++++ b/src/components/dialogs/addDialog/component.tsx
+@@ -1,7 +1,9 @@
+ import React from 'react';
++import { useHistory } from 'react-router-dom';
+ import type { AddDialogProps } from './interface';
+ import { ShelfPanel } from '../../../reader-ui/library/ShelfPanel';
+ export default function AddDialog(p: AddDialogProps) {
++  const history = useHistory();
+   return <ShelfPanel bookKeys={p.isSelectBook ? p.selectedBooks : [p.currentBook.key]} from={p.mode === 'shelf' ? p.shelfTitle : undefined} onClose={() => p.handleAddDialog(false)} onSaved={name => {
+     if (p.isSelectBook) {
+       p.handleSelectBook(false);
+@@ -10,5 +12,6 @@ export default function AddDialog(p: AddDialogProps) {
+     p.handleActionDialog(false);
+     p.handleMode('shelf');
+     p.handleShelf(name);
++    history.push('/manager/shelf');
+   }} />;
+ }
+diff --git a/src/components/dialogs/sortShelfDialog/component.tsx b/src/components/dialogs/sortShelfDialog/component.tsx
+index 9b4f68c..6783d24 100644
+--- a/src/components/dialogs/sortShelfDialog/component.tsx
++++ b/src/components/dialogs/sortShelfDialog/component.tsx
+@@ -2,9 +2,18 @@ import React from 'react';
+ import type { SortShelfDialogProps } from './interface';
+ import { ShelfManager } from '../../../reader-ui/library/ShelfPanel';
+ export default function SortShelfDialog(p: SortShelfDialogProps) {
+-  return <ShelfManager onClose={() => p.handleSortShelfDialog(false)} onOpen={name => {
++  return <ShelfManager onRenamed={(from, to) => {
++    if (p.mode === 'shelf' && p.shelfTitle === from) p.handleShelf(to);
++  }} onRemoved={name => {
++    if (p.mode === 'shelf' && p.shelfTitle === name) {
++      p.handleShelf('');
++      p.handleMode('home');
++      p.history.push('/manager/home');
++    }
++  }} onClose={() => p.handleSortShelfDialog(false)} onOpen={name => {
+     p.handleShelf(name);
+     p.handleMode('shelf');
++    p.history.push('/manager/shelf');
+     p.handleSortShelfDialog(false);
+   }} />;
+ }
+diff --git a/src/components/dialogs/sortShelfDialog/index.tsx b/src/components/dialogs/sortShelfDialog/index.tsx
+index 9eb6466..22b26c5 100644
+--- a/src/components/dialogs/sortShelfDialog/index.tsx
++++ b/src/components/dialogs/sortShelfDialog/index.tsx
+@@ -10,6 +10,8 @@ import SortShelfDialog from "./component";
+ import { withRouter } from "react-router-dom";
+ const mapStateToProps = (state: stateType) => {
+   return {
++    mode: state.sidebar.mode,
++    shelfTitle: state.sidebar.shelfTitle,
+     isOpenSortShelfDialog: state.backupPage.isOpenSortShelfDialog,
+   };
+ };
+diff --git a/src/components/dialogs/sortShelfDialog/interface.tsx b/src/components/dialogs/sortShelfDialog/interface.tsx
+index e13196b..51393f1 100644
+--- a/src/components/dialogs/sortShelfDialog/interface.tsx
++++ b/src/components/dialogs/sortShelfDialog/interface.tsx
+@@ -4,6 +4,8 @@ export interface SortShelfDialogProps extends RouteComponentProps<any> {
+   handleSortShelfDialog: (isOpenSortShelfDialog: boolean) => void;
+   t: (title: string) => string;
+   handleShelf: (shelfTitle: string) => void;
++  mode?: string;
++  shelfTitle?: string;
+   handleMode: (mode: string) => void;
+ }
+ export interface SortShelfDialogState {
+diff --git a/src/pages/manager/NativeLibrary.tsx b/src/pages/manager/NativeLibrary.tsx
+index e770fa6..9ee088f 100644
+--- a/src/pages/manager/NativeLibrary.tsx
++++ b/src/pages/manager/NativeLibrary.tsx
+@@ -1,68 +1,15 @@
+-import React, { useEffect, useState } from "react";
+-import { connect } from "react-redux";
+-import { useTranslation } from "react-i18next";
+-import type { stateType } from "../../store";
+-import ReaderSelectionActionBarV4 from "../../components/selectBook/ReaderSelectionActionBarV4";
+-import { ConfigService } from "../../assets/lib/kookit-extra-browser.min";
+-import Book from "../../models/Book";
+-import Note from "../../models/Note";
+-import CoverUtil from "../../utils/file/coverUtil";
+-import DatabaseService from "../../utils/storage/databaseService";
+-import BookUtil from "../../utils/file/bookUtil";
+-import { handleReadingBook, handleSelectBook, handleSelectedBooks, handleAddDialog, handleDeleteDialog } from "../../store/actions";
+-import ReaderBookActionMenu from "../../components/dialogs/readerBookActionMenu/component";
+-import { readingProgress } from "./bookshelfV42/recentReadingModel";
+-import { getReaderAppearance, setReaderAppearance } from "./readerAppearance";
+-import { observeReaderUiTheme } from "./readerUiTheme";
+-import { NativeLibrarySection, ReadingFilter, selectNativeBooks, resolveNativeBooks, toggleNativeSelection, nativeReadingFraction } from "./nativeLibraryModel";
+-
+-
+-const Icon = ({name}: {name:string}) => <span className={`icon-${name}`} aria-hidden="true" />;
+-export function ReaderAppearanceSwitch() {
+-  const [theme, setTheme] = useState(getReaderAppearance);
+-  useEffect(()=>observeReaderUiTheme(()=>setTheme(getReaderAppearance())),[]);
+-  return <div className="native-appearance" role="group" aria-label="Reader OS 主题">{(["light","dark"] as const).map(value=><button type="button" key={value} aria-pressed={theme===value} onClick={()=>{ConfigService.setReaderConfig("appSkin",value==="dark"?"night":"light");setReaderAppearance(value);}}>{value === "light" ? "Light" : "Dark"}</button>)}</div>;
+-}
+-export function NativeSidebar({section, onSelect, onSettings, onTrash}: {section:string;onSelect:(section:string)=>void;onSettings:()=>void;onTrash:()=>void}) {
+-  const shelves=Object.keys(ConfigService.getAllMapConfig("shelfList")||{});
+-  return <aside className="native-sidebar" aria-label="Reader OS 主导航"><strong className="native-wordmark">Reader OS</strong><nav>{[["library","书库","bookshelf-line"],["recent","最近阅读","recent"],["favorite","收藏","heart"],["knowledge","知识中心","note"]].map(([key,label,icon])=><button type="button" key={key} aria-label={label} aria-current={section===key?"page":undefined} onClick={()=>onSelect(key)}><Icon name={icon}/><span>{label}</span></button>)}{shelves.length>0&&<div className="native-collections"><span>我的书架</span>{shelves.map(name=><button type="button" key={name} aria-label={`书架：${name}`} aria-current={section===`shelf:${name}`?"page":undefined} onClick={()=>onSelect(`shelf:${name}`)}><Icon name="folder"/><span>{name}</span></button>)}</div>}</nav><div className="native-sidebar-bottom"><ReaderAppearanceSwitch/><div className="native-footer-actions"><button type="button" className="native-settings" aria-label="设置" onClick={onSettings}><Icon name="setting"/><span>设置</span></button><button type="button" className="native-trash" aria-label="回收站" title="回收站" aria-current={section==="trash"?"page":undefined} onClick={onTrash}><Icon name="trash-line"/></button></div></div></aside>;
+-}
+-function Cover({book}: {book:Book}) {
+-  const [cover,setCover]=useState("");
+-  useEffect(()=>{let active=true;let owned="";CoverUtil.getCover(book).then(value=>{if(value?.startsWith("blob:")&&value!==book.cover)owned=value;if(active)setCover(value||"");else if(owned)URL.revokeObjectURL(owned);}).catch(()=>{});return()=>{active=false;if(owned)URL.revokeObjectURL(owned);};},[book]);
+-  return cover ? <img className="native-cover-image" src={cover} alt="" draggable={false} onError={()=>setCover("")}/> : <div className="native-missing-cover"><span>{book.format}</span><strong>{book.name}</strong></div>;
+-}
+-function Progress({value}: {value:unknown}) {
+-  const fraction=nativeReadingFraction(value);
+-  const percent=fraction===null?null:fraction===1?100:Math.min(99,Math.round(fraction*100));
+-  return percent===null?null:<div className="native-progress"><span className="native-progress-track"><span style={{width:`${percent}%`}}/></span><span>{percent}%</span></div>;
+-}
+-interface Props {isSelectBook:boolean;selectedBooks:string[];handleSelectBook:(value:boolean)=>void;handleSelectedBooks:(keys:string[])=>void;handleAddDialog:(value:boolean)=>void;handleDeleteDialog:(value:boolean)=>void;books:Book[];notes:Note[];section:NativeLibrarySection;handleReadingBook:(book:Book)=>void;onOpenNotes:(book:Book)=>void;shelfTitle?:string;onImport:()=>void;onImportCloud:()=>void;onImportOPDS:()=>void;onManage:()=>void;}
+-function NativeLibrary({isSelectBook,selectedBooks,handleSelectBook,handleSelectedBooks,handleAddDialog,handleDeleteDialog,books,notes,section,handleReadingBook,onOpenNotes,onImport,onImportCloud,onImportOPDS,onManage,shelfTitle}:Props) {
+-  const {t}=useTranslation();
+-  useEffect(()=>{handleSelectBook(false);handleSelectedBooks([]);return()=>{handleSelectBook(false);handleSelectedBooks([]);};},[section,shelfTitle,handleSelectBook,handleSelectedBooks]);
+-  const [query,setQuery]=useState("");const [filter,setFilter]=useState<ReadingFilter>("all");const [view,setView]=useState("grid");const [selectedKey,setSelectedKey]=useState("");const [tab,setTab]=useState("details");const [detailOpen,setDetailOpen]=useState(false);
+-  const [records,setRecords]=useState<Book[]>([]);const [loading,setLoading]=useState(true);const [loadError,setLoadError]=useState(false);const [revision,reload]=useState(0);
+-  useEffect(()=>{let active=true;setLoading(true);setLoadError(false);DatabaseService.getAllRecords("books").then((all:Book[])=>{if(active)setRecords(resolveNativeBooks(books||[],all||[]));}).catch(()=>{if(active)setLoadError(true);}).finally(()=>{if(active)setLoading(false);});return()=>{active=false;};},[books,revision]);
+-  useEffect(()=>{const dismiss=(event:PointerEvent)=>{if(!(event.target as Element).closest?.(".native-import"))document.querySelectorAll(".native-import[open]").forEach(element=>element.removeAttribute("open"));};document.addEventListener("pointerdown",dismiss);return()=>document.removeEventListener("pointerdown",dismiss);},[]);
+-  const [,refresh]=useState(0);
+-  useEffect(()=>{const update=()=>refresh(n=>n+1);window.addEventListener('focus',update);return()=>window.removeEventListener('focus',update);},[]);
+-  const locations=ConfigService.getAllMapConfig("recordLocation")||{};
+-  const recent=ConfigService.getAllListConfig("recentBooks")||[];
+-  const favorites=ConfigService.getAllListConfig("favoriteBooks")||[];
+-  const shelfKeys=shelfTitle?(ConfigService.getAllMapConfig("shelfList")||{})[shelfTitle]||[]:null;
+-  const scopedRecords=shelfKeys?records.filter(book=>Array.isArray(shelfKeys)&&shelfKeys.includes(book.key)):records;
+-  const items=selectNativeBooks(scopedRecords,query,filter,section,locations,recent,favorites,ConfigService.getAllListConfig("topBooks")||[]);
+-  const selected=items.find(book=>book.key===selectedKey)||items[0];
+-  const selectedNotes=selected?(notes||[]).filter(note=>note.bookKey===selected.key).sort((a,b)=>b.key.localeCompare(a.key)):[];
+-  const read=(book:Book)=>{handleReadingBook(book);BookUtil.redirectBook(book);};
+-  const title=shelfTitle || (section==="recent"?"最近阅读":section==="favorite"?"收藏":"书库");
+-  const location=selected?locations[selected.key]||{}:{};
+-  return <section className={`native-library${detailOpen?" has-mobile-detail":""}`} onKeyDown={event=>{if(event.key==="Escape"){setDetailOpen(false);event.currentTarget.querySelectorAll("details[open]").forEach(element=>element.removeAttribute("open"));}}}>
+-    <div className="native-library-main"><header className="native-library-heading"><div><h1>{title}</h1><p>{loading?(books||[]).length:items.length} 本图书</p></div><label className="native-search"><Icon name="search"/><input type="search" aria-label="搜索书名、作者" placeholder="搜索书名、作者或关键词" value={query} onChange={e=>setQuery(e.target.value)}/></label><details className="native-import"><summary>导入图书</summary><div className="native-import-menu" onClick={event=>event.currentTarget.closest("details")?.removeAttribute("open")}><button type="button" onClick={e=>{e.currentTarget.closest('details')?.removeAttribute('open');onImport();}}>导入本地图书</button><button type="button" onClick={onImportCloud}>从云端导入</button><button type="button" onClick={onImportOPDS}>从 OPDS 导入</button><button type="button" onClick={onManage}>管理书架</button></div></details></header>
+-    <div className="native-library-toolbar">{isSelectBook?<ReaderSelectionActionBarV4 books={records} visibleBooks={items} selectedBooks={selectedBooks} searchResults={items} isSearch={Boolean(query)} handleSelectBook={handleSelectBook} handleSelectedBooks={handleSelectedBooks} handleAddDialog={handleAddDialog} handleDeleteDialog={handleDeleteDialog} t={key=>String(t(key))}/>:<><div className="native-segments" role="group" aria-label="阅读状态">{([["all","全部"],["reading","在读"],["finished","已读"]] as const).map(([value,label])=><button type="button" key={value} aria-pressed={filter===value} onClick={()=>setFilter(value)}>{label}</button>)}</div><div className="native-view-modes" role="group" aria-label="书库视图"><button type="button" aria-label="网格视图" aria-pressed={view==="grid"} onClick={()=>setView("grid")}><Icon name="grid"/></button><button type="button" aria-label="列表视图" aria-pressed={view==="list"} onClick={()=>setView("list")}><Icon name="list"/></button></div></>}</div>
+-    <div className="native-library-scroll">{loading?<div className="native-empty" role="status">正在读取书库…</div>:loadError?<div className="native-empty" role="alert">书库读取失败。<button type="button" onClick={()=>reload(value=>value+1)}>重试</button></div>:<><div className={`native-books native-books--${view}`}>{items.map(book=><article className={`native-book${(isSelectBook?selectedBooks.includes(book.key):selected?.key===book.key)?" is-selected":""}`} key={book.key}><button type="button" className="native-book-select" aria-label={`${isSelectBook?"选择图书":"查看详情"}：${book.name}`} aria-pressed={isSelectBook?selectedBooks.includes(book.key):selected?.key===book.key} onClick={()=>{if(isSelectBook)handleSelectedBooks(toggleNativeSelection(selectedBooks,book.key));else{setSelectedKey(book.key);setDetailOpen(true);}}} onDoubleClick={()=>{if(!isSelectBook)read(book);}}><div className="native-book-cover"><Cover book={book}/></div><div className="native-book-copy"><h2 title={book.name}>{book.name}</h2><p title={book.author}>{book.author||"未知作者"}</p><Progress value={locations[book.key]?.percentage}/></div></button>{isSelectBook?<input type="checkbox" className="native-selection-checkbox" aria-label={`选择：${book.name}`} checked={selectedBooks.includes(book.key)} onChange={()=>handleSelectedBooks(toggleNativeSelection(selectedBooks,book.key))}/>:<ReaderBookActionMenu book={book}><button type="button" className="native-book-more" aria-label={`更多操作：${book.name}`}><Icon name="more"/></button></ReaderBookActionMenu>}</article>)}</div>{!loading&&!loadError&&items.length===0&&<div className="native-empty"><h2>{query?"没有找到图书":filter==="finished"?"还没有已读图书":filter==="reading"?"还没有在读图书":section==="favorite"?"收藏喜欢的图书":section==="recent"?"从一本书开始":"你的书库，从这里开始"}</h2><p>{query?"试试其他书名或作者。":"导入图书后，选中封面即可查看详情并开始阅读。"}</p>{(query||filter!=="all")?<button type="button" onClick={()=>{setQuery("");setFilter("all");}}>清除筛选</button>:<button type="button" onClick={onImport}>导入图书</button>}</div>}</>}</div></div>
+-    <aside className="native-inspector" aria-label="图书详情">{selected?<><button type="button" className="native-detail-close" onClick={()=>setDetailOpen(false)}>关闭详情</button><div className="native-inspector-scroll"><div className="native-inspector-overview"><div className="native-inspector-cover"><Cover book={selected}/></div><div><h2>{selected.name}</h2><p className="native-inspector-author">{selected.author||"未知作者"}</p><p className="native-last-label">{location.chapterTitle?"上次读到":"准备开始阅读"}</p>{location.chapterTitle&&<p className="native-last-chapter">{location.chapterTitle}</p>}<Progress value={location.percentage}/></div></div><div className="native-read-actions"><button type="button" className="native-primary" onClick={()=>read(selected)}>{location.chapterTitle || (nativeReadingFraction(location.percentage)||0)>0?"继续阅读":"开始阅读"}</button><ReaderBookActionMenu book={selected}><button type="button" className="native-secondary" aria-label="当前图书更多操作"><Icon name="more"/></button></ReaderBookActionMenu></div><div className="native-detail-tabs" role="tablist" aria-label="图书信息"><button type="button" role="tab" aria-selected={tab==="details"} onClick={()=>setTab("details")}>详情</button><button type="button" role="tab" aria-selected={tab==="notes"} onClick={()=>setTab("notes")}>笔记{selectedNotes.length>0?` · ${selectedNotes.length}`:""}</button></div><div className="native-detail-content" role="tabpanel">{tab==="details"&&<><p className="native-description">{selected.description?selected.description.replace(/<[^>]*>/g,""):"这本书还没有简介。"}</p><dl className="native-book-facts"><div><dt>作者</dt><dd>{selected.author||"未知作者"}</dd></div>{selected.publisher&&<div><dt>出版社</dt><dd>{selected.publisher}</dd></div>}<div><dt>格式</dt><dd>{selected.format}</dd></div>{selected.page>0&&<div><dt>页数</dt><dd>{selected.page}</dd></div>}</dl></>}<div className="native-notes-heading"><h3>{tab==="details"?"最近笔记":"本书笔记"}</h3>{selectedNotes.length>0&&<button type="button" onClick={()=>onOpenNotes(selected)}>查看全部</button>}</div>{selectedNotes.length===0?<p className="native-note-empty">阅读时留下的摘录与想法，会保存在这里。</p>:selectedNotes.slice(0,tab==="details"?2:50).map(note=><blockquote className="native-note" key={note.key}><p>{note.notes||note.text}</p><footer>{note.chapter||"本书摘录"}</footer></blockquote>)}</div></div></>:<div className="native-inspector-placeholder">选中一本书，查看详情与笔记</div>}</aside>
+-  </section>;
+-}
+-export default connect((state:stateType)=>({isSelectBook:state.manager.isSelectBook,selectedBooks:state.manager.selectedBooks||[]}),{handleReadingBook,handleSelectBook,handleSelectedBooks,handleAddDialog,handleDeleteDialog})(NativeLibrary);
++import { connect } from 'react-redux';
++import type { stateType } from '../../store';
++import { handleReadingBook, handleSelectBook, handleSelectedBooks, handleAddDialog, handleDeleteDialog } from '../../store/actions';
++import { LibraryWorkspace } from '../../reader-ui/library/LibraryWorkspace';
++export { LibrarySidebar as NativeSidebar, ReaderAppearanceSwitch } from '../../reader-ui/library/LibrarySidebar';
++export default connect((state: stateType) => ({
++  isSelectBook: state.manager.isSelectBook,
++  selectedBooks: state.manager.selectedBooks || []
++}), {
++  handleReadingBook,
++  handleSelectBook,
++  handleSelectedBooks,
++  handleAddDialog,
++  handleDeleteDialog
++})(LibraryWorkspace);
+diff --git a/src/pages/manager/component.tsx b/src/pages/manager/component.tsx
+index fa11e45..55279d9 100644
+--- a/src/pages/manager/component.tsx
++++ b/src/pages/manager/component.tsx
+@@ -1,3 +1,4 @@
++import libraryCss from '../../reader-ui/library/LibraryWorkspace.module.css';
+ import {Button as UiButton,Message as UiMessage} from '../../reader-ui/primitives/Controls';
+ import knowledgeCss from '../../reader-ui/knowledge/KnowledgeWorkspace.module.css';
+ import NativeLibrary, { NativeSidebar } from "./NativeLibrary";
+@@ -771,7 +772,7 @@ class Manager extends React.Component<ManagerProps, ManagerState> {
+     </>);
+     return (
+       <div
+-        className={`manager reader-center-library-shell reader-os-app ros-native-shell ${isLibraryDark ? "is-dark" : "is-light"}${isKnowledgeCenter ? " is-knowledge-center ros-knowledge-shell" : " ros-library-shell"}${isBookshelfV42 ? " is-bookshelf-v42" : ""}`}
++        className={`${libraryCss.app} reader-os-app ${isLibraryDark ? "is-dark" : "is-light"}${isKnowledgeCenter ? " is-knowledge-center ros-knowledge-shell" : " ros-library-shell"}${isBookshelfV42 ? " is-bookshelf-v42" : ""}`}
+         data-reader-ui-theme={readerUiTheme}
+         onDragEnter={(e) => {
+           if (isExternalFileDragEvent(e)) {
+@@ -908,7 +909,7 @@ class Manager extends React.Component<ManagerProps, ManagerState> {
+         <NativeSidebar section={isKnowledgeCenter ? "knowledge" : this.props.mode === "trash" ? "trash" : this.props.mode === "favorite" ? "favorite" : this.props.mode === "shelf" ? `shelf:${this.props.shelfTitle}` : this.state.nativeSection}
+           onSelect={(section) => { if(section === "knowledge") this.handleKnowledgeCenter(); else if(section.startsWith("shelf:")){this.props.handleShelf(section.slice(6));this.props.handleMode("shelf");this.props.history.push("/manager/shelf");} else { this.setState({nativeSection: section === "recent" ? "recent" : "library"}); this.props.handleShelf("");this.props.handleMode(section === "favorite" ? "favorite" : "home");this.props.history.push(section === "favorite" ? "/manager/favorite" : "/manager/home"); } }}
+           onSettings={() => this.props.handleSetting(true)} onTrash={() => this.handleLibraryMode("trash")} />
+-        <main className={isBookshelfV42 && this.props.mode !== "trash" ? "native-content" : "ros-manager-main"}>
++        <main className={`${libraryCss.mainContent}${this.props.mode==='trash'?' ros-manager-main':''}`}>
+         {!isKnowledgeCenter && (!isBookshelfV42 || this.props.mode === "trash") && (
+           <LibraryV3Heading
+             title={this.props.mode === "trash" ? "回收站" : undefined}
+diff --git a/src/reader-ui/adapters/batchCommands.test.ts b/src/reader-ui/adapters/batchCommands.test.ts
+new file mode 100644
+index 0000000..f385bc1
+--- /dev/null
++++ b/src/reader-ui/adapters/batchCommands.test.ts
+@@ -0,0 +1,52 @@
++import { executeBatchExport } from './batchCommands';
++declare const jest: any, it: any, expect: any;
++const books: any[] = [{
++  key: 'a'
++}, {
++  key: 'b'
++}];
++it('exports only selected note records with original book identities and format', async () => {
++  const notes: any[] = [{
++    key: 'n',
++    bookKey: 'a',
++    notes: 'thought'
++  }, {
++    key: 'h',
++    bookKey: 'b',
++    notes: ''
++  }];
++  const out = jest.fn(async () => {});
++  await executeBatchExport(['a', 'b'], {
++    kind: 'notes',
++    format: 'md'
++  }, {
++    books: async keys => books,
++    notes: async () => notes,
++    words: async () => [],
++    exportBooks: jest.fn(),
++    exportNotes: out,
++    exportHighlights: jest.fn(),
++    exportDictionary: jest.fn()
++  });
++  expect(out).toHaveBeenCalledWith([notes[0]], books, 'md');
++});
++it('propagates asynchronous exporter failures and rejects empty exports', async () => {
++  const service: any = {
++    books: async () => books,
++    notes: async () => [],
++    words: async () => [],
++    exportBooks: async () => {
++      throw new Error('write failed');
++    },
++    exportNotes: jest.fn(),
++    exportHighlights: jest.fn(),
++    exportDictionary: jest.fn()
++  };
++  await expect(executeBatchExport(['a'], {
++    kind: 'original'
++  }, service)).rejects.toThrow('write failed');
++  await expect(executeBatchExport(['a'], {
++    kind: 'notes',
++    format: 'md'
++  }, service)).rejects.toThrow('为空');
++});
+diff --git a/src/reader-ui/adapters/batchCommands.ts b/src/reader-ui/adapters/batchCommands.ts
+new file mode 100644
+index 0000000..b0f7ed7
+--- /dev/null
++++ b/src/reader-ui/adapters/batchCommands.ts
+@@ -0,0 +1,33 @@
++import type Book from '../../models/Book';
++import type Note from '../../models/Note';
++import type { BookCommandPayload } from './libraryCommands';
++interface Services {
++  books: (keys: string[]) => Promise<Book[]>;
++  notes: (keys: string[]) => Promise<Note[]>;
++  words: (keys: string[]) => Promise<any[]>;
++  exportBooks: (books: Book[]) => any;
++  exportNotes: (notes: Note[], books: Book[], format: any) => any;
++  exportHighlights: (notes: Note[], books: Book[], format: any) => any;
++  exportDictionary: (words: any[], books: Book[]) => any;
++}
++export async function executeBatchExport(keys: string[], payload: BookCommandPayload, service: Services) {
++  const unique = Array.from(new Set(keys.filter(Boolean)));
++  if (!unique.length) throw new Error('请先选择图书');
++  const books = await service.books(unique);
++  if (!books.length) throw new Error('导出数据为空');
++  if (payload.kind === 'original') {
++    await service.exportBooks(books);
++    return;
++  }
++  if (payload.kind === 'dictionary') {
++    const words = await service.words(unique);
++    if (!words.length) throw new Error('导出数据为空');
++    await service.exportDictionary(words, books);
++    return;
++  }
++  if (payload.kind !== 'notes' && payload.kind !== 'highlights') throw new Error('请选择支持的批量导出内容');
++  if (!payload.format || !['csv', 'md', 'txt', 'html', 'pdf'].includes(payload.format)) throw new Error('请选择导出格式');
++  const notes = (await service.notes(unique)).filter(note => payload.kind === 'notes' ? !!note.notes && note.notes !== 'annotation' : note.notes === '');
++  if (!notes.length) throw new Error('导出数据为空');
++  await (payload.kind === 'notes' ? service.exportNotes(notes, books, payload.format) : service.exportHighlights(notes, books, payload.format));
++}
+diff --git a/src/reader-ui/library/BatchActions.tsx b/src/reader-ui/library/BatchActions.tsx
+new file mode 100644
+index 0000000..7a41cbb
+--- /dev/null
++++ b/src/reader-ui/library/BatchActions.tsx
+@@ -0,0 +1,106 @@
++import React from 'react';
++import type Book from '../../models/Book';
++import { ConfigService } from '../../assets/lib/kookit-extra-browser.min';
++import DatabaseService from '../../utils/storage/databaseService';
++import BookUtil from '../../utils/file/bookUtil';
++import { preCacheAllBooks } from '../../utils/common';
++import { exportBooks, exportNotes, exportHighlights, exportDictionaryHistory } from '../../utils/file/export';
++import { executeBatchExport } from '../adapters/batchCommands';
++import { BookExportPanel } from './BookExportPanel';
++import { Menu } from '../overlays/Menu';
++import { Dialog } from '../overlays/Dialog';
++import { Button, Message } from '../primitives/Controls';
++import css from './LibraryTasks.module.css';
++export interface BatchActionsProps {
++  books: Book[];
++  visibleBooks: Book[];
++  selectedBooks: string[];
++  searchResults: Book[];
++  isSearch: boolean;
++  handleSelectBook: (value: boolean) => void;
++  handleSelectedBooks: (keys: string[]) => void;
++  handleAddDialog: (value: boolean) => void;
++  handleDeleteDialog: (value: boolean) => void;
++  t: (text: string) => string;
++}
++export function BatchActions(p: BatchActionsProps) {
++  const [panel, setPanel] = React.useState<'export' | 'tools' | null>(null),
++    [busy, setBusy] = React.useState(false),
++    [error, setError] = React.useState(''),
++    [status, setStatus] = React.useState('');
++  const trigger = React.useRef<HTMLElement>(null),
++    epoch = React.useRef(0),
++    running = React.useRef(false);
++  const selection = p.selectedBooks.join('\n');
++  React.useEffect(() => {
++    epoch.current++;
++    running.current = false;
++    setBusy(false);
++    setError('');
++    setStatus('');
++    setPanel(null);
++    return () => {
++      epoch.current++;
++    };
++  }, [selection]);
++  const keys = Array.from(new Set((p.isSearch ? p.searchResults : p.visibleBooks).map(book => book.key))),
++    all = keys.length > 0 && keys.every(key => p.selectedBooks.includes(key));
++  const closeSelection = () => {
++    p.handleSelectedBooks([]);
++    p.handleSelectBook(false);
++  };
++  const run = async (job: () => Promise<void>) => {
++    if (running.current) return;
++    const token = epoch.current;
++    running.current = true;
++    setBusy(true);
++    setError('');
++    setStatus('');
++    try {
++      await job();
++      if (token === epoch.current) setStatus('操作已完成');
++    } catch (reason) {
++      if (token === epoch.current) setError(reason instanceof Error ? reason.message : '操作失败，请重试');
++    } finally {
++      if (token === epoch.current) {
++        running.current = false;
++        setBusy(false);
++      }
++    }
++  };
++  const records = () => DatabaseService.getRecordsByKeys(p.selectedBooks, 'books');
++  return <><div className={css.row} role="toolbar" aria-label="批量图书操作"><strong>已选 {p.selectedBooks.length} 本</strong><Button disabled={busy} onClick={() => p.handleSelectedBooks(all ? [] : keys)}>{all ? '取消全选' : '选择当前全部'}</Button><Button disabled={busy || !p.selectedBooks.length} onClick={() => run(async () => {
++        for (const key of p.selectedBooks) ConfigService.setListConfig(key, 'favoriteBooks');
++        closeSelection();
++      })}>加入收藏</Button><Button disabled={busy || !p.selectedBooks.length} onClick={() => p.handleAddDialog(true)}>加入书架</Button><Menu triggerRef={trigger} trigger={<Button disabled={busy || !p.selectedBooks.length}>更多批量操作</Button>} actions={[{
++        id: 'export',
++        label: '导出所选图书内容…',
++        onSelect: () => setPanel('export')
++      }, {
++        id: 'tools',
++        label: '离线与缓存工具…',
++        onSelect: () => setPanel('tools')
++      }, {
++        id: 'delete',
++        label: '移入回收站…',
++        group: 'danger',
++        danger: true,
++        onSelect: () => p.handleDeleteDialog(true)
++      }]} /><Button disabled={busy} onClick={closeSelection}>结束多选</Button></div>{error && !panel && <Message error>{error}</Message>}<Dialog open={!!panel} label={panel === 'export' ? '批量导出图书内容' : '批量离线工具'} description={`已选择 ${p.selectedBooks.length} 本图书`} triggerRef={trigger} onClose={() => {
++      if (!busy) setPanel(null);
++    }}>{panel === 'export' ? <BookExportPanel busy={busy} kinds={['original', 'notes', 'highlights', 'dictionary']} onExport={payload => run(() => executeBatchExport(p.selectedBooks, payload, {
++        books: keys => DatabaseService.getRecordsByKeys(keys, 'books'),
++        notes: keys => DatabaseService.getRecordsByBookKeys(keys, 'notes'),
++        words: keys => DatabaseService.getRecordsByBookKeys(keys, 'words'),
++        exportBooks,
++        exportNotes,
++        exportHighlights,
++        exportDictionary: exportDictionaryHistory
++      }))} /> : <div className={css.form}><Message>PDF 不生成预缓存。原始文件和阅读记录会保留。</Message><Button disabled={busy} onClick={() => run(async () => {
++          const books = (await records()).filter(book => book.format !== 'PDF');
++          if (!books.length) throw new Error('所选图书没有可生成的预缓存');
++          await preCacheAllBooks(books);
++        })}>生成预缓存</Button><Button disabled={busy} onClick={() => run(async () => {
++          for (const book of await records()) await BookUtil.deleteBook('cache-' + book.key, 'zip');
++        })}>删除预缓存</Button></div>}{error && <Message error>{error}</Message>}{status && <Message>{status}</Message>}</Dialog></>;
++}
+diff --git a/src/reader-ui/library/BookActions.test.tsx b/src/reader-ui/library/BookActions.test.tsx
+index bd83506..2d4848d 100644
+--- a/src/reader-ui/library/BookActions.test.tsx
++++ b/src/reader-ui/library/BookActions.test.tsx
+@@ -101,4 +101,12 @@ describe('book task flow', () => {
+     act(() => root.render(<BookActions {...props} trash execute={jest.fn()} />));
+     expect(host.querySelector('nav')?.textContent).toBe('恢复图书');
+   });
++  it('does not report completion merely because an edit or shelf task was opened',async()=>{
++    const execute=jest.fn(async()=>{});
++    act(()=>root.render(<BookActions {...props} execute={execute}/>));
++    await act(async()=>click('编辑图书信息…'));
++    expect(execute).toHaveBeenCalledWith('edit',undefined);
++    expect(host.textContent).not.toContain('操作已完成');
++  });
++
+ });
+diff --git a/src/reader-ui/library/BookActions.tsx b/src/reader-ui/library/BookActions.tsx
+index e842c7d..2ad1772 100644
+--- a/src/reader-ui/library/BookActions.tsx
++++ b/src/reader-ui/library/BookActions.tsx
+@@ -51,7 +51,7 @@ export function BookActions({
+     setMessage('');
+     try {
+       await execute(id, payload);
+-      if (generation === lifecycle.current) setMessage('操作已完成');
++      if (generation === lifecycle.current && !['edit','shelf','select','delete','read'].includes(id)) setMessage('操作已完成');
+     } catch (error) {
+       if (generation === lifecycle.current) setMessage(error instanceof Error ? error.message : '操作失败，请重试');
+     } finally {
+diff --git a/src/reader-ui/library/BookExportPanel.tsx b/src/reader-ui/library/BookExportPanel.tsx
+index 290e29f..41799a5 100644
+--- a/src/reader-ui/library/BookExportPanel.tsx
++++ b/src/reader-ui/library/BookExportPanel.tsx
+@@ -3,9 +3,10 @@ import { Button, Field, Select } from '../primitives/Controls';
+ import type { BookCommandPayload, ExportKind, ExportFormat } from '../adapters/libraryCommands';
+ export function BookExportPanel({
+   busy,
+-  onExport
++  onExport, kinds
+ }: {
+   busy: boolean;
++  kinds?: ExportKind[];
+   onExport: (payload: BookCommandPayload) => void;
+ }) {
+   const [kind, setKind] = React.useState<ExportKind>('original');
+@@ -29,7 +30,7 @@ export function BookExportPanel({
+       }, {
+         value: 'dictionary',
+         label: '词典查询历史'
+-      }]} /></Field>{needsFormat && <Field label="文件格式"><Select label="文件格式" value={format} onChange={value => setFormat((value as ExportFormat))} options={['md', 'txt', 'csv', 'html', 'pdf'].map(value => ({
++      }].filter(option=>!kinds||kinds.includes(option.value as ExportKind))} /></Field>{needsFormat && <Field label="文件格式"><Select label="文件格式" value={format} onChange={value => setFormat((value as ExportFormat))} options={['md', 'txt', 'csv', 'html', 'pdf'].map(value => ({
+         value,
+         label: value === 'md' ? 'Markdown' : value.toUpperCase()
+       }))} /></Field>}<Button tone="accent" variant="solid" disabled={busy} onClick={() => onExport({
+diff --git a/src/reader-ui/library/BookInspector.tsx b/src/reader-ui/library/BookInspector.tsx
+new file mode 100644
+index 0000000..3a43594
+--- /dev/null
++++ b/src/reader-ui/library/BookInspector.tsx
+@@ -0,0 +1,59 @@
++import React from 'react';
++import { Image, Tabs } from '@flowstack-ui/brick';
++import type Book from '../../models/Book';
++import type Note from '../../models/Note';
++import CoverUtil from '../../utils/file/coverUtil';
++import ReaderBookActionMenu from '../../components/dialogs/readerBookActionMenu/component';
++import { nativeReadingFraction } from '../../pages/manager/nativeLibraryModel';
++import { Button } from '../primitives/Controls';
++import { ReaderIcon } from '../primitives/ReaderIcon';
++import css from './LibraryWorkspace.module.css';
++export function BookCover({
++  book
++}: {
++  book: Book;
++}) {
++  const [src, setSrc] = React.useState('');
++  React.useEffect(() => {
++    let active = true,
++      owned = '';
++    setSrc('');
++    CoverUtil.getCover(book).then(value => {
++      if (value?.startsWith('blob:') && value !== book.cover) owned = value;
++      if (active) setSrc(value || '');else if (owned) URL.revokeObjectURL(owned);
++    }, () => {});
++    return () => {
++      active = false;
++      if (owned) URL.revokeObjectURL(owned);
++    };
++  }, [book]);
++  return <Image.Root src={src} fill fit="contain" position="bottom" radius="sm"><Image.Content alt="" loading="lazy" draggable={false} /><Image.Fallback className={css.coverFallback}><ReaderIcon name="book" /><span>{book.format}</span><strong>{book.name}</strong></Image.Fallback></Image.Root>;
++}
++export function BookProgress({
++  value,
++  label
++}: {
++  value: unknown;
++  label: string;
++}) {
++  const fraction = nativeReadingFraction(value);
++  if (fraction === null) return null;
++  const percent = fraction === 1 ? 100 : Math.min(99, Math.round(fraction * 100));
++  return <div className={css.progress}><meter min={0} max={1} value={fraction} aria-label={label} aria-valuetext={`已读 ${percent}%`} /><span aria-hidden="true">{percent}%</span></div>;
++}
++export function BookInspector({
++  book,
++  notes,
++  location,
++  onRead,
++  onOpenNotes
++}: {
++  book: Book;
++  notes: Note[];
++  location: any;
++  onRead: (book: Book) => void;
++  onOpenNotes: (book: Book) => void;
++}) {
++  const notesView = (limit: number) => <><div className={css.notesHeading}><h3>阅读摘录与笔记</h3>{notes.length > 0 && <Button variant="ghost" size="sm" onClick={() => onOpenNotes(book)}>查看全部</Button>}</div>{notes.length ? notes.slice(0, limit).map(note => <blockquote key={note.key} className={css.note}><p>{note.notes && note.notes !== 'annotation' ? note.notes : note.text}</p><footer>{note.chapter || '本书摘录'}</footer></blockquote>) : <p className={css.muted}>阅读时留下的摘录与想法，会保存在这里。</p>}</>;
++  return <div className={css.inspectorContent}><div className={css.overview}><div className={css.inspectorCover}><BookCover book={book} /></div><div><h2>{book.name}</h2><p className={css.author}>{book.author || '未知作者'}</p><p className={css.muted}>{location.chapterTitle ? '上次读到' : '准备开始阅读'}</p>{location.chapterTitle && <p className={css.chapter}>{location.chapterTitle}</p>}<BookProgress value={location.percentage} label={`${book.name} 阅读进度`} /></div></div><div className={css.readActions}><Button fullWidth variant="solid" tone="accent" onClick={() => onRead(book)}>{location.chapterTitle || (nativeReadingFraction(location.percentage) || 0) > 0 ? '继续阅读' : '开始阅读'}</Button><ReaderBookActionMenu book={book}><Button aria-label="当前图书更多操作"><ReaderIcon name="more" /></Button></ReaderBookActionMenu></div><Tabs.Root defaultValue="details"><Tabs.List aria-label="图书信息"><Tabs.Trigger value="details">详情</Tabs.Trigger><Tabs.Trigger value="notes">笔记{notes.length ? ` · ${notes.length}` : ''}</Tabs.Trigger></Tabs.List><Tabs.Content value="details" inset="none"><p className={css.description}>{book.description ? book.description.replace(/<[^>]*>/g, '') : '这本书还没有简介。'}</p><dl className={css.facts}><div><dt>作者</dt><dd>{book.author || '未知作者'}</dd></div>{book.publisher && <div><dt>出版社</dt><dd>{book.publisher}</dd></div>}<div><dt>格式</dt><dd>{book.format}</dd></div>{book.page > 0 && <div><dt>页数</dt><dd>{book.page}</dd></div>}</dl>{notesView(2)}</Tabs.Content><Tabs.Content value="notes" inset="none">{notesView(50)}</Tabs.Content></Tabs.Root></div>;
++}
+diff --git a/src/reader-ui/library/LibrarySidebar.tsx b/src/reader-ui/library/LibrarySidebar.tsx
+new file mode 100644
+index 0000000..1b6d7af
+--- /dev/null
++++ b/src/reader-ui/library/LibrarySidebar.tsx
+@@ -0,0 +1,57 @@
++import React from 'react';
++import { NavList, ToggleGroup } from '@flowstack-ui/brick';
++import { ConfigService } from '../../assets/lib/kookit-extra-browser.min';
++import { useAppearance } from '../theme/AppearanceProvider';
++import { Button } from '../primitives/Controls';
++import { ReaderIcon } from '../primitives/ReaderIcon';
++import css from './LibraryWorkspace.module.css';
++export function ReaderAppearanceSwitch() {
++  const {
++    mode,
++    setMode
++  } = useAppearance();
++  return <><div className={css.fullAppearance}><ToggleGroup.Root type="single" fullWidth attached value={mode} onValueChange={value => {
++        if (value === 'light' || value === 'dark') setMode(value);
++      }} aria-label="Reader OS 主题"><ToggleGroup.Item value="light">Light</ToggleGroup.Item><ToggleGroup.Item value="dark">Dark</ToggleGroup.Item></ToggleGroup.Root></div><div className={css.compactAppearance}><Button size="sm" aria-label={mode === 'dark' ? '切换为 Light 模式' : '切换为 Dark 模式'} onClick={() => setMode(mode === 'dark' ? 'light' : 'dark')}>{mode === 'dark' ? 'Dark' : 'Light'}</Button></div></>;
++}
++export function LibrarySidebar({
++  section,
++  onSelect,
++  onSettings,
++  onTrash
++}: {
++  section: string;
++  onSelect: (section: string) => void;
++  onSettings: () => void;
++  onTrash: () => void;
++}) {
++  const shelves = Array.from(new Set([...(ConfigService.getAllListConfig('sortedShelfList') || []), ...Object.keys(ConfigService.getAllMapConfig('shelfList') || {})]));
++  const items = [{
++    id: 'library',
++    label: '书库',
++    icon: 'library',
++    href: '#/manager/home'
++  }, {
++    id: 'recent',
++    label: '最近阅读',
++    icon: 'recent',
++    href: '#/manager/home'
++  }, {
++    id: 'favorite',
++    label: '收藏',
++    icon: 'heart',
++    href: '#/manager/favorite'
++  }, {
++    id: 'knowledge',
++    label: '知识中心',
++    icon: 'knowledge',
++    href: '#/manager/highlight'
++  }];
++  return <aside className={css.sidebar} aria-label="Reader OS 主导航"><strong className={css.wordmark}>Reader OS</strong><NavList.Root size="lg" variant="soft" className={css.navigation}><NavList.List>{items.map(item => <NavList.Item key={item.id}><NavList.Link aria-label={item.label} href={item.href} active={section === item.id} startIcon={<ReaderIcon name={item.icon} />} onClick={event => {
++            event.preventDefault();
++            onSelect(item.id);
++          }}><span className={css.navLabel}>{item.label}</span></NavList.Link></NavList.Item>)}</NavList.List>{shelves.length > 0 && <NavList.Section><NavList.SectionLabel className={css.navSectionLabel}>我的书架</NavList.SectionLabel><NavList.List>{shelves.map(name => <NavList.Item key={name}><NavList.Link href="#/manager/shelf" active={section === `shelf:${name}`} aria-label={`书架：${name}`} startIcon={<ReaderIcon name="folder" />} onClick={event => {
++              event.preventDefault();
++              onSelect('shelf:' + name);
++            }}><span className={css.navLabel}>{name}</span></NavList.Link></NavList.Item>)}</NavList.List></NavList.Section>}</NavList.Root><div className={css.sidebarBottom}><ReaderAppearanceSwitch /><div className={css.footerActions}><Button aria-label="设置" variant="ghost" startIcon={<ReaderIcon name="settings" />} onClick={onSettings}><span className={css.navLabel}>设置</span></Button><Button variant="ghost" aria-label="回收站" aria-current={section === 'trash' ? 'page' : undefined} onClick={onTrash}><ReaderIcon name="trash" /></Button></div></div></aside>;
++}
+diff --git a/src/reader-ui/library/LibraryWorkspace.module.css b/src/reader-ui/library/LibraryWorkspace.module.css
+new file mode 100644
+index 0000000..f61bafb
+--- /dev/null
++++ b/src/reader-ui/library/LibraryWorkspace.module.css
+@@ -0,0 +1 @@
++.app{display:grid;grid-template-columns:clamp(200px,15vw,260px) minmax(0,1fr);inline-size:100%;block-size:100%;min-block-size:0;overflow:hidden;background:var(--ui-canvas);color:var(--ui-text);font-family:var(--brick-font-family-body)}.mainContent{position:relative;min-inline-size:0;min-block-size:0;block-size:100%;overflow:hidden}.sidebar{display:flex;flex-direction:column;gap:28px;min-block-size:0;padding:28px 14px 20px;border-inline-end:1px solid var(--ui-border-subtle);background:var(--ui-subtle)}.wordmark{padding-inline:12px;font-size:21px;font-weight:650;letter-spacing:-.04em;line-height:32px;white-space:nowrap}.navigation{min-block-size:0;overflow:auto;flex:1}.navLabel{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.sidebarBottom{display:grid;gap:24px;margin-block-start:auto}.footerActions{display:flex;gap:4px;align-items:center;justify-content:space-between}.compactAppearance{display:none}.library{display:grid;grid-template-columns:minmax(0,1fr) clamp(310px,27vw,420px);block-size:100%;min-inline-size:0;min-block-size:0;background:var(--ui-canvas);color:var(--ui-text)}.libraryMain{display:grid;grid-template-rows:auto auto minmax(0,1fr);min-inline-size:0;min-block-size:0}.heading{display:flex;align-items:center;flex-wrap:wrap;gap:18px;padding:28px 28px 20px}.heading h1{margin:0;font-size:36px;line-height:1.25;font-weight:650;letter-spacing:-.04em}.heading p{margin:8px 0 0;font-size:13px;color:var(--ui-secondary)}.search{flex:1 1 200px;max-inline-size:360px;min-inline-size:160px;margin-inline-start:auto}.toolbar{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;padding:0 28px 20px}.libraryScroll{overflow:auto;min-block-size:0;padding:0 16px 32px 20px;scrollbar-gutter:stable}.books{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:18px 12px;align-items:start}.book{position:relative;min-inline-size:0;border-radius:10px;background:transparent}.selected{background:var(--ui-accent-soft)}.bookSelect{display:flex;flex-direction:column;align-items:stretch;justify-content:flex-start;inline-size:100%;block-size:auto;min-block-size:0;padding:14px 12px 50px;white-space:normal;text-align:start}.bookCover{block-size:clamp(180px,15vw,250px);inline-size:100%;min-inline-size:0;position:relative;margin-block-end:16px}.bookCopy{min-inline-size:0}.bookCopy h2{font-size:14px;line-height:1.55;font-weight:600;margin:0;min-block-size:44px;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;color:var(--ui-text)}.bookCopy>p{margin:6px 0 0;font-size:12px;line-height:1.5;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--ui-secondary)}.bookActions{position:absolute;inset-inline-end:6px;inset-block-end:6px}.coverFallback{display:flex;flex-direction:column;justify-content:space-between;align-items:flex-start;gap:10px;block-size:100%;inline-size:100%;padding:14px;background:var(--ui-subtle);color:var(--ui-secondary);text-align:start;border:1px solid var(--ui-border-subtle);box-sizing:border-box}.coverFallback span{font-size:12px}.coverFallback strong{font-size:14px;line-height:1.5;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:5;overflow:hidden;overflow-wrap:anywhere}.progress{display:flex;gap:10px;align-items:center;margin-block-start:14px;font-size:12px;color:var(--ui-secondary)}.progress meter{display:block;appearance:none;inline-size:100%;block-size:5px;min-inline-size:0;background:var(--ui-border-subtle);border:0;border-radius:4px;overflow:hidden}.progress meter::-webkit-meter-bar{background:var(--ui-border-subtle);border:0;border-radius:4px}.progress meter::-webkit-meter-optimum-value{background:var(--ui-accent);border-radius:4px}.progress meter::-moz-meter-bar{background:var(--ui-accent);border-radius:4px}.progress span{flex-shrink:0;min-inline-size:24px}.inspector{min-inline-size:0;min-block-size:0;overflow:auto;border-inline-start:1px solid var(--ui-border-subtle);background:var(--ui-base)}.inspectorContent{padding:34px 24px;min-inline-size:0}.overview{display:grid;grid-template-columns:100px minmax(0,1fr);gap:18px;align-items:start}.inspectorCover{inline-size:100px;block-size:144px;position:relative}.overview h2{font-size:18px;font-weight:650;line-height:1.5;margin:0;overflow-wrap:anywhere}.author{font-size:13px;color:var(--ui-secondary);margin:10px 0 20px}.muted{font-size:13px;color:var(--ui-secondary);line-height:1.8;margin:0 0 8px}.chapter{font-size:13px;color:var(--ui-text);line-height:1.7;margin:0}.readActions{display:flex;gap:8px;margin:24px 0}.description{font-size:14px;line-height:1.9;color:var(--ui-secondary);margin:20px 0;overflow-wrap:anywhere}.facts{margin:0;font-size:13px;line-height:1.8;color:var(--ui-text)}.facts>div{display:grid;grid-template-columns:65px minmax(0,1fr);gap:10px;margin-block:6px}.facts dt{color:var(--ui-secondary)}.facts dd{margin:0;overflow-wrap:anywhere}.notesHeading{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:24px 0 14px;padding-block-start:20px;border-block-start:1px solid var(--ui-border-subtle)}.notesHeading h3{font-size:14px;margin:0}.note{margin:18px 0;padding-inline-start:12px;border-inline-start:3px solid var(--ui-accent);font-size:13px;line-height:1.8;color:var(--ui-secondary)}.note p{margin:0 0 8px;white-space:pre-wrap;display:-webkit-box;-webkit-line-clamp:5;-webkit-box-orient:vertical;overflow:hidden}.note footer{font-size:12px}.empty{padding:64px 24px;color:var(--ui-secondary);text-align:center;line-height:1.8}.empty h2{font-size:20px;color:var(--ui-text)}.empty p{font-size:14px;margin-block-end:20px}.bookList{display:grid;gap:8px}.bookList .bookSelect{flex-direction:row;gap:20px;padding:14px 52px 14px 14px}.bookList .bookCover{inline-size:48px;block-size:68px;flex-shrink:0;margin:0}.bookList .bookCopy{flex:1}.bookList .bookCopy h2{min-block-size:0;-webkit-line-clamp:1}.bookList .progress{max-inline-size:220px;margin-block-start:8px}.bookList .bookActions{inset-block-start:14px;inset-block-end:auto}@media(max-width:1300px){.heading{gap:12px}.search{order:3;flex-basis:100%;max-inline-size:none}.heading>div{margin-inline-end:auto}.books{grid-template-columns:repeat(auto-fill,minmax(140px,1fr))}.overview{grid-template-columns:76px minmax(0,1fr)}.inspectorCover{inline-size:76px;block-size:112px}}@media(max-width:1100px){.library{grid-template-columns:minmax(0,1fr)}.bookCover{block-size:220px}.inspectorContent{padding:0}.app{grid-template-columns:190px minmax(0,1fr)}}@media(max-width:650px){.app{grid-template-columns:64px minmax(0,1fr)}.sidebar{padding:20px 5px;gap:20px}.wordmark{font-size:16px;overflow:hidden;padding-inline:7px;inline-size:32px}.navLabel,.navSectionLabel{display:none}.footerActions{flex-direction:column}.sidebarBottom{gap:16px}.fullAppearance{display:none}.compactAppearance{display:block}.heading{padding:20px 16px 18px}.heading h1{font-size:28px}.toolbar{padding:0 16px 16px;gap:10px}.libraryScroll{padding:0 8px 24px}.books{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 4px}.bookCover{block-size:180px}.bookSelect{padding:10px 8px 44px}.bookCopy h2{font-size:13px}.bookList .bookSelect{padding:12px 42px 12px 10px;gap:12px}.overview{grid-template-columns:90px minmax(0,1fr)}.inspectorCover{inline-size:90px;block-size:132px}}
+diff --git a/src/reader-ui/library/LibraryWorkspace.test.tsx b/src/reader-ui/library/LibraryWorkspace.test.tsx
+new file mode 100644
+index 0000000..acb2b09
+--- /dev/null
++++ b/src/reader-ui/library/LibraryWorkspace.test.tsx
+@@ -0,0 +1,169 @@
++import React, { act } from 'react';
++import { createRoot, Root } from 'react-dom/client';
++import { Simulate } from 'react-dom/test-utils';
++import { LibraryWorkspace } from './LibraryWorkspace';
++declare const jest: any, it: any, expect: any, beforeEach: any, afterEach: any;
++const mockLoad = jest.fn(),
++  mockRedirect = jest.fn();
++const mockMaps: any = {
++  recordLocation: {
++    a: {
++      percentage: .2
++    },
++    b: {
++      percentage: 0
++    }
++  }
++};
++jest.mock('../../assets/lib/kookit-extra-browser.min', () => ({
++  ConfigService: {
++    getAllMapConfig: (key: string) => mockMaps[key] || {},
++    getAllListConfig: () => []
++  }
++}));
++jest.mock('../../utils/storage/databaseService', () => ({
++  __esModule: true,
++  default: {
++    getAllRecords: () => mockLoad()
++  }
++}));
++jest.mock('../../utils/file/bookUtil', () => ({
++  __esModule: true,
++  default: {
++    redirectBook: (book: any) => mockRedirect(book)
++  }
++}));
++jest.mock('../../components/dialogs/readerBookActionMenu/component', () => ({
++  __esModule: true,
++  default: ({
++    children
++  }: any) => children
++}));
++jest.mock('./BookInspector', () => ({
++  BookCover: () => null,
++  BookProgress: () => null,
++  BookInspector: ({
++    book,
++    onRead
++  }: any) => <section><p>Inspector: {book.name}</p><button onClick={() => onRead(book)}>Read selected</button></section>
++}));
++jest.mock('./BatchActions', () => ({
++  BatchActions: () => null
++}));
++jest.mock('../overlays/Drawer', () => ({
++  Drawer: ({
++    open,
++    children
++  }: any) => open ? <aside>{children}</aside> : null
++}));
++jest.mock('../overlays/Menu', () => ({
++  Menu: ({
++    trigger,
++    actions
++  }: any) => <div>{trigger}{actions.map((a: any) => <button key={a.id} onClick={a.onSelect}>{a.label}</button>)}</div>
++}));
++jest.mock('../primitives/Controls', () => {
++  const React = require('react');
++  return {
++    Button: ({
++      asChild,
++      children,
++      tone,
++      variant,
++      fullWidth,
++      size,
++      ...props
++    }: any) => asChild ? React.cloneElement(children, props) : <button {...props}>{children}</button>,
++    Input: (props: any) => <input {...props} />,
++    Message: ({
++      error,
++      children
++    }: any) => <p role={error ? 'alert' : 'status'}>{children}</p>
++  };
++});
++jest.mock('@flowstack-ui/brick', () => {
++  const React = require('react');
++  return {
++    ToggleGroup: {
++      Root: ({
++        children,
++        onValueChange
++      }: any) => <div>{React.Children.map(children, (child: any) => React.cloneElement(child, {
++          onClick: () => onValueChange(child.props.value)
++        }))}</div>,
++      Item: ({
++        value,
++        iconOnly,
++        ...props
++      }: any) => <button {...props} />
++    }
++  };
++});
++const records: any[] = [{
++  key: 'a',
++  name: 'Full A',
++  author: 'Author A'
++}, {
++  key: 'b',
++  name: 'Full B',
++  author: 'Author B'
++}];
++let root: Root, host: HTMLDivElement;
++beforeEach(() => {
++  Object.defineProperty(window, 'innerWidth', {
++    configurable: true,
++    value: 1400
++  });
++  (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
++  mockLoad.mockResolvedValue(records);
++  host = document.createElement('div');
++  document.body.append(host);
++  root = createRoot(host);
++});
++afterEach(() => {
++  act(() => root.unmount());
++  host.remove();
++});
++const props = () => ({
++  books: ([{
++    key: 'b'
++  }, {
++    key: 'a'
++  }] as any),
++  notes: [],
++  section: ('library' as const),
++  isSelectBook: false,
++  selectedBooks: [],
++  handleSelectBook: jest.fn(),
++  handleSelectedBooks: jest.fn(),
++  handleAddDialog: jest.fn(),
++  handleDeleteDialog: jest.fn(),
++  handleReadingBook: jest.fn(),
++  onOpenNotes: jest.fn(),
++  onImport: jest.fn(),
++  onImportCloud: jest.fn(),
++  onImportOPDS: jest.fn(),
++  onManage: jest.fn()
++});
++const click = async (text: string) => act(async () => Simulate.click(Array.from(host.querySelectorAll('button')).find(e => e.textContent === text)!));
++it('hydrates key-only book records, keeps library order and opens the selected book identity', async () => {
++  const p = props();
++  await act(async () => root.render(<LibraryWorkspace {...p} />));
++  expect(host.querySelectorAll('article')[0].textContent).toContain('Full B');
++  expect(host.textContent).toContain('Inspector: Full B');
++  await click('Read selected');
++  expect(p.handleReadingBook).toHaveBeenCalledWith(records[1]);
++  expect(mockRedirect).toHaveBeenCalledWith(records[1]);
++  await click('在读');
++  expect(host.querySelectorAll('article').length).toBe(1);
++  expect(host.querySelector('article')?.textContent).toContain('Full A');
++});
++it('shows a load failure without falsely presenting an empty library, then retries', async () => {
++  const p = props();
++  mockLoad.mockRejectedValueOnce(new Error('database denied'));
++  await act(async () => root.render(<LibraryWorkspace {...p} />));
++  expect(host.querySelector('[role=alert]')?.textContent).toBe('database denied');
++  expect(host.textContent).not.toContain('你的书库，从这里开始');
++  await click('重试读取');
++  expect(host.querySelectorAll('article').length).toBe(2);
++});
+diff --git a/src/reader-ui/library/LibraryWorkspace.tsx b/src/reader-ui/library/LibraryWorkspace.tsx
+new file mode 100644
+index 0000000..5c93ca3
+--- /dev/null
++++ b/src/reader-ui/library/LibraryWorkspace.tsx
+@@ -0,0 +1,130 @@
++import React from 'react';
++import { ToggleGroup } from '@flowstack-ui/brick';
++import type Book from '../../models/Book';
++import type Note from '../../models/Note';
++import { ConfigService } from '../../assets/lib/kookit-extra-browser.min';
++import DatabaseService from '../../utils/storage/databaseService';
++import BookUtil from '../../utils/file/bookUtil';
++import ReaderBookActionMenu from '../../components/dialogs/readerBookActionMenu/component';
++import { selectNativeBooks, resolveNativeBooks, toggleNativeSelection, type NativeLibrarySection, type ReadingFilter } from '../../pages/manager/nativeLibraryModel';
++import { Button, Input, Message } from '../primitives/Controls';
++import { ReaderIcon } from '../primitives/ReaderIcon';
++import { Menu } from '../overlays/Menu';
++import { Drawer } from '../overlays/Drawer';
++import { BookCover, BookProgress, BookInspector } from './BookInspector';
++import { BatchActions } from './BatchActions';
++import css from './LibraryWorkspace.module.css';
++export interface LibraryWorkspaceProps {
++  isSelectBook: boolean;
++  selectedBooks: string[];
++  handleSelectBook: (value: boolean) => void;
++  handleSelectedBooks: (keys: string[]) => void;
++  handleAddDialog: (value: boolean) => void;
++  handleDeleteDialog: (value: boolean) => void;
++  books: Book[];
++  notes: Note[];
++  section: NativeLibrarySection;
++  handleReadingBook: (book: Book) => void;
++  onOpenNotes: (book: Book) => void;
++  shelfTitle?: string;
++  onImport: () => void;
++  onImportCloud: () => void;
++  onImportOPDS: () => void;
++  onManage: () => void;
++}
++export function LibraryWorkspace(p: LibraryWorkspaceProps) {
++  const [query, setQuery] = React.useState(''),
++    [filter, setFilter] = React.useState<ReadingFilter>('all'),
++    [view, setView] = React.useState('grid'),
++    [selectedKey, setSelectedKey] = React.useState(''),
++    [detailOpen, setDetailOpen] = React.useState(false),
++    [compact, setCompact] = React.useState(() => window.innerWidth <= 1100);
++  const [records, setRecords] = React.useState<Book[]>([]),
++    [loading, setLoading] = React.useState(true),
++    [error, setError] = React.useState(''),
++    [revision, reload] = React.useState(0);
++  const detailTrigger = React.useRef<HTMLElement | null>(null);
++  React.useEffect(() => {
++    p.handleSelectBook(false);
++    p.handleSelectedBooks([]);
++    return () => {
++      p.handleSelectBook(false);
++      p.handleSelectedBooks([]);
++    };
++  }, [p.section, p.shelfTitle, p.handleSelectBook, p.handleSelectedBooks]);
++  React.useEffect(() => {
++    let active = true;
++    setLoading(true);
++    setError('');
++    DatabaseService.getAllRecords('books').then(all => {
++      if (active) setRecords(resolveNativeBooks(p.books || [], all || []));
++    }, reason => {
++      if (active) setError(reason instanceof Error ? reason.message : '书库读取失败');
++    }).finally(() => {
++      if (active) setLoading(false);
++    });
++    return () => {
++      active = false;
++    };
++  }, [p.books, revision]);
++  const [, refresh] = React.useState(0);
++  React.useEffect(() => {
++    const focus = () => refresh(old => old + 1),
++      resize = () => setCompact(window.innerWidth <= 1100);
++    window.addEventListener('focus', focus);
++    window.addEventListener('resize', resize);
++    return () => {
++      window.removeEventListener('focus', focus);
++      window.removeEventListener('resize', resize);
++    };
++  }, []);
++  const locations = ConfigService.getAllMapConfig('recordLocation') || {},
++    recent = ConfigService.getAllListConfig('recentBooks') || [],
++    favorites = ConfigService.getAllListConfig('favoriteBooks') || [],
++    shelfKeys = p.shelfTitle ? (ConfigService.getAllMapConfig('shelfList') || {})[p.shelfTitle] || [] : null;
++  const items = selectNativeBooks(shelfKeys ? records.filter(book => shelfKeys.includes(book.key)) : records, query, filter, p.section, locations, recent, favorites, ConfigService.getAllListConfig('topBooks') || []),
++    selected = items.find(book => book.key === selectedKey) || items[0];
++  const selectedNotes = selected ? (p.notes || []).filter(note => note.bookKey === selected.key).sort((a, b) => b.key.localeCompare(a.key)) : [];
++  const read = (book: Book) => {
++    p.handleReadingBook(book);
++    BookUtil.redirectBook(book);
++  };
++  const title = p.shelfTitle || (p.section === 'recent' ? '最近阅读' : p.section === 'favorite' ? '收藏' : '书库');
++  const inspector = selected ? <BookInspector key={selected.key} book={selected} notes={selectedNotes} location={locations[selected.key] || {}} onRead={read} onOpenNotes={p.onOpenNotes} /> : <p className={css.empty}>选中一本书，查看详情与笔记。</p>;
++  return <section className={css.library} aria-label={title}><div className={css.libraryMain}><header className={css.heading}><div><h1>{title}</h1><p>{loading ? '正在读取书库…' : `${items.length} 本图书`}</p></div><Input className={css.search} type="search" aria-label="搜索书名、作者" placeholder="搜索书名、作者或关键词" value={query} onChange={e => setQuery(e.currentTarget.value)} /><Menu trigger={<Button variant="solid" tone="accent">导入图书</Button>} actions={[{
++          id: 'local',
++          label: '导入本地图书',
++          onSelect: p.onImport
++        }, {
++          id: 'cloud',
++          label: '从云端导入',
++          onSelect: p.onImportCloud
++        }, {
++          id: 'opds',
++          label: '从 OPDS 导入',
++          onSelect: p.onImportOPDS
++        }, {
++          id: 'shelves',
++          label: '管理书架',
++          group: 'organize',
++          onSelect: p.onManage
++        }]} /></header><div className={css.toolbar}>{p.isSelectBook ? <BatchActions books={records} visibleBooks={items} selectedBooks={p.selectedBooks} searchResults={items} isSearch={!!query} handleSelectBook={p.handleSelectBook} handleSelectedBooks={p.handleSelectedBooks} handleAddDialog={p.handleAddDialog} handleDeleteDialog={p.handleDeleteDialog} t={text => text} /> : <><ToggleGroup.Root type="single" value={filter} onValueChange={v => {
++            if (v) setFilter((v as ReadingFilter));
++          }} aria-label="阅读状态" attached><ToggleGroup.Item value="all">全部</ToggleGroup.Item><ToggleGroup.Item value="reading">在读</ToggleGroup.Item><ToggleGroup.Item value="finished">已读</ToggleGroup.Item></ToggleGroup.Root><ToggleGroup.Root type="single" value={view} onValueChange={v => {
++            if (v) setView(v);
++          }} aria-label="书库视图" attached><ToggleGroup.Item iconOnly value="grid" aria-label="网格视图"><ReaderIcon name="grid" /></ToggleGroup.Item><ToggleGroup.Item iconOnly value="list" aria-label="列表视图"><ReaderIcon name="list" /></ToggleGroup.Item></ToggleGroup.Root></>}</div><div className={css.libraryScroll}>{loading ? <p className={css.empty} role="status">正在读取书库…</p> : error ? <div className={css.empty}><Message error>{error}</Message><Button onClick={() => reload(old => old + 1)}>重试读取</Button></div> : <><div className={view === 'grid' ? css.books : css.bookList}>{items.map(book => {
++              const active = p.isSelectBook ? p.selectedBooks.includes(book.key) : selected?.key === book.key;
++              return <article className={`${css.book}${active ? ' ' + css.selected : ''}`} key={book.key}><Button asChild variant="ghost" className={css.bookSelect}><button type="button" aria-label={`${p.isSelectBook ? '选择图书' : '查看详情'}：${book.name}`} aria-pressed={active} onClick={event => {
++                    if (p.isSelectBook) p.handleSelectedBooks(toggleNativeSelection(p.selectedBooks, book.key));else {
++                      detailTrigger.current = event.currentTarget;
++                      setSelectedKey(book.key);
++                      setDetailOpen(true);
++                    }
++                  }} onDoubleClick={() => {
++                    if (!p.isSelectBook) read(book);
++                  }}><div className={css.bookCover}><BookCover book={book} /></div><div className={css.bookCopy}><h2 title={book.name}>{book.name}</h2><p>{book.author || '未知作者'}</p><BookProgress value={locations[book.key]?.percentage} label={`${book.name} 阅读进度`} /></div></button></Button>{!p.isSelectBook && <div className={css.bookActions}><ReaderBookActionMenu book={book}><Button size="sm" variant="ghost" aria-label={`更多操作：${book.name}`}><ReaderIcon name="more" /></Button></ReaderBookActionMenu></div>}</article>;
++            })}</div>{!items.length && <div className={css.empty}><h2>{query ? '没有找到图书' : filter === 'finished' ? '还没有已读图书' : filter === 'reading' ? '还没有在读图书' : p.section === 'favorite' ? '收藏喜欢的图书' : p.section === 'recent' ? '从一本书开始' : '你的书库，从这里开始'}</h2><p>{query ? '试试其他书名或作者。' : '导入图书后，选中封面即可查看详情并开始阅读。'}</p>{query || filter !== 'all' ? <Button onClick={() => {
++              setQuery('');
++              setFilter('all');
++            }}>清除筛选</Button> : <Button onClick={p.onImport}>导入图书</Button>}</div>}</>}</div></div>{!compact && <aside className={css.inspector} aria-label="图书详情">{inspector}</aside>}{compact && <Drawer open={detailOpen && !!selected && !p.isSelectBook} label="图书详情" triggerRef={detailTrigger} onClose={() => setDetailOpen(false)}>{inspector}</Drawer>}</section>;
++}
+diff --git a/src/reader-ui/library/ShelfPanel.tsx b/src/reader-ui/library/ShelfPanel.tsx
+index ac4a5c4..087918f 100644
+--- a/src/reader-ui/library/ShelfPanel.tsx
++++ b/src/reader-ui/library/ShelfPanel.tsx
+@@ -56,10 +56,14 @@ export function ShelfPanel({
+ }
+ export function ShelfManager({
+   onClose,
+-  onOpen
++  onOpen,
++  onRenamed,
++  onRemoved
+ }: {
+   onClose: () => void;
+   onOpen: (name: string) => void;
++  onRenamed?: (from: string, to: string) => void;
++  onRemoved?: (name: string) => void;
+ }) {
+   const commands = React.useMemo(() => createShelfCommands(ConfigService), []),
+     [revision, refresh] = React.useState(0),
+@@ -68,6 +72,10 @@ export function ShelfManager({
+     [editing, setEditing] = React.useState<string | null>(null),
+     [renamed, setRenamed] = React.useState(''),
+     [removing, setRemoving] = React.useState<string | null>(null);
++  const renameTrigger = React.useRef<HTMLElement>(null),
++    createTrigger = React.useRef<HTMLElement>(null),
++    renameInput = React.useRef<HTMLInputElement>(null);
++  const [focusName, setFocusName] = React.useState('');
+   const names = React.useMemo(() => commands.list(), [commands, revision]),
+     map = ConfigService.getAllMapConfig('shelfList') || {};
+   const run = (job: () => void) => {
+@@ -88,14 +96,23 @@ export function ShelfManager({
+     [next[index], next[target]] = [next[target], next[index]];
+     run(() => commands.reorder(next));
+   };
+-  return <><Dialog open label="管理书架" description="整理书架名称和顺序。删除书架会保留图书。" onClose={onClose}><div className={css.form}><Field label="新建书架"><Input value={newName} onChange={e => setNewName(e.currentTarget.value)} /></Field><Button onClick={() => {
++  return <><Dialog open label="管理书架" description="整理书架名称和顺序。删除书架会保留图书。" onClose={onClose}><div className={css.form}><Field label="新建书架"><Input value={newName} onChange={e => setNewName(e.currentTarget.value)} /></Field><Button ref={createTrigger} onClick={() => {
+           if (run(() => commands.create(newName))) setNewName('');
+-        }}>创建书架</Button>{error && <Message error>{error}</Message>}{!names.length && <Message>还没有书架。</Message>}{names.map((name, index) => <div className={css.shelfRow} key={name}><strong>{name} · {(map[name] || []).length} 本</strong><div className={css.shelfActions}><Button onClick={() => onOpen(name)}>打开</Button><Button disabled={index === 0} aria-label={`上移书架：${name}`} onClick={() => move(index, -1)}>上移</Button><Button disabled={index === names.length - 1} aria-label={`下移书架：${name}`} onClick={() => move(index, 1)}>下移</Button><Button onClick={() => {
++        }}>创建书架</Button>{error && <Message error>{error}</Message>}{!names.length && <Message>还没有书架。</Message>}{names.map((name, index) => <div className={css.shelfRow} key={name}><strong>{name} · {(map[name] || []).length} 本</strong><div className={css.shelfActions}><Button onClick={() => onOpen(name)}>打开</Button><Button disabled={index === 0} aria-label={`上移书架：${name}`} onClick={() => move(index, -1)}>上移</Button><Button disabled={index === names.length - 1} aria-label={`下移书架：${name}`} onClick={() => move(index, 1)}>下移</Button><Button ref={name === focusName ? renameTrigger : undefined} onClick={event => {
++              (renameTrigger as React.MutableRefObject<HTMLElement | null>).current = event.currentTarget;
++              setFocusName(name);
+               setEditing(name);
+               setRenamed(name);
+-            }}>重命名</Button><Button tone="danger" onClick={() => setRemoving(name)}>删除书架</Button></div></div>)}</div></Dialog><Dialog open={editing !== null} label="重命名书架" onClose={() => setEditing(null)} footer={<><Button onClick={() => setEditing(null)}>取消</Button><Button variant="solid" tone="accent" onClick={() => {
+-        if (editing && run(() => commands.rename(editing, renamed))) setEditing(null);
+-      }}>保存名称</Button></>}><Field label="书架名称"><Input value={renamed} onChange={e => setRenamed(e.currentTarget.value)} /></Field>{error && <Message error>{error}</Message>}</Dialog><Dialog open={removing !== null} label="删除这个书架？" onClose={() => setRemoving(null)} footer={<><Button onClick={() => setRemoving(null)}>保留书架</Button><Button tone="danger" variant="solid" onClick={() => {
+-        if (removing && run(() => commands.remove(removing))) setRemoving(null);
++            }}>重命名</Button><Button tone="danger" onClick={() => setRemoving(name)}>删除书架</Button></div></div>)}</div></Dialog><Dialog triggerRef={renameTrigger} initialFocus={renameInput} open={editing !== null} label="重命名书架" onClose={() => setEditing(null)} footer={<><Button onClick={() => setEditing(null)}>取消</Button><Button variant="solid" tone="accent" onClick={() => {
++        if (editing && run(() => commands.rename(editing, renamed))) {
++          setFocusName(renamed.trim());
++          onRenamed?.(editing, renamed.trim());
++          setEditing(null);
++        }
++      }}>保存名称</Button></>}><Field label="书架名称"><Input ref={renameInput} value={renamed} onChange={e => setRenamed(e.currentTarget.value)} /></Field>{error && <Message error>{error}</Message>}</Dialog><Dialog triggerRef={createTrigger} open={removing !== null} label="删除这个书架？" onClose={() => setRemoving(null)} footer={<><Button onClick={() => setRemoving(null)}>保留书架</Button><Button tone="danger" variant="solid" onClick={() => {
++        if (removing && run(() => commands.remove(removing))) {
++          onRemoved?.(removing);
++          setRemoving(null);
++        }
+       }}>删除书架</Button></>}>“{removing}”中的图书和阅读记录将保留。</Dialog></>;
+ }
+diff --git a/src/reader-ui/overlays/Drawer.tsx b/src/reader-ui/overlays/Drawer.tsx
+index a18de97..564cca4 100644
+--- a/src/reader-ui/overlays/Drawer.tsx
++++ b/src/reader-ui/overlays/Drawer.tsx
+@@ -2,21 +2,25 @@ import React from 'react';
+ import { Drawer as BrickDrawer } from '@flowstack-ui/brick';
+ import { Button } from '../primitives/Controls';
+ import { useAppearance } from '../theme/AppearanceProvider';
+-import { useOverlayContainer } from './OverlayProvider';
++import { OverlayProvider, useOverlayContainer } from './OverlayProvider';
+ import tokens from '../theme/tokens.module.css';
++import css from './TaskSurface.module.css';
+ import type { DialogProps } from './Dialog';
+ export function Drawer({
+   open,
+   label,
+   onClose,
+   children,
+-  footer
++  footer,
++  triggerRef,
++  initialFocus,
++  description
+ }: DialogProps) {
+   const {
+     mode
+   } = useAppearance();
+   const container = useOverlayContainer();
+-  return <BrickDrawer.Root open={open} onOpenChange={value => {
+-    if (!value) onClose('outside');
+-  }}><BrickDrawer.Portal container={container}><BrickDrawer.Overlay className={tokens.scope} data-ui-mode={mode} /><BrickDrawer.Content className={tokens.scope} data-ui-mode={mode} aria-describedby={undefined}><BrickDrawer.Header><BrickDrawer.Title>{label}</BrickDrawer.Title><BrickDrawer.Close asChild><Button variant="ghost">关闭</Button></BrickDrawer.Close></BrickDrawer.Header><BrickDrawer.Body>{children}</BrickDrawer.Body>{footer && <BrickDrawer.Footer>{footer}</BrickDrawer.Footer>}</BrickDrawer.Content></BrickDrawer.Portal></BrickDrawer.Root>;
++  return <BrickDrawer.Root open={open} onOpenChange={(value, reason) => {
++    if (!value) onClose(reason === 'escapeKeyDown' ? 'escape' : reason === 'backdropClick' ? 'outside' : 'action');
++  }}><BrickDrawer.Portal container={container}><BrickDrawer.Overlay className={tokens.scope} data-ui-mode={mode} /><BrickDrawer.Content size="lg" finalFocus={triggerRef} initialFocus={initialFocus} className={tokens.scope} data-ui-mode={mode} aria-describedby={undefined}><BrickDrawer.Header><div className={css.heading}><div className={css.headingText}><BrickDrawer.Title>{label}</BrickDrawer.Title>{description && <BrickDrawer.Description>{description}</BrickDrawer.Description>}</div><BrickDrawer.Close asChild><Button variant="ghost" aria-label={'关闭' + label}>关闭</Button></BrickDrawer.Close></div></BrickDrawer.Header><BrickDrawer.Body><OverlayProvider>{children}</OverlayProvider></BrickDrawer.Body>{footer && <BrickDrawer.Footer>{footer}</BrickDrawer.Footer>}</BrickDrawer.Content></BrickDrawer.Portal></BrickDrawer.Root>;
+ }
+diff --git a/src/reader-ui/primitives/ReaderIcon.tsx b/src/reader-ui/primitives/ReaderIcon.tsx
+new file mode 100644
+index 0000000..3b660d5
+--- /dev/null
++++ b/src/reader-ui/primitives/ReaderIcon.tsx
+@@ -0,0 +1,21 @@
++import React from 'react';
++const paths: Record<string, React.ReactNode> = {
++  library: <><rect x="4" y="3" width="16" height="6" rx="1.5" /><rect x="4" y="15" width="16" height="6" rx="1.5" /><path d="M4 12h16" /></>,
++  recent: <><circle cx="12" cy="12" r="9" /><path d="M12 6v6l4 2" /></>,
++  heart: <path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21l8.8-8.6a5.5 5.5 0 0 0 0-7.8Z" />,
++  knowledge: <><path d="m4 20 4-1 12-12-3-3L5 16l-1 4Z M14 7l3 3 M3 22h18" /></>,
++  folder: <path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" />,
++  settings: <><path d="m9 3-1 3-3 1-2 3 2 3v3l3 2 1 3h4l1-3 3-2v-3l2-3-2-3-3-1-1-3Z" /><circle cx="11" cy="12" r="3" /></>,
++  trash: <><path d="M4 6h16 M9 6V3h6v3 M6 6l1 15h10l1-15 M10 10v7 M14 10v7" /></>,
++  grid: <><rect x="3" y="3" width="7" height="7" rx="1" /><rect x="14" y="3" width="7" height="7" rx="1" /><rect x="3" y="14" width="7" height="7" rx="1" /><rect x="14" y="14" width="7" height="7" rx="1" /></>,
++  list: <path d="M7 5h14 M7 12h14 M7 19h14 M3 5h.01 M3 12h.01 M3 19h.01" />,
++  more: <><circle cx="12" cy="5" r="1" /><circle cx="12" cy="12" r="1" /><circle cx="12" cy="19" r="1" /></>,
++  book: <><path d="M3 4h6a3 3 0 0 1 3 3v14a4 4 0 0 0-4-2H3Z M21 4h-6a3 3 0 0 0-3 3v14a4 4 0 0 1 4-2h5Z" /></>
++};
++export function ReaderIcon({
++  name
++}: {
++  name: string;
++}) {
++  return <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">{paths[name] || paths.book}</svg>;
++}
+-- 
+2.50.1 (Apple Git-155)
+

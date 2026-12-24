@@ -1,0 +1,151 @@
+diff --git a/src/reader-ui/adapters/navigationCommands.ts b/src/reader-ui/adapters/navigationCommands.ts
+--- a/src/reader-ui/adapters/navigationCommands.ts
++++ b/src/reader-ui/adapters/navigationCommands.ts
+@@ -1,3 +1,6 @@
++import type Note from '../../models/Note';
++import type Bookmark from '../../models/Bookmark';
++
+ export function parseSavedLocation(cfi:string):any {
+  let location:any;
+  try {location=JSON.parse(cfi);}catch{
+@@ -7,11 +10,30 @@
+  if(!location||typeof location!=='object'||Array.isArray(location)||!(location.cfi||location.chapterHref||Number.isFinite(location.page)||Number.isFinite(location.percentage)||Number.isFinite(location.chapterDocIndex)))throw new Error('保存的位置无效，请重新选择原文');
+  return {...location,count:Object.prototype.hasOwnProperty.call(location,'cfi')?'ignore':location.count};
+ }
+-export async function loadReadingMarks(bookKey:string,tab:string,index:any[],store:{getRecord:(key:string,table:string)=>Promise<any>}):Promise<any[]> {
+- const own=(index || []).filter(item=>item.bookKey===bookKey);
+- if(tab==='bookmarks')return [...own].reverse();
+- const records=await Promise.all(own.map(item=>store.getRecord(item.key,'notes')));
+- return records.filter(item=>item?.bookKey===bookKey);
++type ReadingMarkSort = { sort: number; order: number };
++interface ReadingMarkStore {
++ getRecordsByBookKey: (bookKey: string, table: string) => Promise<Note[]>;
++}
++
++export async function loadReadingMarks(
++ bookKey: string, tab: string, bookmarks: Bookmark[], store: ReadingMarkStore,
++ sortCode?: ReadingMarkSort
++): Promise<Array<Note | Bookmark>> {
++ if (tab === 'bookmarks') return bookmarks.filter(item => item.bookKey === bookKey).reverse();
++
++ const records = await store.getRecordsByBookKey(bookKey, 'notes');
++ const matches = (records || []).filter(item => {
++  if (item.bookKey !== bookKey) return false;
++  const body = item.notes?.trim();
++  return tab === 'notes' ? Boolean(body && body !== 'annotation') : Boolean(item.text?.trim());
++ });
++ const useProgress = sortCode?.sort === 2;
++ const direction = sortCode?.order === 1 ? 1 : -1;
++ const sortValue = (item: Note) => {
++  if (useProgress) return Number(item.percentage) || 0;
++  return Number(item.key) || Number(new Date(item.date?.year, (item.date?.month ?? 1) - 1, item.date?.day)) || 0;
++ };
++ return matches.sort((left, right) => direction * (sortValue(left) - sortValue(right)));
+ }
+ export function createNavigationCommands({bookKey,rendition,isCurrent,onHistory,searchStyle}:{bookKey:string;rendition:any;isCurrent:()=>boolean;onHistory:(position:any)=>void;searchStyle:()=>any}) {
+  let busy=false;
+diff --git a/src/reader-ui/reader/BookmarksPanel.tsx b/src/reader-ui/reader/BookmarksPanel.tsx
+--- a/src/reader-ui/reader/BookmarksPanel.tsx
++++ b/src/reader-ui/reader/BookmarksPanel.tsx
+@@ -14,13 +14,17 @@
+  const mounted=React.useRef(true),live=React.useRef(props),pending=React.useRef(false),deleteTrigger=React.useRef<HTMLElement>(null);live.current=props;
+  React.useEffect(()=>{const changed=(e:Event)=>{if((e as CustomEvent).detail?.bookKey===props.currentBook.key)retry();};window.addEventListener('reader-center:annotations-updated',changed);return()=>window.removeEventListener('reader-center:annotations-updated',changed);},[props.currentBook.key]);
+  const rendition=props.htmlBook?.key===props.currentBook.key?props.htmlBook.rendition:null;
+- const index=props.currentTab==='bookmarks'?props.bookmarks:props.currentTab==='notes'?props.notes:props.highlights;
++ const isBookmarkTab=props.currentTab==='bookmarks';
++ const bookmarkIndex=isBookmarkTab?props.bookmarks:undefined;
++ const noteRevision=isBookmarkTab?undefined:props.notes;
++ const highlightRevision=isBookmarkTab?undefined:props.highlights;
++ const sortCode=isBookmarkTab?undefined:props.noteSortCode;
+  React.useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;};},[]);
+  React.useEffect(()=>{
+   let active=true;setLoading(true);setError('');setRecords([]);setQuery('');setConfirm(null);
+-  loadReadingMarks(props.currentBook.key,props.currentTab,index,DatabaseService).then(items=>{if(active){setRecords(items);setLoading(false);}},reason=>{if(active){setError(reason instanceof Error?reason.message:'读取失败，请重试');setLoading(false);}});
++  loadReadingMarks(props.currentBook.key,props.currentTab,bookmarkIndex || [],DatabaseService,sortCode).then(items=>{if(active){setRecords(items);setLoading(false);}},reason=>{if(active){setError(reason instanceof Error?reason.message:'读取失败，请重试');setLoading(false);}});
+   return()=>{active=false;};
+- },[props.currentBook.key,props.currentTab,index,revision]);
++ },[props.currentBook.key,props.currentTab,bookmarkIndex,noteRevision,highlightRevision,sortCode,revision]);
+  const commands=React.useMemo(()=>createNavigationCommands({bookKey:props.currentBook.key,rendition,
+   isCurrent:()=>mounted.current&&live.current.currentBook.key===props.currentBook.key&&live.current.htmlBook?.rendition===rendition,
+   onHistory:position=>live.current.handleJumpPosition(position),searchStyle:()=>({})
+diff --git a/src/containers/lists/navList/index.tsx b/src/containers/lists/navList/index.tsx
+--- a/src/containers/lists/navList/index.tsx
++++ b/src/containers/lists/navList/index.tsx
+@@ -9,6 +9,7 @@
+     highlights: state.reader.highlights,
+     bookmarks: state.reader.bookmarks,
+     notes: state.reader.notes,
++    noteSortCode: state.manager.noteSortCode,
+   };
+ };
+ const actionCreator = { handleShowBookmark, handleJumpPosition,handleFetchNotes,handleFetchBookmarks };
+diff --git a/src/containers/lists/navList/interface.tsx b/src/containers/lists/navList/interface.tsx
+--- a/src/containers/lists/navList/interface.tsx
++++ b/src/containers/lists/navList/interface.tsx
+@@ -9,6 +9,7 @@
+   bookmarks: BookmarkModel[];
+   notes: NoteModel[];
+   highlights: NoteModel[];
++  noteSortCode?: { sort: number; order: number };
+   htmlBook: HtmlBookModel;
+   currentTab: string;
+   handleShowBookmark: (isShowBookmark: boolean) => void;
+diff --git a/src/reader-ui/adapters/navigationCommands.test.ts b/src/reader-ui/adapters/navigationCommands.test.ts
+--- a/src/reader-ui/adapters/navigationCommands.test.ts
++++ b/src/reader-ui/adapters/navigationCommands.test.ts
+@@ -14,9 +14,18 @@
+  await expect(commands.jump({...mark,bookKey:'b'})).rejects.toThrow('当前图书');
+  const result=await commands.search('  测试  ');expect(rendition.doSearch).toHaveBeenCalledWith('测试');expect(result[0].excerpt).toBe('<b>text</b>');
+ });
+-it('hydrates only indexed marks belonging to the current book and never falls back to all records',async()=>{
+- const store={getRecord:jest.fn(async(key:string)=>({key,bookKey:key==='wrong'?'b':'a',text:'原文'}))};
+- expect(await loadReadingMarks('a','notes',[],store)).toEqual([]);expect(store.getRecord).not.toHaveBeenCalled();
+- const result=await loadReadingMarks('a','notes',[{key:'one',bookKey:'a'},{key:'foreign',bookKey:'b'},{key:'wrong',bookKey:'a'}],store);
+- expect(result.map(m=>m.key)).toEqual(['one']);expect(store.getRecord).toHaveBeenCalledTimes(2);
++it('loads all saved text marks for the current book and keeps thoughts available under notes', async () => {
++ const marks = [
++  { key: '1', bookKey: 'a', text: '普通划线', notes: '', percentage: '0.2' },
++  { key: '2', bookKey: 'a', text: '带笔记的划线', notes: '我的想法', percentage: '0.4' },
++  { key: '3', bookKey: 'a', text: '旧版划线', notes: 'annotation', percentage: '0.3' },
++  { key: '4', bookKey: 'a', text: '', notes: '只有笔记', percentage: '0.5' },
++  { key: '5', bookKey: 'b', text: '其他图书', notes: '其他笔记' },
++ ];
++ const store = { getRecordsByBookKey: jest.fn().mockResolvedValue(marks) };
++ const highlights = await loadReadingMarks('a', 'highlights', [], store, { sort: 2, order: 1 });
++ expect(highlights.map(mark => mark.key)).toEqual(['1', '3', '2']);
++ expect(store.getRecordsByBookKey).toHaveBeenCalledWith('a', 'notes');
++ const notes = await loadReadingMarks('a', 'notes', [], store);
++ expect(notes.map(mark => mark.key)).toEqual(['4', '2']);
+ });
+diff --git a/src/reader-ui/reader/BookmarksPanel.test.tsx b/src/reader-ui/reader/BookmarksPanel.test.tsx
+--- a/src/reader-ui/reader/BookmarksPanel.test.tsx
++++ b/src/reader-ui/reader/BookmarksPanel.test.tsx
+@@ -5,7 +5,7 @@
+ import DatabaseService from '../../utils/storage/databaseService';
+ declare const it:any,expect:any,jest:any;
+ (globalThis as any).IS_REACT_ACT_ENVIRONMENT=true;
+-jest.mock('../../utils/storage/databaseService',()=>({__esModule:true,default:{getRecord:require('@jest/globals').jest.fn(),deleteRecord:require('@jest/globals').jest.fn(),saveRecord:require('@jest/globals').jest.fn()}}));
++jest.mock('../../utils/storage/databaseService',()=>({__esModule:true,default:{getRecordsByBookKey:require('@jest/globals').jest.fn(),getRecord:require('@jest/globals').jest.fn(),deleteRecord:require('@jest/globals').jest.fn(),saveRecord:require('@jest/globals').jest.fn()}}));
+ jest.mock('../../utils/reader/readerCenterAnnotationBridge',()=>({postAnnotationDelete:require('@jest/globals').jest.fn()}));
+ jest.mock('../../assets/lib/kookit-extra-browser.min',()=>({ConfigService:{}}));
+ jest.mock('../primitives/Controls',()=>({Button:({children,...props}:any)=><button {...props}>{children}</button>,Input:(props:any)=><input {...props}/>,Message:({children,error}:any)=><p role={error?'alert':'status'}>{children}</p>}));
+@@ -22,3 +22,19 @@
+  await act(async()=>Simulate.click(button('确认删除')));expect(props.handleFetchBookmarks).toHaveBeenCalledTimes(1);expect(el.querySelector('[role="dialog"]')).toBeNull();expect(el.textContent).toContain('本书暂无书签');
+  await act(async()=>root.unmount());el.remove();
+ });
++
++it('shows saved highlights even when the reader index is empty and reloads on sync', async () => {
++ const store = DatabaseService.getRecordsByBookKey as any;
++ store.mockResolvedValueOnce([{key:'mark',bookKey:'a',text:'已保存划线',notes:'我的笔记'}])
++  .mockResolvedValueOnce([{key:'mark',bookKey:'a',text:'同步后的划线',notes:''}]);
++ const el = document.createElement('div');
++ document.body.append(el);
++ const root = createRoot(el);
++ const props: any = {currentBook:{key:'a'},currentTab:'highlights',notes:[],highlights:[],bookmarks:[]};
++ await act(async () => root.render(<BookmarksPanel {...props}/>));
++ expect(el.querySelector('blockquote')?.textContent).toBe('已保存划线');
++ await act(async () => window.dispatchEvent(new CustomEvent('reader-center:annotations-updated',{detail:{bookKey:'a'}})));
++ expect(el.querySelector('blockquote')?.textContent).toBe('同步后的划线');
++ await act(async () => root.unmount());
++ el.remove();
++});

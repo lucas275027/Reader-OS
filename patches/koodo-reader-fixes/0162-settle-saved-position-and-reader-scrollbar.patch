@@ -1,0 +1,140 @@
+diff --git a/src/containers/viewer/component.tsx b/src/containers/viewer/component.tsx
+--- a/src/containers/viewer/component.tsx
++++ b/src/containers/viewer/component.tsx
+@@ -269,6 +269,9 @@
+       );
+     } else {
+       window.currentBookKey = "";
++    }
++    if (format === "EPUB" && !pageArea.querySelector("iframe")) {
++      pageArea.dataset.readerRestoring = "";
+     }
+     this.props.handleHtmlBook(null);
+     if (this.state.rendition) {
+@@ -399,7 +402,11 @@
+         await rendition.renderTo(pageArea);
+       }
+ 
+-      await this.handleRest(rendition);
++      try {
++        await this.handleRest(rendition);
++      } finally {
++        delete pageArea.dataset.readerRestoring;
++      }
+       this.props.handleReadingState(true);
+ 
+       ConfigService.setListConfig(this.props.currentBook.key, "recentBooks");
+diff --git a/src/pages/reader/component.tsx b/src/pages/reader/component.tsx
+--- a/src/pages/reader/component.tsx
++++ b/src/pages/reader/component.tsx
+@@ -937,7 +937,7 @@
+       ),
+     };
+     return (
+-      <div className={`viewer ${readerSurface.surface}`} data-reader-ui-theme={readerChromeTheme} data-reader-split={canDock ? paneLayout || "ready" : undefined} data-reader-document-flow={this.props.currentBook.format === "EPUB" && this.props.readerMode === "scroll" ? "" : undefined} data-reader-document-spread={this.props.currentBook.format === "EPUB" && this.props.readerMode === "double" ? "" : undefined} data-reader-book-page={this.props.currentBook.key} data-reader-book-ready={this.props.htmlBook?.key === this.props.currentBook.key} style={readerShellStyle}>
++      <div className={`viewer ${readerSurface.surface}`} data-reader-ui-theme={readerChromeTheme} data-reader-split={canDock ? paneLayout || "ready" : undefined} data-reader-document-flow={this.props.currentBook.format === "EPUB" && this.props.readerMode === "scroll" ? "" : undefined} data-reader-document-paged={this.props.currentBook.format === "EPUB" && this.props.readerMode !== "scroll" ? "" : undefined} data-reader-document-spread={this.props.currentBook.format === "EPUB" && this.props.readerMode === "double" ? "" : undefined} data-reader-book-page={this.props.currentBook.key} data-reader-book-ready={this.props.htmlBook?.key === this.props.currentBook.key} style={readerShellStyle}>
+         <Tooltip id="my-tooltip" style={{ zIndex: 25 }} />
+ 
+         <ReaderPaperThemeSync bookKey={this.props.currentBook.key} onBackground={this.props.handleBackgroundColor} onRender={this.props.renderBookFunc}/>
+diff --git a/src/reader-ui/reader/ReaderSurface.module.css b/src/reader-ui/reader/ReaderSurface.module.css
+--- a/src/reader-ui/reader/ReaderSurface.module.css
++++ b/src/reader-ui/reader/ReaderSurface.module.css
+@@ -76,12 +76,26 @@
+  width:var(--reader-book-width) !important;
+  margin-inline:auto !important;
+ }
++/* A paged book already exposes its position in the footer. */
++.surface[data-reader-document-paged] :global(#page-area.html-viewer-page) {
++ scrollbar-width:none;
++}
++.surface[data-reader-document-paged] :global(#page-area.html-viewer-page::-webkit-scrollbar) {
++ display:none;
++}
++.surface :global(#page-area[data-reader-restoring] iframe) { visibility:hidden; }
++
++.surface[data-reader-document-flow] :global(.scrolling-html-viewer-page) {
++ --reader-scroll-thumb:color-mix(in srgb, var(--ui-secondary) 28%, transparent);
++ scrollbar-color:var(--reader-scroll-thumb) transparent;
++}
+ .surface[data-reader-document-flow] :global(.scrolling-html-viewer-page:hover),
+ .surface[data-reader-document-flow] :global(.scrolling-html-viewer-page:focus-within) {
+- scrollbar-color:color-mix(in srgb, var(--ui-secondary) 55%, transparent) transparent;
++ --reader-scroll-thumb:color-mix(in srgb, var(--ui-secondary) 44%, transparent);
+ }
++.surface[data-reader-document-flow] :global(.scrolling-html-viewer-page::-webkit-scrollbar-thumb),
+ .surface[data-reader-document-flow] :global(.scrolling-html-viewer-page:hover::-webkit-scrollbar-thumb) {
+- background:color-mix(in srgb, var(--ui-secondary) 55%, transparent);
++ background:var(--reader-scroll-thumb);
+ }
+ @media (forced-colors:active) {
+  .surface[data-reader-document-flow] :global(.scrolling-html-viewer-page) { scrollbar-color:auto; }
+diff --git a/src/reader-ui/adapters/navigationCommands.ts b/src/reader-ui/adapters/navigationCommands.ts
+--- a/src/reader-ui/adapters/navigationCommands.ts
++++ b/src/reader-ui/adapters/navigationCommands.ts
+@@ -34,8 +34,14 @@
+   jump:async(item:{bookKey?:string;cfi:string},highlight=false)=>{
+    ready();if(item.bookKey&&item.bookKey!==bookKey)throw new Error('该位置不属于当前图书');
+    if(busy)throw new Error('正在定位，请稍候');const position=parseSavedLocation(item.cfi);busy=true;
+-   try{const previous=rendition.getPosition();await rendition.goToPosition(JSON.stringify(position));if(!isCurrent())return;onHistory(previous);if(highlight&&position.keyword)await rendition.highlightSearchNode(position.keyword,searchStyle());}
+-   finally{busy=false;}
++   try {
++    const current = rendition.getPosition();
++    const previous = current && typeof current === "object" ? { ...current } : current;
++    await rendition.goToPosition(JSON.stringify(position));
++    if (!isCurrent()) return;
++    onHistory(previous);
++    if (highlight && position.keyword) await rendition.highlightSearchNode(position.keyword, searchStyle());
++   } finally { busy = false; }
+   }
+  };
+ }
+diff --git a/src/reader-ui/adapters/enginePagination.test.ts b/src/reader-ui/adapters/enginePagination.test.ts
+--- a/src/reader-ui/adapters/enginePagination.test.ts
++++ b/src/reader-ui/adapters/enginePagination.test.ts
+@@ -30,7 +30,7 @@
+  expect(create.mock.calls[0].slice(1)).toEqual([800,500]);expect(columns).toHaveBeenCalledTimes(1);expect(columns.mock.calls[0][1]).toBe('double');expect(result.chapterPages).toEqual([4]);
+ });
+ 
+-it('keeps the old chapter visible while loading and locates an anchor without resetting the iframe', async () => {
++it('preserves the visible chapter during loading and supports a deferred saved position', async () => {
+  const doc=document.implementation.createHTMLDocument('reader');
+  doc.body.innerHTML='<p>Previous chapter</p>';
+  const previous=doc.body.firstElementChild;
+@@ -59,7 +59,37 @@
+   expect(doc.getElementById('first.part')).toBe(first);
+   expect(loadChapter).toHaveBeenCalledTimes(1);
+   expect(scroll.mock.instances).toEqual([first,doc.getElementById('second:part')]);
++  await handleRenderChapter(1,'Second','two.xhtml',chapters,host,'scroll','EPUB',position,doc,iframe,false);
++  expect(loadChapter).toHaveBeenCalledTimes(1);
++  expect(doc.getElementById('first.part')).toBe(first);
++  expect(scroll).toHaveBeenCalledTimes(2);
+  } finally {
+   HTMLElement.prototype.scrollIntoView=originalScroll;
+  }
+ });
++
++
++it('scrolls to the saved quote once after loading its chapter', async () => {
++ const chapter = jest.fn(async () => {});
++ const scroll = jest.fn(async () => true);
++ const Renderer = load('renders/GeneralRender.ts', name => {
++  if (name.includes('EventEmitter')) return {__esModule: true, default: class {}};
++  if (name.includes('navigationUtil')) return {handleRenderChapter: chapter, handleScrollPosition: scroll};
++  if (name.includes('rangy-core')) return {init: jest.fn()};
++  return {};
++ }).default;
++ const rendition = Object.create(Renderer.prototype);
++ const doc = document.implementation.createHTMLDocument('chapter');
++ Object.assign(rendition, {
++  format: 'EPUB', readerMode: 'double', getDocument: () => doc,
++  getIframe: () => ({}), chapterDocList: [], element: document.createElement('div'),
++  record: jest.fn(), trigger: jest.fn(), addPageAnimation: jest.fn(),
++ });
++ await rendition.goToPosition(JSON.stringify({
++  chapterDocIndex: 1, chapterHref: 'two.xhtml', text: 'Excerpt', count: 'ignore',
++ }));
++ expect(chapter.mock.calls).toHaveLength(1);
++ expect(chapter.mock.calls[0][10]).toBe(false);
++ expect(scroll.mock.calls).toEqual([[rendition.element, 'double', 'Excerpt', 'ignore', 'two.xhtml', undefined, doc]]);
++ expect(rendition.record).toHaveBeenCalledTimes(1);
++});

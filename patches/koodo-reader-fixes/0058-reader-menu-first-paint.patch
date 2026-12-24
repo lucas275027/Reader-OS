@@ -1,0 +1,96 @@
+From f289ad1501d7d0f4683c506b376cc9135a873eee Mon Sep 17 00:00:00 2001
+From: lucas275027 <lucas.yelei@icloud.com>
+Date: Sun, 18 Oct 2026 13:22:38 +0800
+Subject: [PATCH] fix(reader-ui): prevent stale navigation paint and menu
+ entrance sweep
+
+---
+ .../panels/navigationPanel/component.test.tsx |  3 +++
+ .../reader/NavigationWorkspace.test.tsx       | 26 +++++++++++++++++++
+ src/reader-ui/reader/NavigationWorkspace.tsx  |  4 +--
+ src/reader-ui/reader/ReaderPanel.module.css   |  4 +++
+ 4 files changed, 35 insertions(+), 2 deletions(-)
+ create mode 100644 src/reader-ui/reader/NavigationWorkspace.test.tsx
+
+diff --git a/src/containers/panels/navigationPanel/component.test.tsx b/src/containers/panels/navigationPanel/component.test.tsx
+index 5035939..5b2fbe1 100644
+--- a/src/containers/panels/navigationPanel/component.test.tsx
++++ b/src/containers/panels/navigationPanel/component.test.tsx
+@@ -1,9 +1,12 @@
+ import * as navigationPanel from "./component";
+ 
++
++
+ declare const jest: any;
+ declare const describe: any;
+ declare const it: any;
+ declare const expect: any;
++jest.mock("../../../reader-ui/library/BookInspector",()=>({BookCover:()=>null,BookProgress:()=>null}));
+ 
+ jest.mock("../../lists/contentList", () => () => null);
+ jest.mock("../../lists/navList", () => () => null);
+diff --git a/src/reader-ui/reader/NavigationWorkspace.test.tsx b/src/reader-ui/reader/NavigationWorkspace.test.tsx
+new file mode 100644
+index 0000000..bd189b5
+--- /dev/null
++++ b/src/reader-ui/reader/NavigationWorkspace.test.tsx
+@@ -0,0 +1,26 @@
++import React from 'react';
++import {createRoot} from 'react-dom/client';
++import {act} from 'react-dom/test-utils';
++import {NavigationWorkspace} from './NavigationWorkspace';
++declare const jest:any, test:any, expect:any;
++const committedTabs:string[]=[];
++jest.mock('@flowstack-ui/brick',()=>({Tabs:{
++ Root:({value,children}:any)=>{require('react').useLayoutEffect(()=>{committedTabs.push(value);});return <div>{children}</div>;},
++ List:({children}:any)=><div>{children}</div>,Trigger:({children}:any)=><span>{children}</span>,Content:()=>null
++}}));
++jest.mock('../../containers/lists/contentList',()=>()=>null);
++jest.mock('../../containers/lists/navList',()=>()=>null);
++jest.mock('./NavigationSearch',()=>({NavigationSearch:()=>null}));
++jest.mock('../library/BookInspector',()=>({BookCover:()=>null,BookProgress:()=>null}));
++jest.mock('../primitives/Controls',()=>({Button:()=>null,Message:()=>null}));
++jest.mock('../../assets/lib/kookit-extra-browser.min',()=>({ConfigService:{getAllMapConfig:()=>({})}}));
++test('switches requested navigation tab in the first commit, without painting stale contents',()=>{
++ const host=document.createElement('div'),root=createRoot(host);
++ const props:any={currentBook:{key:'test',name:'test'},handleFetchBookmarks:()=>{}};
++ act(()=>root.render(<NavigationWorkspace {...props} requestedTab="contents"/>));
++ committedTabs.length=0;
++ act(()=>root.render(<NavigationWorkspace {...props} requestedTab="notes"/>));
++ expect(committedTabs.length).toBeGreaterThan(0);
++ expect(committedTabs.every(tab=>tab==='notes')).toBe(true);
++ act(()=>root.unmount());
++});
+diff --git a/src/reader-ui/reader/NavigationWorkspace.tsx b/src/reader-ui/reader/NavigationWorkspace.tsx
+index 0bb6094..33b865f 100644
+--- a/src/reader-ui/reader/NavigationWorkspace.tsx
++++ b/src/reader-ui/reader/NavigationWorkspace.tsx
+@@ -16,11 +16,11 @@ export function getNavigationTabForKey(tab:string,key:string):string|null {
+  return key==='ArrowLeft'?NAVIGATION_TABS[(i+3)%4]:key==='ArrowRight'?NAVIGATION_TABS[(i+1)%4]:null;
+ }
+ export function NavigationWorkspace(props:NavigationPanelProps) {
+- const [tab,setTab]=React.useState(props.requestedTab || 'contents'),[error,setError]=React.useState('');
++ const [localTab,setTab]=React.useState('contents'),[error,setError]=React.useState('');
++ const tab=props.requestedTab ?? localTab;
+  const live=React.useRef(props),mounted=React.useRef(true);live.current=props;
+  const rendition=props.htmlBook?.key===props.currentBook.key?props.htmlBook.rendition:null;
+  React.useEffect(()=>{mounted.current=true;props.handleFetchBookmarks();return()=>{mounted.current=false;};},[props.currentBook.key]);
+- React.useEffect(()=>{if(props.requestedTab)setTab(props.requestedTab);},[props.requestedTab]);
+  const commands=React.useMemo(()=>createNavigationCommands({bookKey:props.currentBook.key,rendition,
+   isCurrent:()=>mounted.current&&live.current.currentBook.key===props.currentBook.key&&live.current.htmlBook?.rendition===rendition,
+   onHistory:position=>live.current.handleJumpPosition(position),
+diff --git a/src/reader-ui/reader/ReaderPanel.module.css b/src/reader-ui/reader/ReaderPanel.module.css
+index 36ea3f3..3c9430c 100644
+--- a/src/reader-ui/reader/ReaderPanel.module.css
++++ b/src/reader-ui/reader/ReaderPanel.module.css
+@@ -8,3 +8,7 @@
+ .rail > * { pointer-events:auto; }
+ .scrim.scrim { background:rgba(20,24,30,.14); }
+ @media(max-width:759px) { .panel.panel { border-radius:14px; } .header.header{padding:16px;} .body.body{padding:0 16px 16px;} }
++
++/* Page-aligned menus appear in place; the viewport-edge Drawer entrance would sweep across the rail. */
++.panel.panel[data-state]{transform:none;transition:none;}
++.scrim.scrim[data-state]{opacity:1;transition:none;}
+-- 
+2.50.1 (Apple Git-155)
+
