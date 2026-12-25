@@ -1,3 +1,5 @@
+import { moveReaderData } from './storage/MoveReaderData';
+import { DEFAULT_READER_DATA_FOLDER, normalizeReaderDataFolder, readerDataPaths } from './storage/ReaderDataPaths';
 import type {InlineOfficialView} from './weread/WeReadInlineViewer';
 import {composeNativeWeReadView,WEREAD_NATIVE_VIEW_TYPE,type NativeOfficialView} from './weread/WeReadNativeContainer';
 import {WeReadNativeUnavailableView} from './views/WeReadNativeUnavailableView';
@@ -7,7 +9,7 @@ import {weReadCoverDataUrl} from './weread/WeReadCover';
 import {withWeReadDeadline} from './weread/WeReadDeadline';
 import {WeReadLibraryService,trustedWeReadLink} from './weread/WeReadLibraryService';
 import type {WeReadRequest} from './weread/WeReadProtocol';
-import {VaultReaderStateStore,READER_STATE_FOLDER} from './import/VaultReaderStateStore';
+import {VaultReaderStateStore} from './import/VaultReaderStateStore';
 import { join } from "node:path";
 import { PRODUCT_NAME } from "./product";
 import { ensureVaultFolder } from "./import/ensureVaultFolder";
@@ -22,9 +24,9 @@ import {
   WorkspaceLeaf,
   type View,
 } from "obsidian";
-import { BOOKS_FOLDER, isBookInBooksFolder, isVaultBooksPath } from "./import/VaultBookImport";
+import { isBookInBooksFolder, isVaultBooksPath } from "./import/VaultBookImport";
 import { createObsidianBookVault } from "./import/ObsidianBookVault";
-import {VaultBookMetadataStore,METADATA_FOLDER} from "./import/VaultBookMetadataStore";
+import {VaultBookMetadataStore} from "./import/VaultBookMetadataStore";
 import { VaultBookStore } from "./import/VaultBookStore";
 import {createAnnotationEditorExtension} from "./annotations/AnnotationEditorExtension";
 import { VaultAnnotationStore } from "./annotations/VaultAnnotationStore";
@@ -104,6 +106,8 @@ export default class ReaderCenterPlugin extends Plugin {
   private weReadClient: WeReadOfficialClient | null = null;
   private annotationStore: VaultAnnotationStore | null = null;
   private knowledgeCardStore: VaultKnowledgeCardStore | null = null;
+  private dataFolder = DEFAULT_READER_DATA_FOLDER;
+  private movingDataFolder = false;
   private pluginData: Record<string, unknown> = {};
   private doubaoTtsSettings: DoubaoTtsSettings = { ...DEFAULT_DOUBAO_TTS_SETTINGS };
   private doubaoTtsCredentials: DoubaoTtsCredentialStore | null = null;
@@ -125,6 +129,7 @@ export default class ReaderCenterPlugin extends Plugin {
       loadedData && typeof loadedData === "object" && !Array.isArray(loadedData)
         ? { ...(loadedData as Record<string, unknown>) }
         : {};
+    this.dataFolder = normalizeReaderDataFolder(this.pluginData.readerDataFolder ?? DEFAULT_READER_DATA_FOLDER);
     this.weReadSettings = loadWeReadSettings(this.pluginData);
     this.weReadPocSettings = loadWeReadPocSettings(this.pluginData);
     this.weReadRuntimeActive = true;
@@ -276,16 +281,16 @@ export default class ReaderCenterPlugin extends Plugin {
         await this.app.vault.delete(entry);
       },
     };
-    this.readerStateStore=new VaultReaderStateStore({...textVault,getFiles:()=>this.app.vault.getFiles()});
-    this.weReadLinkStore=new VaultReaderStateStore({...textVault,getFiles:()=>this.app.vault.getFiles()},'Reader Center/Sync/WeRead Links');
-    this.metadataStore=new VaultBookMetadataStore({...textVault,getFiles:()=>this.app.vault.getFiles()});
-    this.annotationStore = new VaultAnnotationStore(textVault);
+    this.readerStateStore=new VaultReaderStateStore({...textVault,getFiles:()=>this.app.vault.getFiles()},readerDataPaths(this.dataFolder).state);
+    this.weReadLinkStore=new VaultReaderStateStore({...textVault,getFiles:()=>this.app.vault.getFiles()},readerDataPaths(this.dataFolder).weReadLinks);
+    this.metadataStore=new VaultBookMetadataStore({...textVault,getFiles:()=>this.app.vault.getFiles()},this.dataFolder);
+    this.annotationStore = new VaultAnnotationStore(textVault,this.dataFolder);
     this.weReadLibrary = new WeReadLibraryService({client:this.weReadClient!,annotations:this.annotationStore,initialCache:this.pluginData.weReadLibraryCache,saveCache:async cache=>{this.pluginData={...this.pluginData,weReadLibraryCache:cache};await this.saveData(this.pluginData);}});
-    this.knowledgeCardStore = new VaultKnowledgeCardStore(textVault);
+    this.knowledgeCardStore = new VaultKnowledgeCardStore(textVault,this.dataFolder);
     void this.annotationStore.migrateLegacyFiles().catch((error) => {
       console.error("Reader Center could not migrate annotation files", error);
     });
-    this.bookStore = new VaultBookStore(createObsidianBookVault(this.app.vault));
+    this.bookStore = new VaultBookStore(createObsidianBookVault(this.app.vault),this.dataFolder);
     await this.bookStore.ensureFolder();
     const runtimeRoot = join(
       this.app.vault.adapter.getBasePath(),
@@ -510,6 +515,55 @@ export default class ReaderCenterPlugin extends Plugin {
     this.doubaoTtsProvider = null;
     this.ttsProvider = null;
     this.ttsAudioCache = null;
+  }
+
+  getReaderDataFolder(): string { return this.dataFolder; }
+
+  async moveReaderDataFolder(value: string): Promise<void> {
+    const target = normalizeReaderDataFolder(value);
+    if (target === this.dataFolder) return;
+    if (this.movingDataFolder) throw new Error('数据文件夹正在移动，请稍候');
+    const source = this.dataFolder;
+    // Check before closing the reader, then recheck inside the migration.
+    if (this.app.vault.getAbstractFileByPath(target) || await this.app.vault.adapter.exists(target)) throw new Error('目标文件夹已存在，不会合并或覆盖');
+    this.movingDataFolder = true;
+    const manager = (this.app as any).plugins;
+    const stores = [this.bookStore, this.annotationStore, this.knowledgeCardStore, this.metadataStore, this.readerStateStore, this.weReadLinkStore];
+    const wasOpen = this.app.workspace.getLeavesOfType(READER_CENTER_VIEW_TYPE).length > 0;
+    let disabled = false;
+    try {
+      // Dispose message sources before waiting for all accepted writes.
+      for (const leaf of this.app.workspace.getLeavesOfType(READER_CENTER_VIEW_TYPE)) await (leaf.view as ReaderCenterView).prepareForDataMove();
+      stores.forEach(store => store?.pauseWrites());
+      await manager.disablePlugin(this.manifest.id);
+      disabled = true;
+      await Promise.all(stores.map(store => store?.settled()));
+      await moveReaderData(source, target, {
+        exists: path => !!this.app.vault.getAbstractFileByPath(path),
+        createFolder: path => ensureVaultFolder(this.app.vault, path),
+        rename: async (from, to) => {
+          const entry = this.app.vault.getAbstractFileByPath(from);
+          if (!entry) throw new Error('数据文件夹不可用');
+          if (await this.app.vault.adapter.exists(to)) throw new Error('目标文件夹已存在，不会覆盖');
+          const configVault = this.app.vault as any;
+          const previous = configVault.getConfig('alwaysUpdateLinks');
+          try {
+            configVault.setConfig('alwaysUpdateLinks', true);
+            await this.app.fileManager.renameFile(entry, to);
+          } finally { configVault.setConfig('alwaysUpdateLinks', previous); }
+        },
+        saveRoot: async root => {
+          const latest = await this.loadData();
+          await this.saveData({ ...(latest || {}), readerDataFolder: root });
+        },
+      });
+    } finally {
+      this.movingDataFolder = false;
+      if (disabled) {
+        await manager.enablePlugin(this.manifest.id);
+        if (wasOpen) (this.app as any).commands.executeCommandById('reader-center:open-reader-center');
+      }
+    }
   }
 
   async testDoubaoTtsConnection(): Promise<ArrayBuffer> {
@@ -891,14 +945,14 @@ export default class ReaderCenterPlugin extends Plugin {
   }
 
   private refreshReadersForPath(path: string): void {
-    if(path!==READER_STATE_FOLDER && !path.startsWith(`${READER_STATE_FOLDER}/`) && !isVaultBooksPath(path) && path!==METADATA_FOLDER && !path.startsWith(`${METADATA_FOLDER}/`)) return;
+    if(path!==readerDataPaths(this.dataFolder).state && !path.startsWith(`${readerDataPaths(this.dataFolder).state}/`) && !isVaultBooksPath(path,this.dataFolder) && path!==readerDataPaths(this.dataFolder).metadata && !path.startsWith(`${readerDataPaths(this.dataFolder).metadata}/`)) return;
     for(const leaf of this.app.workspace.getLeavesOfType(READER_CENTER_VIEW_TYPE)) {
       if(leaf.view instanceof ReaderCenterView) leaf.view.queueVaultSync();
     }
   }
 
   private syncOpenReaderBook(file: TFile): void {
-    if (!isBookInBooksFolder(file.path)) return;
+    if (!isBookInBooksFolder(file.path,this.dataFolder)) return;
     for (const leaf of this.app.workspace.getLeavesOfType(
       READER_CENTER_VIEW_TYPE,
     )) {

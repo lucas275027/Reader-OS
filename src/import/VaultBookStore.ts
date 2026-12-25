@@ -1,6 +1,6 @@
+import { DEFAULT_READER_DATA_FOLDER, readerDataPaths, folderAncestors } from '../storage/ReaderDataPaths';
 import {createHash} from 'node:crypto';
 import {
-  BOOKS_FOLDER,
   isBookInBooksFolder,
   isSupportedVaultBook,
 } from "./VaultBookImport";
@@ -47,12 +47,18 @@ function collisionName(name: string, suffix: number): string {
 export class VaultBookStore {
   private hashes=new Map<string,{size:number;mtime:number;md5:string}>();
   private folderReady: Promise<void> | null = null;
+  private writesPaused = false;
+  pauseWrites(): void { this.writesPaused = true; }
   private writeQueue: Promise<unknown> = Promise.resolve();
 
-  constructor(private readonly vault: BookVault) {}
+  constructor(private readonly vault: BookVault, private readonly root = DEFAULT_READER_DATA_FOLDER) {}
+
+  get folderAliases(): string[] { return readerDataPaths(this.root).bookAliases; }
+  async settled(): Promise<void> { await this.writeQueue; }
 
   private importFolder(): string {
-    return this.vault.getAbstractFileByPath('Reader Center/book') ? 'Reader Center/book' : BOOKS_FOLDER;
+    const paths = readerDataPaths(this.root);
+    return this.vault.getAbstractFileByPath(paths.bookAliases[1]) ? paths.bookAliases[1] : paths.books;
   }
 
   async hasBookHash(md5:string):Promise<boolean> {
@@ -69,7 +75,7 @@ export class VaultBookStore {
   ensureFolder(): Promise<void> {
     if (!this.folderReady) {
       this.folderReady = (async () => {
-        for (const folder of ["Reader Center", this.importFolder()]) {
+        for (const folder of folderAncestors(this.importFolder())) {
           if (!this.vault.getAbstractFileByPath(folder)) {
             await this.vault.createFolder(folder);
           }
@@ -83,10 +89,11 @@ export class VaultBookStore {
   }
 
   listBooks(): VaultBookFile[] {
-    return this.vault.getFiles().filter((file) => isBookInBooksFolder(file.path));
+    return this.vault.getFiles().filter((file) => isBookInBooksFolder(file.path, this.root));
   }
 
   saveBooks(files: IncomingBookFile[]): Promise<VaultBookFile[]> {
+    if (this.writesPaused) return Promise.reject(new Error('阅读数据正在移动，请稍后重试'));
     const result = this.writeQueue.then(() => this.saveBooksNow(files));
     this.writeQueue = result.catch(() => undefined);
     return result;

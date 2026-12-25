@@ -1,3 +1,4 @@
+import { folderAncestors } from '../storage/ReaderDataPaths';
 import {validAnnotationState} from './AnnotationStateSchema';
 import {createHash} from 'node:crypto';
 export const READER_STATE_FOLDER='Reader Center/Sync/Reader State';
@@ -22,8 +23,11 @@ function body(r:Omit<ReaderStateRevision,'revision'>){return {schema:1,entity:r.
 function digest(r:Omit<ReaderStateRevision,'revision'>){return createHash('sha256').update(JSON.stringify(body(r))).digest('hex');}
 /** Append-only revisions survive cloud merges; device-local identifiers never leave the runtime. */
 export class VaultReaderStateStore {
+ private writesPaused = false;
+ pauseWrites(): void { this.writesPaused = true; }
  private queue:Promise<unknown>=Promise.resolve();
  constructor(private vault:StateVault,private readonly folder=READER_STATE_FOLDER){}
+ async settled():Promise<void>{await this.queue;}
  async readAll():Promise<ReaderStateSnapshot[]>{
   const files=this.vault.getFiles().filter(f=>f.path.startsWith(this.folder+'/')&&f.path.endsWith('.json'));
   if(files.length>20000)throw Error('阅读同步版本过多，请检查同步文件夹');
@@ -42,13 +46,14 @@ export class VaultReaderStateStore {
   }
   return [...groups].map(([entity,list])=>({entity,revisions:list.map(r=>r.revision),heads:list.filter(r=>!parents.has(r.revision)).sort((a,b)=>a.revision.localeCompare(b.revision))}));
  }
- save(input:ReaderStateSave):Promise<ReaderStateRevision>{const task=this.queue.then(()=>this.saveNow(input));this.queue=task.catch(()=>{});return task;}
+ save(input:ReaderStateSave):Promise<ReaderStateRevision>{
+   if (this.writesPaused) return Promise.reject(new Error('阅读数据正在移动，请稍后重试'));const task=this.queue.then(()=>this.saveNow(input));this.queue=task.catch(()=>{});return task;}
  private async saveNow(input:ReaderStateSave){
   const request=parseReaderStateSave(input);if(!request)throw Error('阅读同步状态无效');
   const snapshot=(await this.readAll()).find(s=>s.entity===request.entity),current=snapshot?.heads.map(r=>r.revision).sort()||[];
   if(JSON.stringify(current)!==JSON.stringify([...request.expectedHeads].sort()))throw Error('另一设备已更新阅读状态；本机修改已保留，请等待同步后重新操作');
   const b={schema:1 as const,entity:request.entity,parents:current,updatedAt:Date.now(),value:request.value},r={...b,revision:digest(b)};
-  for(const folder of ['Reader Center','Reader Center/Sync',this.folder,`${this.folder}/${request.entity.replace(/:/g,'-')}`])if(!this.vault.getAbstractFileByPath(folder))await this.vault.createFolder(folder);
+  for(const folder of folderAncestors(`${this.folder}/${request.entity.replace(/:/g,'-')}`))if(!this.vault.getAbstractFileByPath(folder))await this.vault.createFolder(folder);
   const path=`${this.folder}/${request.entity.replace(/:/g,'-')}/${r.revision}.json`;
   if(!this.vault.getAbstractFileByPath(path))await this.vault.create(path,JSON.stringify(r,null,2));
   return r;

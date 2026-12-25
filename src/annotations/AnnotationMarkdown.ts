@@ -265,12 +265,12 @@ export function annotationBookKey(markdown: string): string {
   return /^[\p{L}\p{N}_:.-]+$/u.test(raw)?raw:'';
 }
 
-export function annotationFilePath(bookTitle: string, _bookKey: string): string {
-  return `${ANNOTATION_ROOT}/${safeSegment(bookTitle, "未命名书籍")}.md`;
+export function annotationFilePath(bookTitle: string, _bookKey: string, folder = ANNOTATION_ROOT): string {
+  return `${folder}/${safeSegment(bookTitle, "未命名书籍")}.md`;
 }
 
-export function legacyAnnotationFilePath(bookTitle: string, bookKey: string): string {
-  return `${ANNOTATION_ROOT}/${safeSegment(bookTitle,"未命名书籍")}--${safeSegment(bookKey,"book").slice(0,12)}.md`;
+export function legacyAnnotationFilePath(bookTitle: string, bookKey: string, folder = ANNOTATION_ROOT): string {
+  return `${folder}/${safeSegment(bookTitle,"未命名书籍")}--${safeSegment(bookKey,"book").slice(0,12)}.md`;
 }
 
 function newTimelineBlock(

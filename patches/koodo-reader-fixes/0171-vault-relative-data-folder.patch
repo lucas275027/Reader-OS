@@ -1,0 +1,49 @@
+--- a/src/utils/reader/vaultInventory.ts
++++ b/src/utils/reader/vaultInventory.ts
+@@ -16,6 +16,13 @@
+     " "
+   )
+ );
++function validVaultBookPath(path: string): boolean {
++  const parts = path.split('/');
++  return parts.length >= 3 && !/[:\\\u0000-\u001f]/.test(path) &&
++    parts.every(part => !!part && !part.startsWith('.') && part !== '~') &&
++    (parts[parts.length - 2] === 'Books' || parts[parts.length - 2] === 'book' ||
++      parts.some((part, index) => index > 0 && index < parts.length - 1 && (part === 'Books' || part === 'book')));
++}
+ function validate(entries: VaultEntry[]) {
+   if (
+     !Array.isArray(entries) ||
+@@ -23,7 +30,7 @@
+       (e) =>
+         !e ||
+         typeof e.path !== "string" ||
+-        !(e.path.startsWith("Reader Center/Books/") || e.path.startsWith("Reader Center/book/")) ||
++        !validVaultBookPath(e.path) ||
+         e.path.split(/[\\/]/).some((p) => p === ".." || p === ".") ||
+         !/^[a-f0-9]{32}$/.test(e.md5) ||
+         !Number.isFinite(e.size) ||
+--- a/src/components/vaultShelfControls/index.tsx
++++ b/src/components/vaultShelfControls/index.tsx
+@@ -64,7 +64,7 @@
+       {confirmPublish&&<Dialog open={confirmPublish} label="迁移旧书籍资料？" onClose={()=>{if(!publishing)setConfirmPublish(false);}} footer={<><Button disabled={publishing} onClick={()=>setConfirmPublish(false)}>取消</Button><Button disabled={publishing} onClick={async()=>{
+         setPublishing(true);try{const {publishLocalBookMetadata}=await import("../../utils/reader/bookMetadataVaultBridge");setPublishStatus(await publishLocalBookMetadata(setPublishStatus));onChange();setConfirmPublish(false);}catch(e){setPublishStatus(e instanceof Error?e.message:"发布失败");}finally{setPublishing(false);}
+       }}>{publishing?"迁移中…":"迁移资料"}</Button></>}>
+-        <p>请在保存过新封面、简介的 Mac 上执行一次。将本机尚未同步的书名、作者、出版社、简介和封面写入 Reader Center/Book Metadata，供网盘或 Syncthing 同步。</p>
++        <p>请在保存过新封面、简介的 Mac 上执行一次。将本机尚未同步的书名、作者、出版社、简介和封面写入笔记库中配置的阅读数据文件夹，供网盘或 Syncthing 同步。</p>
+         <p>请确认网盘包含该文件夹。已同步的书籍会跳过，笔记、划线和阅读进度保持原样。</p>
+       </Dialog>}
+       {missing > 0 && (
+--- a/src/utils/reader/vaultInventory.test.ts
++++ b/src/utils/reader/vaultInventory.test.ts
+@@ -69,3 +69,10 @@
+  expect(planVaultImports([],lower,[hashA])).toEqual([]);
+  expect(()=>planVaultImports([],[{...entries[0],path:'Reader Center/book/../outside.epub'}])).toThrow(/Invalid/);
+ });
++
++it('accepts relocated vault data and rejects absolute or hidden paths', () => {
++ expect(planVaultImports([], [{...entries[0],path:'30 Resources/Reader Center/Books/test.epub'}])).toEqual([hashA]);
++ for(const path of ['/Users/me/Books/test.epub','C:/Books/test.epub','.obsidian/Books/test.epub','x/../Books/test.epub']) {
++   expect(()=>planVaultImports([],[{...entries[0],path}])).toThrow(/Invalid/);
++ }
++});

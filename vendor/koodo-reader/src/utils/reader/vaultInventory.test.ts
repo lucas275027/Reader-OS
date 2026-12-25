@@ -69,3 +69,10 @@ it('recognizes the existing lowercase book folder with the same deletion identit
  expect(planVaultImports([],lower,[hashA])).toEqual([]);
  expect(()=>planVaultImports([],[{...entries[0],path:'Reader Center/book/../outside.epub'}])).toThrow(/Invalid/);
 });
+
+it('accepts relocated vault data and rejects absolute or hidden paths', () => {
+ expect(planVaultImports([], [{...entries[0],path:'30 Resources/Reader Center/Books/test.epub'}])).toEqual([hashA]);
+ for(const path of ['/Users/me/Books/test.epub','C:/Books/test.epub','.obsidian/Books/test.epub','x/../Books/test.epub']) {
+   expect(()=>planVaultImports([],[{...entries[0],path}])).toThrow(/Invalid/);
+ }
+});

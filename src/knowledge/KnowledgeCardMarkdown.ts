@@ -32,9 +32,9 @@ function frontmatterLine(key: string, value: unknown): string {
   return `${key}: ${JSON.stringify(value)}`;
 }
 
-export function knowledgeCardFilePath(card: ReaderCenterKnowledgeCard): string {
+export function knowledgeCardFilePath(card: ReaderCenterKnowledgeCard, folder = KNOWLEDGE_CARD_ROOT): string {
   const normalized = normalizeKnowledgeCard(card);
-  return `${KNOWLEDGE_CARD_ROOT}/${safeSegment(normalized.title, "知识卡")}--${safeIdentifier(normalized.id)}.md`;
+  return `${folder}/${safeSegment(normalized.title, "知识卡")}--${safeIdentifier(normalized.id)}.md`;
 }
 
 export function renderKnowledgeCardMarkdown(

@@ -1,7 +1,7 @@
 {
   "id": "reader-center",
   "name": "Lucas Reader OS",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "minAppVersion": "1.11.4",
   "description": "A local-first reading center for Obsidian.",
   "author": "Reader Center contributors",

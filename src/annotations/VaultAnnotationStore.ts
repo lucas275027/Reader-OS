@@ -1,3 +1,4 @@
+import { DEFAULT_READER_DATA_FOLDER, readerDataPaths, folderAncestors } from '../storage/ReaderDataPaths';
 import {
   annotationFilePath,
   annotationBookKey,
@@ -30,14 +31,18 @@ export interface AnnotationVault {
 
 export class VaultAnnotationStore {
   private readonly queues = new Map<string, Promise<void>>();
+  private writesPaused = false;
+  pauseWrites(): void { this.writesPaused = true; }
   private folderReady: Promise<void> | null = null;
 
-  constructor(private readonly vault: AnnotationVault) {}
+  private readonly folder: string;
+  constructor(private readonly vault: AnnotationVault, root = DEFAULT_READER_DATA_FOLDER) { this.folder = readerDataPaths(root).annotations; }
+  async settled(): Promise<void> { await Promise.all(this.queues.values()); }
 
   // File names are presentation; book identity always comes from frontmatter.
   private async findBookFile(bookKey:string, title:string):Promise<{file:AnnotationVaultFile;markdown:string}|null>{
-    const candidates=this.vault.getMarkdownFiles?.().filter(file=>file.path.startsWith('Reader Center/Annotations/'))||[];
-    for(const path of [annotationFilePath(title,bookKey),legacyAnnotationFilePath(title,bookKey)]){
+    const candidates=this.vault.getMarkdownFiles?.().filter(file=>file.path.startsWith(`${this.folder}/`))||[];
+    for(const path of [annotationFilePath(title,bookKey,this.folder),legacyAnnotationFilePath(title,bookKey,this.folder)]){
       const file=this.vault.getAbstractFileByPath(path);
       if(file&&!candidates.some(item=>item.path===path))candidates.push(file);
     }
@@ -54,9 +59,9 @@ export class VaultAnnotationStore {
   private availablePath(title:string,bookKey:string,author='',exclude=''):string{
     const occupied=new Set((this.vault.getMarkdownFiles?.()||[]).filter(file=>file.path!==exclude).map(file=>file.path.normalize('NFKC').toLocaleLowerCase()));
     const free=(path:string)=>!occupied.has(path.normalize('NFKC').toLocaleLowerCase())&&(!this.vault.getAbstractFileByPath(path)||path===exclude);
-    const base=annotationFilePath(title,bookKey);
+    const base=annotationFilePath(title,bookKey,this.folder);
     if(free(base))return base;
-    const named=author.trim()?annotationFilePath(`${title} · ${author}`,bookKey):base;
+    const named=author.trim()?annotationFilePath(`${title} · ${author}`,bookKey,this.folder):base;
     if(named!==base&&free(named))return named;
     for(let n=2;n<10000;n++){
       const path=named.slice(0,-3)+`（${n}）.md`;
@@ -97,7 +102,7 @@ export class VaultAnnotationStore {
         .getMarkdownFiles?.()
         .filter(
           (file) =>
-            file.path.startsWith("Reader Center/Annotations/") &&
+            file.path.startsWith(`${this.folder}/`) &&
             file.path.endsWith(".md"),
         ) ?? [];
 
@@ -121,7 +126,7 @@ export class VaultAnnotationStore {
 
   migrateLegacyFiles():Promise<void>{
     return this.enqueue('annotations',async()=>{
-      const files=this.vault.getMarkdownFiles?.().filter(file=>file.path.startsWith('Reader Center/Annotations/'))||[];
+      const files=this.vault.getMarkdownFiles?.().filter(file=>file.path.startsWith(`${this.folder}/`))||[];
       const records=await Promise.all(files.map(async file=>({file,markdown:await this.vault.read(file)})));
       for(const {file,markdown} of records){
         const cleaned=upgradeAnnotationMarkdown(markdown);
@@ -129,7 +134,7 @@ export class VaultAnnotationStore {
         const key=annotationBookKey(cleaned), title=/^# 《([^\r\n]+)》[ \t]*$/m.exec(cleaned)?.[1];
         if(!key||!title||!this.vault.rename)continue;
         if(records.filter(record=>annotationBookKey(record.markdown)===key).length>1)continue;
-        const legacy=legacyAnnotationFilePath(title,key);
+        const legacy=legacyAnnotationFilePath(title,key,this.folder);
         if(!file.path.endsWith(legacy.slice(legacy.lastIndexOf('--'))))continue;
         const path=this.availablePath(title,key,'',file.path);
         if(path!==file.path)await this.vault.rename(file,path);
@@ -140,7 +145,7 @@ export class VaultAnnotationStore {
   private ensureFolders(): Promise<void> {
     if (!this.folderReady) {
       this.folderReady = (async () => {
-        for (const folder of ["Reader Center", "Reader Center/Annotations"]) {
+        for (const folder of folderAncestors(this.folder)) {
           if (!this.vault.getAbstractFileByPath(folder)) {
             await this.vault.createFolder(folder);
           }
@@ -151,6 +156,7 @@ export class VaultAnnotationStore {
   }
 
   private enqueue(path: string, action: () => Promise<void>): Promise<void> {
+    if (this.writesPaused) return Promise.reject(new Error('阅读数据正在移动，请稍后重试'));
     const previous = this.queues.get(path) ?? Promise.resolve();
     const current = previous.catch(() => undefined).then(action);
     this.queues.set(path, current);

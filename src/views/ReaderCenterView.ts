@@ -10,7 +10,6 @@ import {VaultBookMetadataStore} from "../import/VaultBookMetadataStore";
 import { VaultBookStore } from "../import/VaultBookStore";
 import { VaultInventorySync } from "../import/VaultInventorySync";
 import { VaultSyncChannel } from "../runtime/VaultSyncChannel";
-import { BOOKS_FOLDER_ALIASES } from "../import/VaultBookImport";
 import { isReaderActivelyUsed, ReaderViewHost } from "./ReaderViewHost";
 import type { TtsProvider } from "../tts/TtsProvider";
 import type { ReaderPlaybackCoordinator } from "../playback/ReaderPlaybackCoordinator";
@@ -252,7 +251,7 @@ export class ReaderCenterView extends ItemView {
       if (!this.active || !this.channel?.ready) return;
       this.channel.status(true);
       try {
-        if (!BOOKS_FOLDER_ALIASES.some(folder => this.app.vault.getAbstractFileByPath(folder)))
+        if (!this.bookStore.folderAliases.some(folder => this.app.vault.getAbstractFileByPath(folder)))
           throw new Error("Books 文件夹暂不可用，已保留原书架");
         if(this.readerStateStore)await this.channel.request({action:"reader-state",states:await this.readerStateStore.readAll(),phase:"before"});
         await this.bookSync.sync(force);
@@ -288,6 +287,8 @@ export class ReaderCenterView extends ItemView {
     }
     this.host.openAnnotation(bookKey, annotationId);
   }
+
+  async prepareForDataMove(): Promise<void> { await this.onClose(); }
 
   async onClose(): Promise<void> {
     await this.inlineViewer?.dispose();this.inlineViewer=null;

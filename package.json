@@ -1,6 +1,6 @@
 {
   "name": "obsidian-reader-center",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "private": true,
   "description": "Reader Center integration for Obsidian",
   "type": "module",

@@ -1,8 +1,9 @@
+import { DEFAULT_READER_DATA_FOLDER, readerDataPaths, folderAncestors } from '../storage/ReaderDataPaths';
 export const BOOKS_FOLDER = "Reader Center/Books";
 export const BOOKS_FOLDER_ALIASES = [BOOKS_FOLDER, "Reader Center/book"];
 
-export function isVaultBooksPath(path: string): boolean {
-  return BOOKS_FOLDER_ALIASES.some(folder => path === folder || path.startsWith(`${folder}/`));
+export function isVaultBooksPath(path: string, root = DEFAULT_READER_DATA_FOLDER): boolean {
+  return readerDataPaths(root).bookAliases.some(folder => path === folder || path.startsWith(`${folder}/`));
 }
 
 export const MAX_VAULT_IMPORT_BYTES = 128 * 1024 * 1024;
@@ -38,8 +39,8 @@ export function isSupportedVaultBook(path: string): boolean {
   return SUPPORTED_BOOK_EXTENSIONS.has(extension);
 }
 
-export function isBookInBooksFolder(path: string): boolean {
-  return isVaultBooksPath(path) && isSupportedVaultBook(path);
+export function isBookInBooksFolder(path: string, root = DEFAULT_READER_DATA_FOLDER): boolean {
+  return isVaultBooksPath(path, root) && isSupportedVaultBook(path);
 }
 
 export function getVaultImportBudgetError(

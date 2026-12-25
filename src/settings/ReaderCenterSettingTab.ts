@@ -14,6 +14,8 @@ import type { AiTagSettings } from "../ai/AiTagSettings";
 import type { AiReaderSettings } from "../ai/AiReaderSettings";
 
 export interface ReaderCenterSettingsHost extends Plugin {
+  getReaderDataFolder(): string;
+  moveReaderDataFolder(path:string): Promise<void>;
   readerPreferences(patch?:Record<string,string>):Promise<Record<string,string>>;
   getWeReadPocSettings(): WeReadPocSettings;
   updateWeReadPocSettings(patch: Partial<WeReadPocSettings>): Promise<void>;
@@ -112,10 +114,24 @@ export class ReaderCenterSettingTab extends PluginSettingTab {
       if (section.id === "weread") this.renderWeRead(panel);
       if (section.id === "ai") this.renderAi(panel);
       if (section.id === "general" || section.id === "library") void this.renderPreferences(panel,section.id);
+      if (section.id === "library") this.renderDataFolder(panel);
       if (section.id === "speech") this.renderSpeech(panel);
       if (section.id === "advanced") this.renderAdvanced(panel);
     });
     select(sections.findIndex(section => section.id === this.activeSection));
+  }
+
+  private renderDataFolder(container: HTMLElement): void {
+    let value = this.host.getReaderDataFolder();
+    new Setting(container).setName('阅读数据文件夹')
+      .setDesc('相对于当前笔记库。图书、摘录、知识卡和同步数据统一保存在这里。移动时会暂时关闭并重新打开阅读器。')
+      .addText(text => text.setPlaceholder('30 Resources/Reader Center').setValue(value).onChange(next => { value = next; }))
+      .addButton(button => button.setButtonText('移动文件夹').onClick(async () => {
+        button.setDisabled(true).setButtonText('正在移动…');
+        try { await this.host.moveReaderDataFolder(value); new Notice('阅读数据文件夹已更新'); }
+        catch (error) { new Notice(error instanceof Error ? error.message : '移动失败'); }
+        finally { button.setDisabled(false).setButtonText('移动文件夹'); }
+      }));
   }
 
   private preferenceRender=0;

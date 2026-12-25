@@ -1,3 +1,4 @@
+import { DEFAULT_READER_DATA_FOLDER, readerDataPaths, folderAncestors } from '../storage/ReaderDataPaths';
 import {
   KNOWLEDGE_CARD_ROOT,
   knowledgeCardFilePath,
@@ -32,10 +33,14 @@ interface ScanResult {
 
 export class VaultKnowledgeCardStore {
   private readonly queues = new Map<string, Promise<void>>();
+  private writesPaused = false;
+  pauseWrites(): void { this.writesPaused = true; }
   private folderReady: Promise<void> | null = null;
   private lastDiagnostics = { malformed: 0, duplicateIds: [] as string[] };
 
-  constructor(private readonly vault: KnowledgeCardVault) {}
+  private readonly folder: string;
+  constructor(private readonly vault: KnowledgeCardVault, root = DEFAULT_READER_DATA_FOLDER) { this.folder = readerDataPaths(root).cards; }
+  async settled(): Promise<void> { await Promise.all(this.queues.values()); }
 
   async list(): Promise<ReaderCenterKnowledgeCard[]> {
     const scan = await this.scan();
@@ -66,7 +71,7 @@ export class VaultKnowledgeCardStore {
         await this.vault.modify(file, markdown);
         return;
       }
-      await this.vault.create(knowledgeCardFilePath(normalized), markdown);
+      await this.vault.create(knowledgeCardFilePath(normalized, this.folder), markdown);
     });
   }
 
@@ -98,7 +103,7 @@ export class VaultKnowledgeCardStore {
         .getMarkdownFiles?.()
         .filter(
           (file) =>
-            file.path.startsWith(`${KNOWLEDGE_CARD_ROOT}/`) &&
+            file.path.startsWith(`${this.folder}/`) &&
             file.path.endsWith(".md"),
         ) ?? [];
     const entries: Array<{ card: ReaderCenterKnowledgeCard; path: string }> = [];
@@ -134,7 +139,7 @@ export class VaultKnowledgeCardStore {
   private ensureFolders(): Promise<void> {
     if (!this.folderReady) {
       this.folderReady = (async () => {
-        for (const folder of ["Reader Center", KNOWLEDGE_CARD_ROOT]) {
+        for (const folder of folderAncestors(this.folder)) {
           if (!this.vault.getAbstractFileByPath(folder)) {
             await this.vault.createFolder(folder);
           }
@@ -145,6 +150,7 @@ export class VaultKnowledgeCardStore {
   }
 
   private enqueue(id: string, action: () => Promise<void>): Promise<void> {
+    if (this.writesPaused) return Promise.reject(new Error('阅读数据正在移动，请稍后重试'));
     const previous = this.queues.get(id) ?? Promise.resolve();
     const current = previous.catch(() => undefined).then(action);
     this.queues.set(id, current);

@@ -1,3 +1,4 @@
+import { DEFAULT_READER_DATA_FOLDER, readerDataPaths, folderAncestors } from '../storage/ReaderDataPaths';
 import {renderBookTagIndex} from './BookTagIndex';
 import { createHash } from 'node:crypto';
 export const METADATA_FOLDER = 'Reader Center/Book Metadata';
@@ -68,12 +69,16 @@ function body(r: Omit<BookMetadataRevision, 'revision'>) { return { schema: 1, m
 function digest(r: Omit<BookMetadataRevision, 'revision'>) { return createHash('sha256').update(JSON.stringify(body(r))).digest('hex'); }
 /** Immutable revisions keep offline edits from replacing another device's files. */
 export class VaultBookMetadataStore {
+    private writesPaused = false;
+    pauseWrites(): void { this.writesPaused = true; }
     private queue: Promise<unknown> = Promise.resolve();
-    constructor(private vault: MetadataVault) { }
+    private readonly folder: string;
+    constructor(private vault: MetadataVault, root = DEFAULT_READER_DATA_FOLDER) { this.folder = readerDataPaths(root).metadata; }
+    async settled(): Promise<void> { await this.queue; }
     async read(md5: string): Promise<BookMetadataSnapshot> {
         if (!validMd5(md5))
             throw Error('无效的图书身份');
-        const prefix = `${METADATA_FOLDER}/${md5}/`, records = new Map<string, BookMetadataRevision>();
+        const prefix = `${this.folder}/${md5}/`, records = new Map<string, BookMetadataRevision>();
         const files = this.vault.getFiles().filter(f => f.path.startsWith(prefix) && f.path.endsWith('.json'));
         if (files.length > 1000)
             throw Error('图书资料版本过多，请检查同步文件夹');
@@ -103,21 +108,28 @@ export class VaultBookMetadataStore {
             }
         return { md5, revisions: [...records.keys()], heads: [...records.values()].filter(r => !parents.has(r.revision)).sort((a, b) => a.revision.localeCompare(b.revision)) };
     }
-    async syncTagIndex(snapshot:BookMetadataSnapshot):Promise<void> {
+    syncTagIndex(snapshot:BookMetadataSnapshot):Promise<void> {
+        if (this.writesPaused) return Promise.reject(new Error('阅读数据正在移动，请稍后重试'));
+        const result = this.queue.then(() => this.syncTagIndexNow(snapshot));
+        this.queue = result.catch(() => undefined);
+        return result;
+    }
+    private async syncTagIndexNow(snapshot:BookMetadataSnapshot):Promise<void> {
         if(!this.vault.modify||snapshot.heads.length!==1)return;
         const record=snapshot.heads[0];if(record.fields.tags===undefined&&record.fields.primaryCategory===undefined)return;
         if(!validMd5(snapshot.md5)||record.md5!==snapshot.md5||!validMetadataFields(record.fields))throw Error('图书分类资料无效');
-        const suffix=`--${snapshot.md5}.md`,indexes=this.vault.getFiles().filter(f=>f.path.startsWith(`${METADATA_FOLDER}/`)&&f.path.endsWith(suffix));
+        const suffix=`--${snapshot.md5}.md`,indexes=this.vault.getFiles().filter(f=>f.path.startsWith(`${this.folder}/`)&&f.path.endsWith(suffix));
         if(indexes.length>1)throw Error('图书标签索引重复，请检查网盘同步文件');
         const title=record.fields.name.replace(/[\\/:*?"<>|\r\n]/g,'-').replace(/^[ .-]+|[ .-]+$/g,'').slice(0,40)||'图书资料';
-        const path=indexes[0]?.path||`${METADATA_FOLDER}/${title}${suffix}`,file=this.vault.getAbstractFileByPath(path);
+        const path=indexes[0]?.path||`${this.folder}/${title}${suffix}`,file=this.vault.getAbstractFileByPath(path);
         const previous=file?await this.vault.read({path}):'';
         if(!file&&!record.fields.tags?.length&&record.fields.primaryCategory===undefined)return;
         const text=renderBookTagIndex(record,previous);if(text===previous)return;
-        for(const part of ['Reader Center',METADATA_FOLDER])if(!this.vault.getAbstractFileByPath(part))await this.vault.createFolder(part);
+        for(const part of folderAncestors(this.folder))if(!this.vault.getAbstractFileByPath(part))await this.vault.createFolder(part);
         if(file)await this.vault.modify({path},text);else await this.vault.create(path,text);
     }
     save(input: BookMetadataSave): Promise<BookMetadataRevision> {
+      if (this.writesPaused) return Promise.reject(new Error('阅读数据正在移动，请稍后重试'));
         const result = this.queue.then(() => this.saveNow(input));
         this.queue = result.catch(() => undefined);
         return result;
@@ -133,10 +145,10 @@ export class VaultBookMetadataStore {
         const record = { ...b, revision: digest(b) }, text = JSON.stringify(record, null, 2);
         if (Buffer.byteLength(text, 'utf8') > MAX_METADATA_SIZE)
             throw Error('资料超过 6 MB，请缩小封面图片');
-        for (const folder of ['Reader Center', METADATA_FOLDER, `${METADATA_FOLDER}/${request.md5}`])
+        for (const folder of folderAncestors(`${this.folder}/${request.md5}`))
             if (!this.vault.getAbstractFileByPath(folder))
                 await this.vault.createFolder(folder);
-        await this.vault.create(`${METADATA_FOLDER}/${request.md5}/${record.revision}.json`, text);
+        await this.vault.create(`${this.folder}/${request.md5}/${record.revision}.json`, text);
         return record;
     }
 }

@@ -16,6 +16,13 @@ const formats = new Set(
     " "
   )
 );
+function validVaultBookPath(path: string): boolean {
+  const parts = path.split('/');
+  return parts.length >= 3 && !/[:\\\u0000-\u001f]/.test(path) &&
+    parts.every(part => !!part && !part.startsWith('.') && part !== '~') &&
+    (parts[parts.length - 2] === 'Books' || parts[parts.length - 2] === 'book' ||
+      parts.some((part, index) => index > 0 && index < parts.length - 1 && (part === 'Books' || part === 'book')));
+}
 function validate(entries: VaultEntry[]) {
   if (
     !Array.isArray(entries) ||
@@ -23,7 +30,7 @@ function validate(entries: VaultEntry[]) {
       (e) =>
         !e ||
         typeof e.path !== "string" ||
-        !(e.path.startsWith("Reader Center/Books/") || e.path.startsWith("Reader Center/book/")) ||
+        !validVaultBookPath(e.path) ||
         e.path.split(/[\\/]/).some((p) => p === ".." || p === ".") ||
         !/^[a-f0-9]{32}$/.test(e.md5) ||
         !Number.isFinite(e.size) ||

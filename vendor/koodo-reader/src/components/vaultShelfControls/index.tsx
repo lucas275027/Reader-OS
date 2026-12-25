@@ -64,7 +64,7 @@ export default function VaultShelfControls({
       {confirmPublish&&<Dialog open={confirmPublish} label="迁移旧书籍资料？" onClose={()=>{if(!publishing)setConfirmPublish(false);}} footer={<><Button disabled={publishing} onClick={()=>setConfirmPublish(false)}>取消</Button><Button disabled={publishing} onClick={async()=>{
         setPublishing(true);try{const {publishLocalBookMetadata}=await import("../../utils/reader/bookMetadataVaultBridge");setPublishStatus(await publishLocalBookMetadata(setPublishStatus));onChange();setConfirmPublish(false);}catch(e){setPublishStatus(e instanceof Error?e.message:"发布失败");}finally{setPublishing(false);}
       }}>{publishing?"迁移中…":"迁移资料"}</Button></>}>
-        <p>请在保存过新封面、简介的 Mac 上执行一次。将本机尚未同步的书名、作者、出版社、简介和封面写入 Reader Center/Book Metadata，供网盘或 Syncthing 同步。</p>
+        <p>请在保存过新封面、简介的 Mac 上执行一次。将本机尚未同步的书名、作者、出版社、简介和封面写入笔记库中配置的阅读数据文件夹，供网盘或 Syncthing 同步。</p>
         <p>请确认网盘包含该文件夹。已同步的书籍会跳过，笔记、划线和阅读进度保持原样。</p>
       </Dialog>}
       {missing > 0 && (
